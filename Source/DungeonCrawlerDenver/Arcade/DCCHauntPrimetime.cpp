@@ -13,6 +13,7 @@
 // average, become Blessings and Twists on the next level. Whoever is out watches from the audience among the extras.
 
 #include "Arcade/DCCArcadeHaunt.h"
+#include "Materials/MaterialInterface.h"
 
 #include "Animation/AnimationAsset.h"
 #include "Arcade/DCCAudience.h"
@@ -270,7 +271,31 @@ void ADCCArcadeHaunt::BuildStudio()
 		StudioActors.Add(Actor);
 		return Actor;
 	};
-	Person(TEXT("office_311"), O + FVector(-1140, -420, 60), 0.0f);
+	// Hiss himself (2026-11-28): the rigged lizard, in his own sculpted pose (A_Hiss_Hunch), with his full PBR skin. The office
+	// worker stands in only if the rigged body is missing.
+	{
+		USkeletalMesh* Lizard = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/DCC/Characters/Hiss/Rigged/SK_HissCranson_Ready.SK_HissCranson_Ready"));
+		ASkeletalMeshActor* Host = Lizard ? GetWorld()->SpawnActor<ASkeletalMeshActor>(O + FVector(-1140, -420, 60), FRotator::ZeroRotator, Params) : nullptr;
+		if (Host)
+		{
+			USkeletalMeshComponent* Skin = Host->GetSkeletalMeshComponent();
+			Skin->SetSkeletalMeshAsset(Lizard);
+			Skin->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			if (UMaterialInterface* Hide = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DCC/Characters/Hiss/SM_HissLizard/Materials/Hiss_Lizard.Hiss_Lizard")))
+			{
+				Skin->SetMaterial(0, Hide);
+			}
+			if (UAnimationAsset* Hunch = LoadObject<UAnimationAsset>(nullptr, TEXT("/Game/DCC/Characters/Hiss/Rigged/A_Hiss_Hunch_Anim.A_Hiss_Hunch_Anim")))
+			{
+				Skin->PlayAnimation(Hunch, true); // his sculpted pose; the rest pose is arms-out now
+			}
+			StudioActors.Add(Host);
+		}
+		else
+		{
+			Person(TEXT("office_311"), O + FVector(-1140, -420, 60), 0.0f);
+		}
+	}
 
 	// The audience: three risers facing the stage, extras in most seats, the front middle kept for the crew who are out.
 	for (int32 Row = 0; Row < 3; ++Row)

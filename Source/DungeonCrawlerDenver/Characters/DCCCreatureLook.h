@@ -22,4 +22,9 @@ namespace DCCCreatureLook
 	void Shimmer(ADCCCharacterBase* Character, const FLinearColor& Colour, float Intensity);
 	/** A light that rides along on a character, at Height above its root. */
 	UPointLightComponent* Aura(ADCCCharacterBase* Character, const FLinearColor& Colour, float Intensity, float Radius, float Height);
+	/** A wraith's extras on a body already tinted dark: smoke curling off it and two glowing violet eyes. Client side. */
+	void Wraith(ADCCCharacterBase* Character);
+	/** Two glowing violet eyes on the body's wraithEyesSocket (placed per body on the pose bench). Replaces any already there. */
+	void WraithEyes(ADCCCharacterBase* Character);
+	void ClearWraithEyes(ADCCCharacterBase* Character);
 }

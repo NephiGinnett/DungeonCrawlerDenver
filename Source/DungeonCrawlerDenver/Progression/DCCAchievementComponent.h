@@ -113,6 +113,9 @@ public:
 	 */
 	static void RecordFor(AActor* Actor, EDCCAchievementStat Stat, int32 Amount = 1);
 
+	/** Server: unlock one achievement by id, whatever its counter says (the floor's superlatives, DCCFloorTally). */
+	void Grant(FName AchievementId);
+
 	/** Dev only. Announces a card without waiting on a stat threshold. */
 	void DebugAnnounce(const FString& Title, int32 Experience, int32 Favor);
 

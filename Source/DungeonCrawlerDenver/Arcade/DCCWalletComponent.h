@@ -51,6 +51,10 @@ public:
 	UPROPERTY(Replicated)
 	int32 Tickets = 0;
 
+	/** Tube pulls that spend before tickets. One maintenance grant fills this, once per crawler. */
+	UPROPERTY(Replicated)
+	int32 FreePulls = 0;
+
 	UPROPERTY(Replicated)
 	TArray<FName> Owned;
 
@@ -67,6 +71,28 @@ public:
 
 	UPROPERTY(Replicated)
 	TArray<FName> CarriedArtifacts;
+
+	/**
+	 * Hunger and rations that go with the crawler between levels and into the Safe Room (2026-11-30, Zoe: the food and
+	 * stamina struggle continues everywhere in the dungeon). SavedHunger is -1 until a crawl starts, then the last value
+	 * (100 fed); the Food Station refills it. SavedFoods are the rations you carry, up to four. Both are saved with the crawler.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunger")
+	float SavedHunger = -1.0f;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hunger")
+	TArray<FName> SavedFoods;
+
+	// ---- The Den's workbenches (Arcade/DCCCrafting) ----
+	/** E at a built bench opens its recipe list on this screen. */
+	UFUNCTION(Client, Reliable)
+	void Client_OpenBench(int32 Bench);
+	/** Client_OpenBench with this opens the suggestion box's vote screen instead of a bench. */
+	static constexpr int32 FeatureVoteScreen = 100;
+	/** Local: the bench whose list is open, or -1. */
+	int32 OpenBench = -1;
+	/** Make a recipe at the bench you stand at. The server checks the bench, the salvage and the pack. */
+	UFUNCTION(Server, Reliable)
+	void Server_Craft(FName RecipeId);
 
 	/** Fourteener hunger, 0-100 (100 = fed). -1 outside Fourteener. Caps max stamina. */
 	UPROPERTY(Replicated)
@@ -118,6 +144,19 @@ public:
 	/** PRIMETIME's couch (2026-11-23): 0 Charm, 1 Banter, 2 Defy. Only the guest in the hot seat is heard. */
 	UFUNCTION(Server, Reliable)
 	void Server_PrimetimeAnswer(uint8 Answer);
+
+	/** The Mountain's cage stops (2026-11-29): talk a rival crew out of the cage. 0 intimidate, 1 persuade, 2 bribe. */
+	UFUNCTION(Server, Reliable)
+	void Server_MineTalk(uint8 Choice);
+
+	/** Floor 2's lane duel (2026-12-04): rent kiosk item Index with lane points. The duel checks you are at your kiosk. */
+	UFUNCTION(Server, Reliable)
+	void Server_RiftBuy(uint8 Index);
+	/** E at a stop a crew holds opens the talk panel on this crawler's screen (-1 closes it). */
+	UFUNCTION(Client, Reliable)
+	void Client_OpenMineTalk(int32 Gate);
+	/** Local: the stop whose talk panel is open, or -1. */
+	int32 MineTalkGate = -1;
 
 	/** Starter kits (Session/DCCStarterKits): the host offers the choice once, the player picks one. */
 	UFUNCTION(Client, Reliable)
@@ -172,6 +211,9 @@ public:
 	/** Which of the ten to keep, by index. Everything else evaporates. */
 	UFUNCTION(Server, Reliable)
 	void Server_KeepSummons(const TArray<uint8>& Keep);
+	/** Send this player's summoned allies home. They are not brought back on the next game. */
+	UFUNCTION(Server, Reliable)
+	void Server_DismissSummons();
 	/** A title under the name on the nameplate, earned off the arcade (OPEN MIC from OPEN MIC WEEK). Everyone sees it. */
 	UPROPERTY(Replicated)
 	FString NameTitle;
@@ -184,6 +226,15 @@ public:
 	void RefreshFromProfile();
 	UFUNCTION(Server, Reliable)
 	void Server_HotMic();
+	/** Hiss's opening on the Mountain: this crawler votes to skip it (held SPACE). */
+	UFUNCTION(Server, Reliable)
+	void Server_SkipIntro();
+	/** BOYTHROB: this crawler talked to Hiss while his "!" was up; the host starts the event for the room. */
+	UFUNCTION(Server, Reliable)
+	void Server_StartFiveOne();
+	/** BOYTHROB: this crawler held SPACE through the show; it ends once everyone has. */
+	UFUNCTION(Server, Reliable)
+	void Server_SkipShow();
 	/** Server clock. Live until then (the next spell is amplified), ready again at HotMicReadyAt. */
 	UPROPERTY(Replicated)
 	double HotMicLiveUntil = 0.0;
@@ -249,6 +300,22 @@ public:
 	/** End-of-round choice in an arcade game: true to play again, false for the Den. */
 	UFUNCTION(Server, Reliable)
 	void Server_ArcadeVote(bool bPlayAgain);
+
+	/** The Safe Room's suggestion box (Arcade/DCCFeatureVote.h): this account's vote, 1-based, or 0 if it has not voted. */
+	UPROPERTY(Replicated)
+	uint8 FeatureVote = 0;
+	/** Cast this account's one feature vote (1-based). Checked and paid on the host. */
+	UFUNCTION(Server, Reliable)
+	void Server_FeatureVote(uint8 Choice);
+
+	/** Pets this account owns and which are in the carrier (Arcade/DCCPets.h), for the Inventory's key items. Kept by DCCPets. */
+	static constexpr uint8 PetHasZophie = 1;
+	static constexpr uint8 PetZophieCarried = 2;
+	UPROPERTY(Replicated)
+	uint8 PetFlags = 0;
+	/** The pet carrier button: true puts Lil' Zophie in (she stops following), false lets her out. */
+	UFUNCTION(Server, Reliable)
+	void Server_SetPetCarried(bool bCarried);
 
 	/** Server: re-read tickets, cosmetics and outfit from the profile (spawn, crawler switch). */
 	void LoadFromProfile();

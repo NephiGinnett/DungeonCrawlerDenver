@@ -17,6 +17,8 @@ class DUNGEONCRAWLERDENVER_API ADCCArcadeLobby : public ADCCArcadeArena
 {
 	friend class FDCCDenDecor; // Arcade/DCCDenDecor.cpp: each vote pad dressed as its game
 	GENERATED_BODY()
+public:
+	virtual bool IsHarmless() const override { return true; } // the Safe Room
 protected:
 	virtual void BuildLocal() override;
 	virtual void ServerBegin() override;
@@ -32,6 +34,37 @@ public:
 	virtual bool UsesVotePads() const { return true; }
 	/** The one pad on the Safe Room, in the middle of where the vote row used to be. */
 	FVector DungeonDoorCenter() const { return GetActorLocation() + FVector(0.0f, 900.0f, 0.0f); }
+	// --- Workbenches and the food station (2026-11-30, Arcade/DCCDenBenches.cpp) ---------------------------------------
+	/** Built benches, a bit each (DCCCrafting::EBench order). Saved with the Den. */
+	UPROPERTY(Replicated)
+	uint8 BenchMask = 0;
+	FVector BenchCenter(int32 Index) const;
+	FVector FoodStationCenter() const;
+	int32 BenchNear(const class ADCCCharacterBase* Who) const;
+	bool NearFoodStation(const class ADCCCharacterBase* Who) const;
+	virtual bool CanUse(const class ADCCCharacterBase* Who) const override;
+	virtual void Use(class ADCCCharacterBase* Who) override;
+	void RefreshBenches();
+	void BuildFoodStation();
+	TArray<TObjectPtr<AActor>> BenchActors[3];
+	uint8 BenchesDrawnMask = 0;
+	bool bBenchesDrawn = false;
+
+	/** THE SUGGESTION BOX (2026-12-03, Arcade/DCCFeatureVote.h): a board on the Safe Room's west side; press E at it. Safe Room only. */
+	FVector FeatureBoothCenter() const { return GetActorLocation() + FVector(-3400.0f, 1050.0f, 0.0f); }
+	/** Votes for each option, in DCCFeatureVote::Options() order, over every profile on the host. */
+	UPROPERTY(Replicated)
+	TArray<int32> FeatureVoteCounts;
+	/** Who voted for each option (comma-separated account names), in Options() order. Shown on the vote screen. */
+	UPROPERTY(Replicated)
+	TArray<FString> FeatureVoters;
+	/** Where to stand to use the board: in front of it, beside the ballot box. */
+	FVector FeatureSignSpot() const { return FeatureBoothCenter() + FVector(0.0f, 300.0f, 0.0f); }
+	/** Close enough to the board for E to open the vote screen (Safe Room only). */
+	bool NearFeatureSign(const class ADCCCharacterBase* Who) const;
+
+	/** CONTINUE THE CRAWL (2026-11-30): beside the World Dungeon door. Stand on it to go back where the last crawl left off. */
+	FVector ContinueDoorCenter() const { return GetActorLocation() + FVector(1100.0f, 900.0f, 0.0f); }
 
 	/** The vote strip (2026-11-16, Zoe: "just add a small logo for each game and the number of players underneath"):
 	 *  players standing on each game's pad, in DCCArcade::Games() order. */
@@ -84,6 +117,8 @@ private:
 	FVector ShopPadCenter() const { return GetActorLocation() + FVector(2000.0f, -1050.0f, 0.0f); }
 	/** The Chop Shop (2026-11-14): the same counter screen, opened on its upgrades tab. */
 	FVector ChopPadCenter() const { return GetActorLocation() + FVector(-2000.0f, -1050.0f, 0.0f); }
+	/** South doorway, east of the prize counter. The middle of that wall is the FIAT tubes. */
+	FVector OtherRoomDoorCenter() const { return GetActorLocation() + FVector(3600.0f, -1620.0f, 0.0f); }
 	/** PRIMETIME (Arcade/DCCTalkShowHost, 2026-11-23): Hiss Cranson's stage at the west end of the room, facing east. */
 	FVector TalkShowCenter() const;
 	void BuildTalkShow();
@@ -100,11 +135,17 @@ private:
 	bool bLoggedDenVolume = false;
 	bool bCasinoSongWarned = false;
 	bool bWasOnChopPad = false;
+	double NextTallyAt = 0.0;
+	TWeakObjectPtr<class ATextRenderActor> TallySign;
+	FString TallyShown;
+	void BuildFeatureBooth();
 	double CountdownEndsAt = -1.0;
 	bool bAllVotedCountdown = false;
 	/** When a locked pad last told this player to step off. */
 	TMap<TWeakObjectPtr<APlayerState>, double> LockedToldAt;
 	bool bLeaving = false;
+	/** Which doorway owns the countdown. 0 none, 1 the World Dungeon, 2 the old lobby, 3 back to the Safe Room. */
+	int32 LeavingFor = 0;
 	float RefreshTimer = 0.0f;
 	/** The pads press down under whoever stands on them (2026-11-16, Zoe: "make it so that the platforms depress when
 	 *  you stand on them"). Each pad and the dressing lying on it, with where each started; how far each is pressed. */
@@ -113,8 +154,12 @@ private:
 	TArray<float> PadSink;
 	bool bSomeoneOnPad = false;
 	void TickPads(float DeltaSeconds);
-	/** Safe Room only. Standing on the one pad takes the party into the World Dungeon. */
+	/** Safe Room only. Standing on the gold pad takes the party into the World Dungeon. */
 	void TickDungeonDoor();
+	/** The south doorway, in both rooms. */
+	void BuildOtherRoomDoor();
+	/** Shared 20 s / 5 s countdown for a doorway. Choice 0 clears it. */
+	void TickDoorChoice(int32 Choice, int32 Standing, int32 Present, const TCHAR* Line, FName TravelId);
 	/** The record line on each pad's board (local), and what it last said. */
 	TArray<TWeakObjectPtr<class ATextRenderActor>> RecordSigns;
 	TArray<FString> RecordShown;
@@ -183,6 +228,47 @@ class DUNGEONCRAWLERDENVER_API ADCCArcadeClimb : public ADCCArcadeArena
 public:
 	virtual FName GetGameId() const override { return TEXT("Climb"); }
 	virtual FString GetTip() const override { return TEXT("Press 1 for Climbing, then hold left mouse on a wall to climb. Let go to drop."); }
+
+	// ---- The first floor's opening: Hiss, the mountain, the crowd (Arcade/DCCMountainIntro.cpp, 2026-11-30) ----
+	/** Server clock when it started (-1: none this round), and how long it runs (from Hiss's recordings). */
+	UPROPERTY(Replicated)
+	double IntroStartedAt = -1.0;
+	UPROPERTY(Replicated)
+	float IntroSeconds = 0.0f;
+	bool IsIntroRunning() const;
+	/** Skipping (2026-11-30, Zoe: "let players hold space during hiss's cutscene at the start to skip through it"): holding
+	 *  SPACE for a second votes to skip; it ends once every crawler in the round has voted (at once, playing alone). */
+	UPROPERTY(Replicated)
+	int32 IntroSkipVotes = 0;
+	UPROPERTY(Replicated)
+	int32 IntroSkipNeeded = 0;
+	/** Server: a crawler asked to skip (from UDCCWalletComponent::Server_SkipIntro). */
+	void VoteSkipIntro(class APlayerState* Who);
+	TSet<FString> IntroSkippers;
+	/** Local: how long SPACE has been held (seconds), and whether this machine has voted. */
+	float IntroSkipHold = 0.0f;
+	bool bIntroSkipSent = false;
+	static constexpr float IntroSkipHoldSeconds = 1.0f;
+	double IntroEndsAt() const { return IntroStartedAt + IntroSeconds; }
+	/** The whole intro's length: each shot as long as its voice line (at least a few seconds). */
+	static float IntroLength();
+	/** Local, for the HUD: the line being said, the letterbox (0..1), the FLOOR ONE card (0..1). */
+	FString IntroSubtitle;
+	float IntroBars = 0.0f;
+	float IntroCardAlpha = 0.0f;
+	void TickIntroClient(float DeltaSeconds);
+	void TickIntroServer();
+	void BuildIntroStudio();
+	int32 IntroShot = -1;
+	bool bIntroLocked = false;
+	bool bIntroStudioBuilt = false;
+	bool bIntroEnded = false;
+	TWeakObjectPtr<class ACameraActor> IntroCam;
+	TWeakObjectPtr<AActor> IntroHiss;
+	TWeakObjectPtr<class UAudioComponent> IntroVoice;
+	/** Where Hiss stands in the studio, and the way he faces (the camera's side). Set when the Studio set is in. */
+	FVector IntroStudioSpot = FVector::ZeroVector;
+	FVector IntroStudioFace = FVector(1, 0, 0);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void OnRespawned(APlayerController* PC) override;
 	virtual bool ShowsClimbHud() const override { return true; }
@@ -206,6 +292,127 @@ public:
 	/** Fort Tiner's Trading Post (2026-11-15): stand on its pad to buy climbing kit with tickets. */
 	FVector TradingPostPad() const { return FortCenter() + FVector(250.0f, 1200.0f - 330.0f - 420.0f, 0.0f); }
 	bool IsAtTradingPost(const FVector& Location) const { return FVector::Dist2D(Location, TradingPostPad()) < 700.0f && FMath::Abs(Location.Z - TradingPostPad().Z) < 500.0f; }
+
+	/**
+	 * The Mountain's eruption (2026-11-28, the first cut of NARROW_THE_BASE's Floor 1). Server: someone pressed the Big
+	 * Red Button on the summit (Who null: a rival crew, at 18:00 if nobody else has). From then the lava comes down the
+	 * outside of the mountain; the three doors shelter you until each one floods.
+	 */
+	void PressButton(APlayerState* Who, const FString& Name);
+	double GetButtonPressedAt() const { return ButtonPressedAt; }
+	/** The button has been pressed. (A time, not a sign: the dev skip can push the press time below zero.) */
+	bool IsErupting() const { return ButtonPressedAt > -1.0e8; }
+	/** Dev (DCC.Mountain): move the eruption clock on, and a door's pad for standing a crawler on it. */
+	void DebugSkipEruption(float Seconds) { if (IsErupting()) { ButtonPressedAt -= Seconds; } }
+	FVector DebugGatePad(int32 Gate) const { return GatePad(Gate); }
+	static float DebugTopZ() { return TopZ; }
+	/** Dev: a spot in a mine corridor, as a world transform. Spot 0 the mouth, 1..N a level's stope, 8 in the cage, 9 the cage stop. */
+	FTransform DebugMineSpot(int32 Gate, int32 Spot) const;
+	/** Dev: a rival crew takes this corridor's cage stop now, eruption or not. */
+	void DebugMineCrew(int32 Gate, int32 Size = 0);
+	int32 DebugCrewSize = 0;
+	/** Dev: that corridor's monsters (not its crew) are gone, and will not come back this round. */
+	void DebugClearMineFoes(int32 Gate);
+	/** E at a cage stop a crew holds: opens the talk panel (Intimidate, Persuade, Bribe). Distance only, so it works on clients. */
+	virtual bool CanUse(const class ADCCCharacterBase* Who) const override;
+	virtual void Use(class ADCCCharacterBase* Who) override;
+	/** Server (UDCCWalletComponent::Server_MineTalk): 0 intimidate (Strength), 1 persuade (Charisma), 2 bribe (round points). */
+	void MineTalk(class ADCCCharacterBase* Who, uint8 Choice);
+	/** For the HUD: the cage stop this crawler stands at (-1 none), and whether a crew there still means to ride first. */
+	int32 MineGateAtStop(const class ADCCCharacterBase* Who) const;
+	bool MineCrewHolds(int32 Gate) const { const uint8 B = uint8(1 << Gate); return (MineCrewMask & B) && !(MineCrewAngry & B) && !(MineCrewYield & B); }
+	FString MineCrewName(int32 Gate) const;
+	static int32 MineTalkDC(int32 Gate);
+	static int32 MineBribe(int32 Gate);
+	static constexpr int32 MineCageCapacity = 6;
+
+	/**
+	 * The cage (2026-11-29, Zoe: "there's only one cage, and it doesn't even start until someone makes it to the top ...
+	 * The elevator starts at the top, plummets to the bottom safely, with doors closed. Then, it raises, with doors
+	 * opening on every floor to let crawlers in / let them attack you or if you're too late, let the lava in. Hiss can
+	 * announce all of this like it's a game show"). One car in the central shaft on a fixed loop that every machine works
+	 * out from the replicated start time: parked at the summit until a crawler stands in it for 2 s (or the rival crew
+	 * reaches the top at 18:00); then down to the Junction with its bars shut, and up again with them open, docking at
+	 * Lucky Tuesday, High Camp, Upper Workings and the summit, then down again. Six to a cage. Arcade/DCCMountainMine.cpp.
+	 */
+	struct FCageNow
+	{
+		float Z = 0.0f;          // the car's floor, local to the mountain
+		bool bRunning = false;
+		bool bClosed = false;    // bars shut: the drop
+		int32 Dock = 4;          // 0..2 a mine stop, 3 the Junction, 4 the summit; -1 moving
+		int32 Leg = -1;          // which leg since the start (a new number every leg, lap after lap)
+		float LegT = 0.0f;       // seconds into this leg
+		float LegLen = 0.0f;
+		bool bLavaIn = false;    // docked at a flooded stop with its gate open
+		bool bGoingUp = false;
+	};
+	FCageNow CageNow() const;
+	/** Is this actor standing in the cage (every machine). */
+	bool IsCageRider(const AActor* Who) const;
+	/** Every machine, for the HUD (2026-12-03, Zoe: "elevator seat indicator, 1/6 green ... 6/6 red"): crawlers on their feet in
+	 *  the cage, and whether this actor is in it or standing at the shaft beside it (so the count shows before boarding). */
+	int32 CageSeatsTaken() const;
+	bool NearCage(const AActor* Who) const;
+	/** Is the stop's gate open (the cage docked there, or passing it on the way up). */
+	bool StopGateOpen(int32 Gate, const FCageNow& Cage) const;
+	static float StopZ(int32 Gate);
+	/**
+	 * THE CENTER (2026-11-29, Arcade/DCCMountainCenter.cpp). Below the Junction: a cavern with the Red Rock Resinator, a red rock
+	 * golem boss, and four smaller golems. They are rooted. Every so often they CHANNEL: a hum that hurts everything inside the
+	 * red rings round them, shakes the screen, and makes the lava come in three times as fast. The team breaks a channel by
+	 * hitting its golem hard enough while it runs. The lava fills four channels along the walls, then floods in from the edges
+	 * toward the island under the boss. The stairs are a plate in the Junction. An old miner's skeleton has a pack of dynamite
+	 * and a note that says what the golems are weak to.
+	 */
+	static constexpr float CenterZ = -6000.0f;       // the cavern's floor, local to the mountain's centre
+	static constexpr float CenterHalf = 3500.0f;     // half its width
+	static constexpr float CenterIsland = 700.0f;    // half the island under the boss: the lava stops here
+	/** Dev: go down and start the fight; channel now; hit the boss with fire; read the miner's note. */
+	void DebugCenter(class ADCCCharacterBase* Who, int32 Spot = 0);
+	void DebugCenterChannel();
+	void DebugCenterLava(float Seconds) { CenterLavaClock += Seconds; }
+	void DebugCenterHurt(int32 Amount, uint8 DamageType);
+	void DebugCenterBrief(class ADCCCharacterBase* Who);
+	/** How hard the hum shakes this viewer's screen, 0..1. Every machine. */
+	float CenterShimmerFor(const AActor* Viewer) const;
+	/** Is this viewer down in the Center. */
+	bool InCenter(const AActor* Who) const;
+	/** In the fight itself: down in the Center and past the threshold, not up the hall (the lobby) behind it. */
+	bool InArena(const AActor* Who) const;
+	virtual FName PlaceFor(const class ADCCCharacterBase* Who, FString& OutLabel) const override;
+	/** The boss, if the fight has started (every machine finds it by class). */
+	class ADCCEnemyCharacter_Resinator* CenterBoss() const;
+	bool IsBriefed(const FString& PlayerName) const { return CenterBriefed.Contains(PlayerName); }
+	/** What the hum is doing: 0 quiet, 1 warning, 2 channelling; and how long until the phase changes. */
+	uint8 CenterPhaseNow() const { return CenterPhase; }
+	float CenterPhaseLeft() const;
+	bool CenterEngaged() const { return bCenterEngaged; }
+	bool CenterFloorDone() const { return bCenterFloorDone; }
+	uint8 CenterResultNow() const { return CenterResult; }
+	virtual bool GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const override;
+
+	/** Dev: start the cage now; move its clock on; give a crawler round points. */
+	void DebugStartCage();
+	void DebugSkipCage(float Seconds) { if (CageStartedAt > -1.0e8) { CageStartedAt -= Seconds; } }
+	void DebugGivePoints(class ADCCCharacterBase* Who, int32 Amount);
+	/** The rival crawlers (DCCArcadeGames.cpp, TickMountainRivals) hand themselves over at a gate or the summit. */
+	void AdmitRivalToMine(class ADCCEnemyCharacter* Body, int32 Gate, const FString& Name);
+	/** A rival crawler speaks (lines: SourceArt/Voice/NPC/rival_lines.json, by tag). Heard within 45 m. bForce skips the
+	 *  per-speaker pause and the shared one, but never talks over Hiss. */
+	void RivalSay(const class ADCCEnemyCharacter* Body, const TCHAR* Tag, bool bForce = false);
+	void AdmitRivalToSummit(class ADCCEnemyCharacter* Body, const FString& Name);
+	/** The first rival standing on the summit, or empty. */
+	FString SummitRivalName() const;
+	float RivalLavaFront() const { return LavaZ(); }
+	/** A gate a rival may still make for: not flooded, and not flooding in the next 20 s. */
+	bool RivalGateOpen(int32 Gate) const;
+	/** Riders in the cage and crawlers on the landing it is open to may hit each other. */
+	virtual bool PlayersMayFight(const class ADCCCharacterBase* A, const class ADCCCharacterBase* B) const override;
+	/** The crawl can be saved and picked up again from the Safe Room (Session/DCCContinue). */
+	virtual bool CanContinueLater() const override;
+	virtual FName ContinueGameId() const override { return TEXT("Mountain"); }
+	virtual double ContinueElapsed() const override;
 protected:
 	virtual void BuildLocal() override;
 	virtual void ServerBegin() override;
@@ -227,12 +434,346 @@ private:
 	UPROPERTY(Replicated)
 	bool bGustActive = false;
 
+	/** The eruption: when the button went down (server clock, -1 before) and who pressed it. */
+	UPROPERTY(Replicated)
+	double ButtonPressedAt = -1.0e9;
+	UPROPERTY(Replicated)
+	FString ButtonPresser;
+	/** Height of the lava front above the mountain's base, from ButtonPressedAt and the clock: the same on every machine. */
+	float LavaZ() const;
+	/** Seconds after the button when a door floods: 0 Lucky Tuesday Adit, 1 High Camp, 2 Upper Workings. */
+	/** Seconds after the button that the lava reaches this gate's cage stop: the whole corridor is lost then. */
+	float GateFloodSeconds(int32 Gate) const;
+	/** Seconds after the button that the outside lava comes down to this gate's mouth and starts in. */
+	float GateLavaArrives(int32 Gate) const;
+	/** A door's pad, in the world. */
+	FVector GatePad(int32 Gate) const;
+	/** Server, twice a second: the button, the lava catching climbers, the doors sheltering them, the end of the round. */
+	void TickEruption();
+	TMap<TWeakObjectPtr<APlayerState>, double> LavaCaughtAt;
+	TMap<TWeakObjectPtr<APlayerState>, int32> Sheltered;
+	bool bEruptionOver = false;
+	/** Every machine: the lava, two boxes (the wide lower block and the narrow upper one) whose bottom edge falls. */
+	/** Four walls each (a shell 50 cm into the rock and 70 cm out), so the mine and the shaft inside stay clear of it. */
+	TWeakObjectPtr<AActor> LavaUpper[5];  // four walls and the summit
+	TWeakObjectPtr<AActor> SummitLava[3]; // with LavaUpper[4], the summit skin as a ring round the deck
+	/** The raised deck round the shaft mouth on the summit (2026-11-30): half width, height. Safe from the lava. */
+	static constexpr float SummitDeckHalf = 600.0f;
+	static constexpr float SummitDeckHeight = 40.0f;
+	TWeakObjectPtr<AActor> LavaLower[8];  // four walls and High Camp's shelf (a ring round the narrow block)
+
+	/**
+	 * The express elevator (2026-11-28, Zoe: "build the elevator and the shaft down in the center of the mountain"). A
+	 * shaft through the middle of the Mountain from the summit to the Junction, a room at its foot. The car is the
+	 * shaft's floor at the summit until 30 s after the button, then makes its one trip down; a hatch closes the top
+	 * behind it. Moved on every machine from the replicated button time, so riders stand on the same floor everywhere.
+	 */
+	float ElevatorZ() const;
+	/** The red eruption sky, on every machine. */
+	TWeakObjectPtr<class ADirectionalLight> EruptionSun;
+	TWeakObjectPtr<class AExponentialHeightFog> EruptionFog;
+	float SunBefore = 8.0f;
+	float FogBefore = 0.003f;
+	bool bSkyRed = false;
+	TWeakObjectPtr<AActor> ElevatorCar;
+	TWeakObjectPtr<AActor> ShaftHatch;
+	/** Where the Big Red Button is (off the shaft, toward the fort). */
+	FVector ButtonSpot() const;
+
+	/** Crawlers in or just out of the lava, for the flames on every machine. Server: when each stops burning. */
+	UPROPERTY(Replicated)
+	TArray<TObjectPtr<AActor>> Burning;
+	TMap<TWeakObjectPtr<APlayerState>, double> BurnUntil;
+	TMap<TWeakObjectPtr<AActor>, TWeakObjectPtr<class UNiagaraComponent>> FireFx;
+
+	/**
+	 * Summoned allies climb with you (2026-11-28, Zoe: "please make the allies climb alongside you"). Server. While their
+	 * summoner is on the wall, each ally holds the face beside them, a little above, which also works as a rope (see
+	 * AllyRopeScale). Off the wall, inside a door or in the Junction, they come back to the summoner's side.
+	 */
+	void TickClimbingAllies(float DeltaSeconds);
+	/** Server: a climbable point on every rival's rope (2026-11-30). */
+	void TickRopePoints();
+	/** Rivals who rode the cage down step off onto the Junction landing and stand there (2026-11-30), not vanish. */
+	struct FJunctionWalker { TWeakObjectPtr<class ADCCEnemyCharacter> Body; FVector Goal = FVector::ZeroVector; double Since = 0.0; };
+	TArray<FJunctionWalker> JunctionWalkers;
+	void StepOffAtJunction(class ADCCEnemyCharacter* Body);
+	void TickJunctionWalkers();
+	TArray<TWeakObjectPtr<class ADCCClimbPoint>> RopePoints;
+	/** The rope in reach of this crawler, if any (any machine). */
+	class ADCCClimbPoint* RopeInReach(const ADCCCharacterBase* Who) const;
+	TSet<TWeakObjectPtr<AActor>> AlliesOnWall;
+public:
+	/** A friend of yours on the wall just above you: climbing costs half (0.5), else 1. */
+	static float AllyRopeScale(const class ADCCCharacterBase* Crawler);
+private:
+
 	/** Camps pitched by the crew this round. */
 	UPROPERTY(Replicated)
 	TArray<FVector> Camps;
 
 	void BuildMountain();
 	void BuildFort();
+
+	/**
+	 * The mine inside the Mountain (2026-11-29, Arcade/DCCMountainMine.cpp; plan: NARROW_THE_BASE.md "The central
+	 * corridor"). Behind each of the three gates a corridor spirals down round the central shaft, a level per flat side
+	 * (a stope on each), ramps between, and ends at a cage stop on the shaft. The cage takes you down to the Junction.
+	 * Lucky Tuesday has 4 levels, High Camp 3, Upper Workings 2. Each corridor floods when its gate does.
+	 */
+public: // plain layout data, used by helpers in DCCMountainMine.cpp
+	struct FMineBox { FVector Min; FVector Max; bool bFloor = true; }; // bFloor false: headroom over a ramp, no floor of its own
+	struct FMineRamp { FVector Low; FVector High; float Width; };
+	/** A door of the mine's Safe Room (2026-11-30): three entrances, one on a level of each gate, and the way back out. */
+	struct FSafeDoor { FVector Local; float Yaw = 0.0f; int32 Gate = -1; bool bExit = false; };
+	struct FMineCorridor
+	{
+		int32 Gate = 0;
+		const TCHAR* Name = TEXT("");
+		float BandMin = 0.0f, BandMax = 0.0f; // the slice of mountain this corridor is carved from (local Z)
+		TArray<FMineBox> Carve;               // empty space, local to the mountain's centre
+		TArray<FMineRamp> Ramps;              // ramp surfaces (local floor points at each end)
+		TArray<FVector> Levels;               // a point on each level's floor, at its stope
+		FVector Station;                      // the cage stop's floor, by the shaft
+		FVector StationOut;                   // unit direction from the shaft out into the station
+		FVector Portal;                       // the corridor's mouth on the face (floor, local)
+		float StopeOut = 0.0f;                // how far a stope reaches past the tunnel's outer wall
+		float StopeIn = 0.0f;                 // and how far it reaches in toward the shaft
+		TArray<FVector> Spine;                // the walking line, mouth to cage stop (local floor points); foes follow it
+		TArray<FVector> Galleries;            // side branches: each dead-end gallery's floor centre (local), 2026-12-03
+		TArray<FVector> GalleryIn;            // and the way into it from the level (unit, flat)
+	};
+private:
+	static const TArray<FMineCorridor>& MineCorridors();
+public:
+	/** True when a world point is inside one of the mine's carved tunnels, stopes or galleries (the cave ambience asks). */
+	bool IsInMine(const FVector& WorldPoint) const;
+private:
+	/** Every machine: builds the rock of each corridor's band (BuildMountain hollows the rest) and dresses the corridors. */
+	void BuildMine();
+	/** Every machine: clutter along the levels, the Safe Room's doors and furniture (Arcade/DCCMountainMineDressing.cpp). */
+	void BuildMineDressing();
+public:
+	/** Dev: stand 130 cm in front of a Safe Room door (0-2 the entrances, 3 the way out). */
+	void DebugGoToSafeDoor(ADCCCharacterBase* Who, int32 Index);
+private:
+	/** Server: a chest in the back of each stope and one in the Safe Room. */
+	void SpawnMineLoot();
+	static const TArray<FSafeDoor>& SafeDoors();
+	int32 SafeDoorNear(const ADCCCharacterBase* Who) const;
+	void UseSafeDoor(ADCCCharacterBase* Who, int32 DoorIndex);
+	bool bSafeRoomLeaving = false;
+	double SafeDoorConfirmUntil = 0.0;
+	/** The corridor whose band holds this point (local to the mountain), inside the rock; -1 if none. */
+	int32 MineCorridorAt(const FVector& Local) const;
+	/** How far along a corridor's route (cm from its mouth) the lava has crept; negative before it gets in. */
+	float MineLavaS(int32 Gate) const;
+	/** Is this point (local to the mountain) in a corridor's lava. */
+	bool MineLavaAt(int32 Gate, const FVector& Local) const;
+	/** The route's length, mouth to cage stop (cm). */
+	static float MineRouteLength(int32 Gate);
+	uint8 MineLavaTold = 0; // bit per gate: crawlers inside were told the lava is in
+	/** Server: the cages at the stations. */
+	void TickMine();
+	/** A gate's mouth on the face toward the fort overlaps this patch of face (lateral = Y, heights local), so dressing keeps clear. */
+	bool PortalOverlaps(int32 Face, float Z0, float Z1, float Lat0, float Lat1) const;
+	TMap<TWeakObjectPtr<APlayerState>, float> CageWait;
+	TArray<TWeakObjectPtr<AActor>> MineLava[3];
+
+	/**
+	 * Who is in the mine (2026-11-29, Zoe: entering low is the safe escape but costs time in fights; entering at 75% is
+	 * little competition). Each corridor's foes come out when a crawler first nears its gate, pitched at the party's
+	 * level: Lucky Tuesday is crowded and hard, High Camp middling, Upper Workings a couple of stragglers. Once the
+	 * eruption starts, a rival crew may reach a cage stop first (likeliest at the top, where the monsters are fewest).
+	 * Cages take six. A crew demands the cage and boards first unless talked out of it (E: intimidate, persuade or
+	 * bribe), beaten, or waited out.
+	 */
+	struct FMineFoe
+	{
+		TWeakObjectPtr<class ADCCEnemyCharacter> Body;
+		int32 Gate = 0;
+		bool bCrew = false;
+		bool bCounted = false;
+		int32 Worth = 0;
+		float Speed = 300.0f;
+		int32 LastHp = 0;
+		bool bArrived = true;   // a rival still walking the corridor to the stop is not part of its crew yet
+		float BestS = 0.0f;     // furthest along the corridor so far, and when it last got further (stuck walkers step on)
+		double ProgressAt = 0.0;
+		FString Name;
+	};
+	TArray<FMineFoe> MineFoes;
+	uint8 MineFoesOut = 0;     // bit per gate: its foes have spawned
+	uint8 MineCrewRolled = 0;  // bit per gate: the crew dice were rolled
+	/** Bits per gate, replicated so E and the talk panel work on clients: a crew is at the stop, it is fighting, it lets
+	 *  the players ride first. */
+	UPROPERTY(Replicated)
+	uint8 MineCrewMask = 0;
+	UPROPERTY(Replicated)
+	uint8 MineCrewAngry = 0;
+	UPROPERTY(Replicated)
+	uint8 MineCrewYield = 0;
+	UPROPERTY(Replicated)
+	TArray<FString> MineCrewNames;
+	uint8 MineCrewShare = 0;   // bit per gate: they agreed to share the next ride, if it fits
+	int32 MineCrewPurse[3] = { 0, 0, 0 };
+	TMap<TWeakObjectPtr<APlayerState>, uint8> MineTalkTried; // bit gate*2 + 0 intimidate, + 1 persuade
+
+	/** The cage's clock: when it left the summit the first time (replicated; -1e9 while it waits there). */
+	UPROPERTY(Replicated)
+	double CageStartedAt = -1.0e9;
+	/** Server: the cage's leg last tick, who boarded on which leg, who has been standing in it at the summit. */
+	int32 CageLastLeg = -1;
+	TMap<TWeakObjectPtr<AActor>, int32> CageBoarded;
+	TMap<TWeakObjectPtr<APlayerState>, double> CageSummitSince;
+	/** Every machine: the bars round the car, and each mine stop's gate on the shaft. */
+	TArray<TWeakObjectPtr<AActor>> CageBarParts;
+	TArray<FVector> CageBarOffsets;           // local to the mountain's centre, above the car's floor
+	TArray<TWeakObjectPtr<AActor>> StopGateParts[3];
+	void TickCage();
+	void ClientTickCage();
+	void StartCage(APlayerState* Who, const FString& RivalName = FString());
+	void CageArrives(int32 Dock, const FCageNow& Cage);
+	void CageDeparts(int32 Dock, int32 Leg);
+	FVector CageLanding(int32 Dock, int32 Slot) const;
+	/** Hiss on every speaker: a line with this tag from talkshow_lines.json (MC_*). Quiet ones are dropped while he talks. */
+	void CageHiss(const TCHAR* Tag, bool bForce = false);
+	UFUNCTION(NetMulticast, Reliable)
+	void Multicast_CageHiss(const FString& Row, const FString& Text);
+	double HissQuietUntil = 0.0;
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_RivalSays(const FString& Name, const FString& Text, const FVector& At);
+	TMap<TWeakObjectPtr<const AActor>, double> RivalNextSay;
+	double RivalQuietUntil = 0.0;
+	TSet<FString> RivalUsed;
+	/** The first living crew member at a stop (the boss, or whoever is left), or null. */
+	class ADCCEnemyCharacter* MineCrewSpeaker(int32 Gate) const;
+	TSet<FString> HissUsed;
+	/** Rivals who made the summit: they take the cage (and start it, if it is still parked there). */
+	TArray<TWeakObjectPtr<class ADCCEnemyCharacter>> SummitRivals;
+	TMap<TWeakObjectPtr<AActor>, double> SummitRivalSince;
+	void TickSummitRivals(const FCageNow& Cage);
+	bool IsSummitRival(const AActor* Who) const;
+	TMap<TWeakObjectPtr<APlayerState>, double> MineToldAt;
+	/**
+	 * The miners' canteen (2026-12-03, Zoe: "a miners canteen would be nice! A neutral spot on the level? Maybe you could
+	 * imply that some crawlers are there drinking bc they know they won't make it up or don't believe it's real"). Lucky
+	 * Tuesday's first stope and a back room carved behind it: nobody gets hurt in there (IsHarmlessAt) until the lava
+	 * reaches it, and the mine's monsters will not follow you in. A few rival crawlers drink at the bar and do not leave.
+	 */
+	static FBox CanteenBox();               // local to the mountain's centre
+	bool InCanteen(const FVector& Local) const;
+	struct FCanteenSeat
+	{
+		TWeakObjectPtr<class ADCCEnemyCharacter> Body;
+		float Yaw = 0.0f;
+		bool bLavaSaid = false;
+		double GoneAt = 0.0;
+	};
+	TArray<FCanteenSeat> CanteenSeats;
+	void SpawnCanteenDrinkers();
+	void TickCanteen();
+public:
+	virtual bool IsHarmlessAt(const FVector& World) const override;
+	virtual void ReleaseFollower(class ADCCCharacterBase* Who) override;
+private:
+	/** Server, every frame: spawn, walk and pay out the mine's foes and crews. */
+	void TickMineFoes(float DeltaSeconds);
+	void SpawnMineFoes(int32 Gate);
+	void SpawnMineCrew(int32 Gate);
+	void AngerMineCrew(int32 Gate, const TCHAR* Why);
+	void RemoveMineCrew(int32 Gate);
+	int32 MineCrewCount(int32 Gate) const;
+	/** How far along a corridor's spine this local point is (cm), and which segment it is nearest. */
+	float MineSpineS(int32 Gate, const FVector& Local, float* OffLine = nullptr) const;
+	FVector MineSpineAt(int32 Gate, float S) const;
+	int32 MinePartyLevel() const;
+	// ---- The Center's state (Arcade/DCCMountainCenter.cpp) ----
+	UPROPERTY(Replicated)
+	bool bCenterEngaged = false;
+	UPROPERTY(Replicated)
+	uint8 CenterPhase = 0;          // 0 quiet, 1 warning, 2 channelling
+	UPROPERTY(Replicated)
+	int32 CenterPhaseSerial = 0;    // a new number every phase change, so every machine can react once
+	UPROPERTY(Replicated)
+	double CenterPhaseStart = 0.0;
+	UPROPERTY(Replicated)
+	float CenterPower = 0.0f;       // how many of its channelers are still going, 0..1
+	UPROPERTY(Replicated)
+	float CenterLavaClock = 0.0f;   // the lava's clock: seconds at its own pace, which a channel speeds up
+	UPROPERTY(Replicated)
+	float CenterLavaRate = 1.0f;
+	UPROPERTY(Replicated)
+	double CenterLavaClockAt = 0.0;
+	UPROPERTY(Replicated)
+	uint8 CenterResult = 0;         // 0 fighting, 1 won, 2 wiped
+	UPROPERTY(Replicated)
+	int32 CenterBossStartHp = 0;    // the boss's hit points when the warning began, for the break meter
+	UPROPERTY(Replicated)
+	double CenterWonAt = 0.0;       // server time the Resinator fell: the hatch opens, the applause starts
+	TSet<TWeakObjectPtr<APlayerState>> CenterThrough; // who has taken the stairs down
+	double CenterDoneAt = 0.0;      // when the floor ends: everyone through, or a minute after the win
+	bool bCenterFloorDone = false;
+	/** Hiss has called the boss at half and near the end (this fight). */
+	double LastGeodeCallAt = -100.0;
+	bool bBossHalfSaid = false;
+	/** The island's disc, drawn over the hatch: hidden as the hatch opens (2026-11-30: it looked as if nothing opened). */
+	TWeakObjectPtr<AActor> CenterIslandDisc;
+	bool bBossLowSaid = false;
+	/** Nobody left fighting: clear the cavern so the next one down starts fresh (2026-11-30: late crawlers were locked out). */
+	void CenterReset();
+	/** Rivals who took the stairs and are fighting down here (they count as somebody still fighting). */
+	TArray<TWeakObjectPtr<class ADCCEnemyCharacter>> CenterRivals;
+	/** Who has crossed into this fight: the threshold will not let them back up the hall until it ends (2026-12-03). */
+	TSet<TWeakObjectPtr<APlayerState>> CenterFighters;
+	TMap<TWeakObjectPtr<APlayerState>, double> CenterSealToldAt;
+	/** The threshold's glow: amber while the way is open, red while a fight holds it shut. */
+	TWeakObjectPtr<AActor> CenterThreshold[2];
+	bool bLandingCheered = false;
+public:
+	/** Server: a rival at the stair plate goes down to the fight (or waits by it once it is won). */
+	bool RivalTakesStairs(class ADCCEnemyCharacter* Body);
+private:
+	TWeakObjectPtr<AActor> CenterHatch[2];
+	TWeakObjectPtr<AActor> CenterStairGlow;
+	TWeakObjectPtr<AActor> CenterStairSign[2];
+	int32 CenterSeenResult = 0;
+	void CenterTickStairs(const TArray<class ADCCCharacterBase*>& Down);
+	FVector CenterLanding() const { return FVector(0.0f, 0.0f, -3300.0f); } // local to the Center's floor centre: Floor 2's landing
+	UPROPERTY(Replicated)
+	TArray<FString> CenterBriefed;  // who read the miner's note
+	double CenterResolvedAt = 0.0;
+	double CenterNextChannelAt = 0.0;
+	double CenterWipeSince = -1.0;
+	TArray<TWeakObjectPtr<class ADCCEnemyCharacter_RedGolem>> CenterFoes;
+	TMap<TWeakObjectPtr<class ADCCEnemyCharacter_RedGolem>, int32> CenterStartHp;
+	TSet<TWeakObjectPtr<class ADCCEnemyCharacter_RedGolem>> CenterBroken;
+	TMap<TWeakObjectPtr<APlayerState>, float> CenterHumAcc;
+	TMap<TWeakObjectPtr<APlayerState>, double> CenterStairHold;
+	bool bCenterEverHad = false;     // somebody was down there
+	bool bCenterPackSpawned = false;
+	// Every machine: the lava boxes, the red rings, and the screen.
+	TArray<TWeakObjectPtr<AActor>> CenterLavaParts;
+	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<AActor>>> CenterRings;
+	int32 CenterSeenSerial = -1;
+	bool bCenterPpOn = false;
+	void BuildCenter();
+	void StartCenter();
+	void TickCenter(float DeltaSeconds);
+	void ClientTickCenter(float DeltaSeconds);
+	void CenterDescend(class ADCCCharacterBase* Who, int32 Spot = 0);
+	void CenterBrief(class ADCCCharacterBase* Who);
+	void CenterResolve(uint8 Result);
+	void CenterSetPhase(uint8 Phase);
+	void CenterSetLavaRate(float Rate);
+	float CenterLavaNow() const;
+	/** Is this point (local to the Center's floor centre, x and y) in lava right now. */
+	bool CenterLavaAt(const FVector& CenterLocal) const;
+	FVector CenterStairPlate() const { return FVector(560.0f, 0.0f, 0.0f); }   // in the Junction, local to the mountain's centre
+	// The old miner sits in the hall above the cavern now, against its west wall, just outside the fight (2026-12-03, Zoe: "move
+	// the skeleton to the lobby just outside the boss battle"). Local to the Center's floor centre; z is the hall's floor there.
+	FVector CenterMinerNote() const { return FVector(-1450.0f, -6100.0f, 260.0f); }
+	bool NearMinerNote(const AActor* Who) const;
 	void SpawnTownsfolk();
 	void AddPoints(APlayerState* PlayerState, int32 Points, const TCHAR* Why);
 	void PayOut();
@@ -273,6 +814,8 @@ private:
 		/** 100 fed .. 0 starving. Drains over the round, faster on the wall. Caps max stamina (TickKits). */
 		float Hunger = 100.0f;
 		int32 HungerTold = 0;
+		/** Hunger and rations carried in from the Wallet have been applied (once). */
+		bool bSeeded = false;
 	};
 	TMap<TWeakObjectPtr<APlayerState>, FClimbKit> Kits;
 	FClimbKit* KitOf(const class ADCCCharacterBase* Crawler);
@@ -324,11 +867,20 @@ private:
 		TWeakObjectPtr<class ADCCCharacterBase> Prey;
 		int32 PreyFace = 0;
 		bool bHit = false;
+		/** Shots it can still take. Two hits drop it. */
+		int32 Health = 2;
+		bool bDead = false;
 	};
 	TArray<FBird> Birds;
 public:
 	/** Dev check (DCC.BirdAttack): the first bird dives (or drops, if bDrop) at the local player now, wherever they are. */
 	void DebugBirdAttack(bool bDrop);
+	/**
+	 * Server. The first thing along this crawler's aim, out to Range, is a raptor.
+	 * A hit staggers it. The second drops it out of the sky. False when the shot
+	 * meets a wall, a crawler, or empty air, so the caller can still swing at those.
+	 */
+	bool TryShootBird(class ADCCCharacterBase* Shooter, float Range);
 private:
 	void SpawnBirds();
 	void TickBirds(float DeltaSeconds);
@@ -336,11 +888,12 @@ private:
 	TArray<TWeakObjectPtr<AActor>> RopeVisuals;
 	int32 CampsBuilt = 0;
 
-	// The mountain's size (2026-11-13: "much taller and wider"). Everything on it is laid out from these.
-	static constexpr float TopZ = 16000.0f;    // 160 m (was 96; Zoe wanted it much taller and harder)
-	static constexpr float MidZ = 8000.0f;     // High Camp, halfway
-	static constexpr float WideHalf = 1200.0f; // lower block: 24 m across
-	static constexpr float NarrowHalf = 700.0f; // upper block: 14 m across
+	// The mountain's size. Everything on it is laid out from these.
+	// 2026-11-28: 260 m and wider. Was 160 m / 24 m across. Zoe asked for a bigger mountain.
+	static constexpr float TopZ = 26000.0f;     // 260 m
+	static constexpr float MidZ = 13000.0f;     // High Camp, halfway
+	static constexpr float WideHalf = 1900.0f;  // lower block: 38 m across
+	static constexpr float NarrowHalf = 1100.0f; // upper block: 22 m across
 	static constexpr float SummitFeet = 14115.0f;
 	static constexpr float TrailheadFeet = 9000.0f;
 	static constexpr float RoundSeconds = 900.0f; // fifteen minutes: a slower climb up a taller mountain

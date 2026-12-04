@@ -298,6 +298,7 @@ FString ADCCGameMode::InitNewPlayer(APlayerController* NewPlayerController, cons
 		}
 		OnboardingByController.FindOrAdd(NewPlayerController).CrawlerId = Id;
 		UE_LOG(LogTemp, Log, TEXT("[DCC Crawlers] %s joined as %s."), *GetNameSafe(NewPlayerController), *Id.ToString());
+		DCCSession::Note(FString::Printf(TEXT("join %s as %s"), *GetNameSafe(NewPlayerController), *Id.ToString()));
 	}
 
 	return Result;
@@ -307,6 +308,10 @@ void ADCCGameMode::Logout(AController* Exiting)
 {
 	// Frees the name so the same person can rejoin as themselves. Progress is
 	// lost with it; a rejoin is a fresh wake-up, which is acceptable for now.
+	if (const APlayerState* State = Exiting ? Exiting->PlayerState.Get() : nullptr)
+	{
+		DCCSession::Note(FString::Printf(TEXT("leave %s"), *State->GetPlayerName()));
+	}
 	OnboardingByController.Remove(Exiting);
 
 	// Their progress is on disk now, so a rejoin picks up where they left off.

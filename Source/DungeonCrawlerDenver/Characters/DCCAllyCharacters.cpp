@@ -4,7 +4,9 @@
 #include "Characters/DCCCreatureLook.h"
 #include "Arcade/DCCSummons.h"
 #include "Net/UnrealNetwork.h"
+#include "TimerManager.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Components/CapsuleComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimSequence.h"
@@ -112,6 +114,26 @@ void ADCCSummonedAlly::BeginPlay()
 	ApplySummonLook();
 }
 
+void ADCCSummonedAlly::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	if (Variant != DCCSummons::Shiny)
+	{
+		return;
+	}
+	USkeletalMeshComponent* Body = GetMesh();
+	UMaterialInstanceDynamic* Sheen = Body ? Cast<UMaterialInstanceDynamic>(Body->GetOverlayMaterial()) : nullptr;
+	if (!Sheen || !GetWorld())
+	{
+		return;
+	}
+	const float T = GetWorld()->GetTimeSeconds();
+	const float Wave = 0.5f + 0.5f * FMath::Sin(T * 9.0f);
+	const float Spark = FMath::Fmod(T, 2.3f) < 0.08f ? 1.0f : 0.0f;
+	Sheen->SetScalarParameterValue(TEXT("RimStrength"), 1.5f + Wave * 1.6f + Spark * 3.0f);
+	Sheen->SetVectorParameterValue(TEXT("Edge"), FLinearColor(1.0f, 0.82f + 0.16f * Wave, 0.40f + 0.35f * Spark, 1.0f));
+}
+
 void ADCCSummonedAlly::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
@@ -145,10 +167,40 @@ void ADCCSummonedAlly::ApplySummonLook()
 		DCCCreatureLook::Aura(this, Colour, 9000.0f, 520.0f, 110.0f);
 		DCCCreatureLook::Aura(this, FLinearColor(1.0f, 0.92f, 0.65f), 5000.0f, 260.0f, 230.0f);
 	}
+	else if (Variant == DCCSummons::Shadow && Friend == FName(TEXT("Kyle")))
+	{
+		// SHADOW KYLE (2026-12-04, Zoe: "kyle's genuine shadow version", her Meshy model, rigged onto the shared skeleton):
+		// not a darkened Kyle but his own body, the denim jacket and grin, with the shadow's low violet glow at his feet. His
+		// crawler look is put on just after spawn (and again when it replicates), so the body is set a few times over the
+		// first seconds until it sticks.
+		DCCCreatureLook::Aura(this, FLinearColor(0.45f, 0.15f, 1.0f), 260.0f, 200.0f, -40.0f);
+		if (USkeletalMesh* Shadow = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/DCC/Characters/ShadowKyle/SK_ShadowKyle.SK_ShadowKyle")))
+		{
+			auto PutOn = [this, Shadow]()
+			{
+				if (USkeletalMeshComponent* Body = GetMesh(); Body && Body->GetSkeletalMeshAsset() != Shadow)
+				{
+					Body->SetSkeletalMesh(Shadow);
+					Body->EmptyOverrideMaterials();
+				}
+			};
+			PutOn();
+			for (const float Delay : { 0.4f, 1.0f, 2.0f, 4.0f })
+			{
+				FTimerHandle Handle;
+				GetWorldTimerManager().SetTimer(Handle, FTimerDelegate::CreateWeakLambda(this, PutOn), Delay, false);
+			}
+		}
+	}
 	else if (Variant == DCCSummons::Shadow)
 	{
-		DCCCreatureLook::Tint(this, FLinearColor(0.03f, 0.015f, 0.06f), FLinearColor::White, 0.55f);
-		DCCCreatureLook::Aura(this, FLinearColor(0.55f, 0.2f, 1.0f), 1800.0f, 320.0f, 110.0f);
+		// A wraith (2026-11-30, Zoe: "more wraith like or dark"): the body all but black, only a thin violet edge (the old
+		// rim let half the real colours through at the silhouette), dark smoke curling off it, and two violet eyes.
+		DCCCreatureLook::Tint(this, FLinearColor(0.35f, 0.25f, 0.5f), FLinearColor(0.45f, 0.25f, 0.8f), 0.6f); // violet at the edges of the dark body
+		DCCCreatureLook::Aura(this, FLinearColor(0.45f, 0.15f, 1.0f), 260.0f, 200.0f, -40.0f); // a low glow at the feet, not a lamp on it
+		// The smoke and eyes a moment later: the crawler's own body is put on after this runs, and the eyes sit on its head.
+		FTimerHandle WraithTimer;
+		GetWorldTimerManager().SetTimer(WraithTimer, FTimerDelegate::CreateWeakLambda(this, [this]() { DCCCreatureLook::Wraith(this); }), 0.4f, false);
 	}
 	else if (Tier > 0)
 	{

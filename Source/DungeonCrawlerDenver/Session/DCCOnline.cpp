@@ -30,7 +30,8 @@ namespace
 
 	IOnlineServicesPtr Services()
 	{
-		return GetServices(EOnlineServices::EpicGame);
+		// This engine registers the party service as Epic. EpicGame is a different slot and comes back empty.
+		return GetServices(EOnlineServices::Epic);
 	}
 
 	void Fail(const FString& Why)
@@ -102,16 +103,22 @@ void DCCOnline::Start()
 		Fail(TEXT("Online is not set up yet (no Client Secret). Invite codes still work."));
 		return;
 	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Online] Start (party-epic)"));
 	IOnlineServicesPtr Online = Services();
-	if (!Online || Online->GetServicesProvider() != EOnlineServices::EpicGame)
+	if (!Online)
 	{
-		Fail(TEXT("Online is off (EOS did not start). Invite codes still work."));
+		Fail(TEXT("Online is off (Epic service missing). Invite codes still work."));
+		return;
+	}
+	if (Online->GetServicesProvider() != EOnlineServices::Epic)
+	{
+		Fail(TEXT("Online is off (wrong online service). Invite codes still work."));
 		return;
 	}
 	IEOSPlatformHandlePtr Platform = static_cast<FOnlineServicesEpicCommon*>(Online.Get())->GetEOSPlatformHandle();
 	if (!Platform)
 	{
-		Fail(TEXT("Online is off (EOS did not start). Invite codes still work."));
+		Fail(TEXT("Online is off (EOS platform missing). Invite codes still work."));
 		return;
 	}
 	GState = EState::SigningIn;

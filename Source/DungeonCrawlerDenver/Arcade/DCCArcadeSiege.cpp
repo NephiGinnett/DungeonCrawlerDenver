@@ -1,7 +1,7 @@
 #include "Arcade/DCCArcadeSiege.h"
 
-#include "Arcade/DCCSiegeHooks.h"
 #include "Arcade/DCCWallTV.h"
+#include "Arcade/DCCSiegeHooks.h"
 #include "Arcade/DCCArcade.h"
 #include "Arcade/DCCSets.h"
 #include "Arcade/DCCWalletComponent.h"
@@ -433,10 +433,6 @@ void ADCCArcadeSiege::StartWave(int32 Wave)
 	}
 	NextSpawnAt = ServerTime() + 0.35;
 	Multicast_Announce(Wave % 10 == 0 ? TEXT("Boss") : TEXT("Wave"));
-	if (Wave % 10 == 0)
-	{
-		DCCNews::Post(GetWorld(), FString::Printf(TEXT("Siege wave %d is on the road."), Wave));
-	}
 	UE_LOG(LogTemp, Log, TEXT("[DCC Siege] wave %d  bodies %d"), Wave, Queue.Num());
 }
 
@@ -518,7 +514,6 @@ void ADCCArcadeSiege::ServerTick(float DeltaSeconds)
 	{
 		bWallWarned = true;
 		Multicast_Announce(TEXT("Wall"));
-		DCCNews::Post(GetWorld(), TEXT("The wall is under attack."));
 	}
 	if (WallHp <= 0)
 	{
@@ -589,7 +584,6 @@ void ADCCArcadeSiege::DriveLockdown(double Now)
 		if (Now >= LockdownUntil)
 		{
 			bRouteLocked = false;
-			DCCNews::Post(GetWorld(), TEXT("The side door is open."));
 			UE_LOG(LogTemp, Log, TEXT("[DCC Siege] lockdown over"));
 		}
 		return;
@@ -622,7 +616,6 @@ void ADCCArcadeSiege::DriveLockdown(double Now)
 	LockdownUntil = Now + 15.0;
 	bRouteLocked = true;
 	UE_LOG(LogTemp, Log, TEXT("[DCC Siege] lockdown. side door, 15 s"));
-	DCCNews::Post(GetWorld(), TEXT("LOCKDOWN. The side door is staying shut."));
 }
 
 void ADCCArcadeSiege::SyncRouteDoors()
@@ -1256,7 +1249,6 @@ void ADCCArcadeSiege::EndRound()
 	WallHp = 0;
 	BossHealth = 0.0f;
 	Multicast_Announce(TEXT("Lose"));
-	DCCNews::Post(GetWorld(), FString::Printf(TEXT("The wall fell. Wave %d was the last one cleared."), WavesCleared));
 	const FVector Drop = Road.Num() ? Road.Last() + FVector(0, -200, 40) : GetActorLocation();
 	for (const FDCCRolledLoot& Loot : Held)
 	{

@@ -132,3 +132,57 @@ ADCCLootContainer_SafetyLocker::ADCCLootContainer_SafetyLocker()
 	LootTable.Add(MakeGearDrop(TEXT("GreaseApron")));
 	LootTable.Add(MakeGoldDrop(10, 25));
 }
+
+ADCCLootContainer_OldMinersPack::ADCCLootContainer_OldMinersPack()
+{
+	SetChestMesh(Mesh, TEXT("/Game/Cave_Camp/Meshes/Props_02/SM_crate_01.SM_crate_01"));
+
+	DisplayName = NSLOCTEXT("DCC", "ChestOldMinersPack", "Old Miner's Pack");
+
+	// Three sticks. The shop sells them one at a time; the miner had a bundle.
+	LootTable.Add(MakeGearDrop(TEXT("DynamiteBundledSingle")));
+	LootTable.Add(MakeGearDrop(TEXT("DynamiteBundledSingle")));
+	LootTable.Add(MakeGearDrop(TEXT("DynamiteBundledSingle")));
+}
+
+namespace
+{
+	FDCCLootDrop MaybeGear(FName ItemId, float Chance)
+	{
+		FDCCLootDrop Drop = MakeGearDrop(ItemId);
+		Drop.Chance = Chance;
+		return Drop;
+	}
+}
+
+ADCCLootContainer_PowderBox::ADCCLootContainer_PowderBox()
+{
+	SetChestMesh(Mesh, TEXT("/Game/Cave_Camp/Meshes/Props_02/SM_crate_02.SM_crate_02"));
+
+	DisplayName = NSLOCTEXT("DCC", "ChestPowderBox", "Powder Box, Property of the Lucky Tuesday");
+
+	LootTable.Add(MakeGearDrop(TEXT("DynamiteBundledSingle")));
+	LootTable.Add(MaybeGear(TEXT("DynamiteBundledSingle"), 0.8f));
+	LootTable.Add(MaybeGear(TEXT("DynamiteBundledSingle"), 0.5f));
+	LootTable.Add(MakeGearDrop(TEXT("Torch")));
+	LootTable.Add(MaybeGear(TEXT("Torch"), 0.5f));
+	LootTable.Add(MaybeGear(TEXT("ContractorSledgehammer"), 0.2f));
+	LootTable.Add(MaybeGear(TEXT("CampingSectionHatchet"), 0.25f));
+	LootTable.Add(MaybeGear(TEXT("DecorativeHardHat"), 0.2f));
+	LootTable.Add(MakeGoldDrop(8, 25));
+}
+
+ADCCLootContainer_CampersPack::ADCCLootContainer_CampersPack()
+{
+	SetChestMesh(Mesh, TEXT("/Game/Cave_Camp/Meshes/Props_02/SM_bag.SM_bag"));
+
+	DisplayName = NSLOCTEXT("DCC", "ChestCampersPack", "Somebody's Pack, Left by a Cold Fire");
+
+	LootTable.Add(MakeGearDrop(TEXT("Torch")));
+	LootTable.Add(MaybeGear(TEXT("Torch"), 0.6f));
+	LootTable.Add(MakeGearDrop(TEXT("DynamiteBundledSingle")));
+	LootTable.Add(MaybeGear(TEXT("DynamiteBundledSingle"), 0.6f));
+	LootTable.Add(MaybeGear(TEXT("ThrowingStarsGiftShop"), 0.25f));
+	LootTable.Add(MaybeGear(TEXT("BootKnifeRegrettable"), 0.25f));
+	LootTable.Add(MakeGoldDrop(5, 18));
+}

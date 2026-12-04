@@ -188,10 +188,10 @@ TSharedRef<SWidget> UDCCCharacterSelectWidget::RebuildWidget()
 		[
 			Crawlers
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+		// (The line of minigame records that sat here was taken off the main menu, 2026-11-30, Zoe. RecordsFor still exists.)
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 6.0f)
 		[
-			SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Dim).AutoWrapText(true)
-			.Text_Lambda([Self]() { return Self.IsValid() ? Self->RecordsFor(DCCSession::GetPreferredCrawler()) : FText::GetEmpty(); })
+			SNew(SBox).HeightOverride(4.0f)
 		]
 
 		// Password: one box, a lock state, and CHANGE. A PC that has typed it once remembers it.

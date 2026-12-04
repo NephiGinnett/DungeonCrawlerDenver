@@ -337,6 +337,14 @@ TSharedRef<SWidget> UDCCSessionMenuWidget::RebuildWidget()
 								}))
 							]
 						]
+						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
+						[
+							MenuButton(NSLOCTEXT("DCC", "PartyQuit", "Close game"), FOnClicked::CreateLambda([Self]()
+							{
+								if (Self.IsValid()) { Self->QuitGame(); }
+								return FReply::Handled();
+							}))
+						]
 						+ SHorizontalBox::Slot().FillWidth(1.0f)[ SNew(SSpacer) ]
 						+ SHorizontalBox::Slot().AutoWidth()
 						[
@@ -403,7 +411,9 @@ void UDCCSessionMenuWidget::RebuildInviteList()
 		InviteList->AddSlot().AutoHeight().Padding(0, 0, 0, 4)
 		[
 			SNew(STextBlock)
-			.Text(FText::FromString(DCCUPnP::Describe()))
+			.Text(DCCUPnP::GetState() == DCCUPnP::EState::Failed
+				? NSLOCTEXT("DCC", "PartyRouterQuiet", "The router did not open a port. The party list still works. The Same Wi-Fi code below is the backup.")
+				: FText::FromString(DCCUPnP::Describe()))
 			.Font(Font(10))
 			.AutoWrapText(true)
 			.ColorAndOpacity(DCCUPnP::GetState() == DCCUPnP::EState::Failed ? Dim : Gold)
@@ -633,6 +643,25 @@ void UDCCSessionMenuWidget::StartRun()
 void UDCCSessionMenuWidget::Leave()
 {
 	DCCSession::Leave(GetOwningPlayer());
+}
+
+void UDCCSessionMenuWidget::QuitGame()
+{
+	const UWorld* World = GetWorld();
+	const double Now = World ? World->GetRealTimeSeconds() : 0.0;
+	if (Now > QuitArmedUntil)
+	{
+		QuitArmedUntil = Now + 6.0;
+		Message = IsHost()
+			? TEXT("Click Close game again. This closes the game and drops the party.")
+			: TEXT("Click Close game again to close the game.");
+		bMessageIsError = false;
+		return;
+	}
+	if (APlayerController* PC = GetOwningPlayer())
+	{
+		PC->ConsoleCommand(TEXT("quit"));
+	}
 }
 
 bool UDCCSessionMenuWidget::CanBail() const

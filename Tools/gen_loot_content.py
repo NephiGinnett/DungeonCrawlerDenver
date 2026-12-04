@@ -22,6 +22,11 @@ SOCKET = {"MainHand": "hand_rSocket", "OffHand": "hand_lSocket", "Head": "headSo
           "Body": "spine_03Socket", "Trinket": "spine_03Socket"}
 
 M = {  # short names for meshes that exist in installed packs
+    # Zoe's Meshy armour, epic tier (2026-11-30): each in its own folder, sized to wear, full PBR (Tools/import_glb_pbr.py).
+    "antler_crown": "/Game/DCC/Equipment/Epic/AntlerCrown/AntlerCrown/StaticMeshes/AntlerCrown",
+    "mimic_helm": "/Game/DCC/Equipment/Epic/MimicHelm/MimicHelm/StaticMeshes/MimicHelm",
+    "cone_helm": "/Game/DCC/Equipment/Epic/TrafficConeHelm/TrafficConeHelm/StaticMeshes/TrafficConeHelm",
+    "billboard_plate": "/Game/DCC/Equipment/Epic/SponsorBillboard/SponsorBillboard/StaticMeshes/SponsorBillboard",
     "dumbbell": "/Game/GymEAP/Meshes/Dumbbells/SM_Dumbbells_5",
     "kettlebell": "/Game/GymEAP/Meshes/Accesories/SM_Kettlebell",
     "mug": "/Game/Legendary_Forge/Meshes/Mug/Sm_mug",
@@ -66,6 +71,19 @@ M = {  # short names for meshes that exist in installed packs
     "bottle": "/Game/Cave_Camp/Meshes/SM_bottle",
     "bowl": "/Game/Weapon_Pack/Mesh/Props/Interior/SM_Bowl",
     "throwing": "/Game/Weapon_Pack/Mesh/Weapons/Weapons_Kit/SM_Throwing",
+    # the mine batch (2026-12-03): staffs carry the elements the old list barely used
+    "wrench": "/Game/ModSci_EngiProps/Meshes/SM_Wrench",
+    "lantern": "/Game/Forest_village/Meshes/Lantern/SM_lantern",
+    "staff_wood": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Basic_Wooden_Staff",
+    "staff_cold": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Stillwinter",
+    "staff_tinker": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Goblin_Tinker_Staff",
+    "staff_thorn": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Thornbound_Root_Staff",
+    "staff_bone": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Bone_Relic_Staff",
+    "staff_hush": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Hushfall",
+    "staff_crystal": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Crystalline_Conduit_Staff",
+    "staff_grave": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Gravehold",
+    "staff_lunar": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Lunar_Wizard_Staff",
+    "staff_golden": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Winged_Golden_Staff",
 }
 
 GOLD_LIGHT = {"R": 1.0, "G": 0.78, "B": 0.30, "A": 1.0}
@@ -222,6 +240,21 @@ NEW_GEAR = [
          "Makes you better at everything. You are also, now, the property of a beverage company. It will not come off.",
          str_=2, int_=2, con=2, dex=2, cha=2, gold=900, cursed=True),
 
+    # Zoe's armour (2026-11-30, Meshy), epic tier. Leg pieces (the Recliner Throne Greaves, the Mall Cop Exo Legs, the Bardic
+    # Codpiece) wait for a legs slot; the Inflatable T-Rex needs rigging as a whole-body costume. See ROADMAP.
+    gear("AntlerCrownOfTheSeason", "Antler Crown of the Season", "Head", "Legendary",
+         "Grown, shed and regrown by a forest that is now a parking structure. The bells ring when you lie. They ring a lot.",
+         "antler_crown", int_=2, cha=3, resist=("Poison", "Resistant"), gold=620, kg=1.2),
+    gear("MimicHelm", "Mimic Helm", "Head", "Legendary",
+         "It was a chest. Then it was hungry. Now it is a hat, and it is still hungry. Do not feed it after midnight or at all.",
+         "mimic_helm", str_=2, con=2, evade=1, resist=("Necrotic", "Resistant"), gold=640, kg=4.0),
+    gear("TrafficConeGreathelm", "Traffic Cone Greathelm", "Head", "Legendary",
+         "Lane closed. Indefinitely. City crews have tried to remove it four times, and you have tried zero times.",
+         "cone_helm", con=3, evade=2, resist=("Physical", "Resistant"), gold=600, kg=2.5),
+    gear("SponsorBillboardBreastplate", "Sponsor Billboard Breastplate", "Body", "Legendary",
+         "Displays an advert across your chest at all hours. You are being paid. Not by much. The sponsor is also paid. By you.",
+         "billboard_plate", con=3, cha=2, evade=2, gold=700, kg=9.0, light=BLUE_LIGHT),
+
     # --- Celestial: the System is smug about these, and it is right to be. -------------------------------
     gear("EndOfQuarter", "End of Quarter", "MainHand", "Celestial",
          "Everything owed is collected at once. The blade glows the colour of a closed fiscal year.",
@@ -236,6 +269,10 @@ NEW_GEAR = [
          "The whole city, signed back over to somebody who lives in it. Mile High Recovery Solutions would like to discuss this.",
          con=3, cha=3, gold=2000),
 ]
+
+# Damage types for older gear that was authored before the column was used (2026-12-01, Zoe: "do any of our weapons
+# actually do blunt damage ... or whatever he's weak to"; these three read as Physical).
+EXISTING_DAMAGE = {"TenderiserMallet": "Bludgeoning", "CastIronSkillet": "Bludgeoning", "FlareGunEmergency": "Fire"}
 
 # Rarity for gear that already exists in DT_DCCEquipment (it was authored before rarity was a column).
 EXISTING_RARITY = {
@@ -316,7 +353,7 @@ def table(tier, gold, items, boons):
 BOX_TABLES = [
     table("Bronze", (5, 25), [
         ("FiveKiloDumbbell", 0.18), ("WorldsOkayestMug", 0.18), ("AspirationalButterKnife", 0.18),
-        ("UnsupervisedChisel", 0.15), ("StuckNonStickPan", 0.15), ("ExpiredVisitorLanyard", 0.15),
+        ("StuckNonStickPan", 0.12), ("ExpiredVisitorLanyard", 0.15),
         ("DecorativeHardHat", 0.15), ("ClipboardOfImpliedAuthority", 0.15), ("CustomerOfTheMonthPlaque", 0.06),
         ("ThrownBottle", 0.15), ("ServiceTray", 0.12), ("NameTagDave", 0.10), ("HighVisibilitySafetyVest", 0.10),
         ("ApprenticeForgeHammer", 0.05), ("BrandedFleeceVest", 0.04),
@@ -324,9 +361,8 @@ BOX_TABLES = [
     table("Silver", (20, 60), [
         ("ApprenticeForgeHammer", 0.18), ("FullyCommittedHandSaw", 0.18), ("RecentlyBoiledKettle", 0.16),
         ("GiftShopVikingShield", 0.16), ("ExecutiveLetterOpener", 0.15), ("BrandedFleeceVest", 0.15),
-        ("SomeoneElsesBifocals", 0.14), ("KettlebellOnABungee", 0.14), ("CastIronSkillet", 0.12),
+        ("SomeoneElsesBifocals", 0.14), ("KettlebellOnABungee", 0.14),
         ("FireAxe", 0.12), ("ServiceKnifeSet", 0.12), ("SodaGun", 0.10), ("Boombox", 0.08),
-        ("ClipboardOfImpliedAuthority", 0.12), ("DecorativeHardHat", 0.10),
         ("HistoricallyInaccurateHelm", 0.05), ("SickleOfRollingDeadlines", 0.04),
     ], [("SteadyHands", 0.25), ("SponsoredHydration", 0.25), ("ComplimentaryRefill", 0.25)]),
     table("Gold", (50, 140), [
@@ -334,7 +370,7 @@ BOX_TABLES = [
         ("SpearOfAnnualReview", 0.16), ("HardShellBriefcase", 0.16), ("PineappleNotTheFruit", 0.14),
         ("TenYearServiceRing", 0.14), ("MaceOfRegulatoryCompliance", 0.14), ("WallSword", 0.10),
         ("ConfettiCrossbow", 0.10), ("NailGunPro", 0.10), ("SecuritySidearm", 0.08),
-        ("ExecutiveLetterOpener", 0.12), ("KettlebellOnABungee", 0.10),
+        ("KettlebellOnABungee", 0.10),
         ("ChieftainsHelmRental", 0.05), ("BladeOfStoreCredit", 0.04),
     ], [("ViralMoment", 0.30), ("SecondOpinion", 0.25), ("MinorFortitude", 0.25), ("CaffeineDrip", 0.20)]),
     table("Platinum", (120, 300), [
@@ -350,6 +386,7 @@ BOX_TABLES = [
         ("NonTransferableSponsorSignet", 0.08), ("BoilerplateRifle", 0.10), ("DemolitionNotice", 0.12),
         ("HalberdOfZoningVariance", 0.12), ("MonogrammedExecutiveFleece", 0.10),
         ("EndOfQuarter", 0.03), ("HaloOfMaximumEngagement", 0.03),
+        ("AntlerCrownOfTheSeason", 0.12), ("MimicHelm", 0.12), ("TrafficConeGreathelm", 0.12), ("SponsorBillboardBreastplate", 0.10),
     ], [("StandingOvation", 0.35), ("DirectorsCut", 0.30), ("PlotArmor", 0.30), ("AdrenalineSurge", 0.25),
         ("IronWill", 0.20)]),
     table("Celestial", (600, 1200), [
@@ -487,6 +524,20 @@ FIRST_AID = [
 ]
 
 
+# Cillinan's potions (2026-12-03, Zoe: "let Cillinan also sell you health and mana potions"). Sold for tickets at the
+# prize counter (DCCCosmetics::CounterPotions); InstantManaChange is the mana half of FDCCConsumableEffect.
+POTIONS = [
+    {"Name": "HealthPotionCounter", "ItemId": "HealthPotionCounter", "DisplayName": "Health Potion, Prize Counter Red",
+     "Description": "Cherry flavoured, in the way a cough syrup is cherry flavoured. Cillinan swears by it. Cillinan has never been hurt.",
+     "GoldValue": 30, "Tags": ["Item.Consumable", "Item.Liquid", "Item.Medical"],
+     "Mesh": "/Game/Cave_Camp/Meshes/SM_bottle.SM_bottle", "Effects": [{"InstantHealthChange": 30}], "LinkedSkillId": "", "HealPerSkillRank": 0},
+    {"Name": "ManaPotionCounter", "ItemId": "ManaPotionCounter", "DisplayName": "Mana Potion, Prize Counter Blue",
+     "Description": "Tastes like a blue raspberry and a nine-volt battery had a disagreement. Your head clears. Your teeth hum.",
+     "GoldValue": 30, "Tags": ["Item.Consumable", "Item.Liquid"],
+     "Mesh": "/Game/Modern_villa_kit/Meshes/Bottle/SM_bottle_02.SM_bottle_02", "Effects": [{"InstantManaChange": 30}], "LinkedSkillId": "", "HealPerSkillRank": 0},
+]
+
+
 def skill_row(skill_id, name, flavor, stat):
     return {"Name": skill_id, "SkillId": skill_id, "DisplayName": name, "FlavorText": flavor, "Archetype": "Check",
             "Targeting": "Self", "CastingAbility": stat, "ManaCost": 0, "CooldownSeconds": 0.0, "CastTimeSeconds": 0.0,
@@ -507,16 +558,105 @@ BOOK_SKILLS = [
     skill_row("ExplosivesHandling", "Explosives Handling", "Handle standard explosives without becoming the explosion.", "Intelligence"),
     skill_row("GoblinExplosives", "Goblin Explosives", "So unstable that a natural 1 to 4 goes off in your hand. Rank 5: 1 to 3.", "Intelligence"),
     skill_row("IncendiaryDeviceHandling", "Incendiary Device Handling", "Fire, in a bottle, going the right way.", "Intelligence"),
+    skill_row("Staff", "Staff", "A long stick that something magical agreed to live in. Hit with the stick; the something does the rest.", "Intelligence"),
     skill_row("FirstAid", "First Aid", "Minor medical aid. A success adds healing for every Rank.", "Intelligence"),
 ]
 
-# Skill gear in the boxes too: explosives are the loudest thing a sponsor can send.
+# The mine batch (2026-12-03). Zoe: "a wider variety of loot, and still a tightened list". The old list was mostly
+# Physical/Fire weapons and empty Body/Trinket slots; these fill Cold, Electric, Poison, Necrotic and Psychic (staffs,
+# for the Intelligence crawlers), give the mine its own kit, and add armour and trinkets that resist something.
+SKILL_GEAR += [
+    # --- Bronze ---------------------------------------------------------------------------------------
+    gear("MinersLampHelmet", "Miner's Lamp Helmet, Still Lit", "Head", "Bronze",
+         "Found on a peg by the Lucky Tuesday shaft. The lamp was left on. Nobody knows how long ago, or for whom.",
+         None, con=1, evade=1, light=WHITE_LIGHT, gold=25, kg=1.2),
+    gear("UnionPipeWrench", "Pipe Wrench, Union Issue", "MainHand", "Bronze",
+         "Signed out in 1974. Never signed back in. The union would like it noted that it still counts as a tool.",
+         "wrench", str_=1, die=6, dmg="Bludgeoning", gold=18, kg=2.0, skill="Club"),
+    gear("TrailheadWalkingStaff", "Walking Staff, Trailhead Lost and Found", "MainHand", "Bronze",
+         "Someone carved their initials and a small, angry sun into it. The sun still works.",
+         "staff_wood", int_=1, die=6, dmg="Fire", gold=22, kg=1.5, skill="Staff"),
+    gear("CanaryCageVacancy", "Canary Cage, Vacancy", "Trinket", "Bronze",
+         "Empty, door open. Either the canary got out, or the air got in. Either way, you breathe easier holding it.",
+         None, con=1, resist=("Poison", "Resistant"), gold=20, kg=0.6),
+    # --- Silver ---------------------------------------------------------------------------------------
+    gear("ThermostatStaffLockedAt62", "Thermostat Staff, Locked at 62", "MainHand", "Silver",
+         "Management set it and took the key. Whatever you hit with it is now also at sixty-two.",
+         "staff_cold", int_=2, die=8, dmg="Cold", gold=70, kg=1.8, skill="Staff"),
+    gear("JumperCableStaff", "Jumper Cable Staff", "MainHand", "Silver",
+         "A goblin wired a car battery to a broom handle and called it an heirloom. Red to them, black to you. Do not mix those up.",
+         "staff_tinker", int_=1, dex=1, die=8, dmg="Electric", gold=75, kg=2.0, skill="Staff"),
+    gear("CommunityGardenStaff", "Staff of the Community Garden", "MainHand", "Silver",
+         "The plot waitlist was eleven years. The thorns are a policy decision.",
+         "staff_thorn", int_=1, con=1, die=8, dmg="Poison", gold=70, kg=1.6, skill="Staff"),
+    gear("ProspectorsLantern", "Prospector's Lantern", "OffHand", "Silver",
+         "Burns something that is not kerosene and smells like pennies. Holds the dark back a whole arm's length further than a torch.",
+         "lantern", int_=1, evade=1, light=GOLD_LIGHT, gold=60, kg=1.5),
+    gear("ForemansLeatherApron", "Foreman's Leather Apron", "Body", "Silver",
+         "Scorched, patched, and stencilled PROPERTY OF LUCKY TUESDAY MINING CO. The company is gone. The apron stayed on shift.",
+         None, str_=1, con=1, resist=("Fire", "Resistant"), gold=65, kg=3.0),
+    gear("RattlerFangNecklace", "Rattler Fang on a String", "Trinket", "Silver",
+         "Removed from a rattler with its full, and very loud, cooperation.",
+         None, dex=1, cha=1, resist=("Poison", "Resistant"), gold=55, kg=0.1),
+    # --- Gold -----------------------------------------------------------------------------------------
+    gear("StaffOfThePreviousShift", "Staff of the Previous Shift", "MainHand", "Gold",
+         "Carved from something that worked here before you. It knows where the bodies are, because it is most of one.",
+         "staff_bone", int_=2, con=1, die=10, dmg="Necrotic", gold=170, kg=1.8, skill="Staff"),
+    gear("OpenOfficeHushfall", "Hushfall, Open Office Edition", "MainHand", "Gold",
+         "Every hit lands like an all-hands meeting that could have been an email.",
+         "staff_hush", int_=2, cha=1, die=10, dmg="Psychic", gold=180, kg=1.6, skill="Staff"),
+    gear("PlatinumDustRespirator", "Platinum Dust Respirator", "Head", "Gold",
+         "The filters were last changed by someone who is now a ghost. They still work better than lungs.",
+         None, con=2, resist=("Poison", "Immune"), gold=160, kg=0.8),
+    gear("ClaimJumpersDuster", "Claim Jumper's Duster", "Body", "Gold",
+         "Long coat, deep pockets, three bullet holes in the back. The previous owner was faster at taking than at leaving.",
+         None, dex=2, cha=1, evade=1, resist=("Necrotic", "Resistant"), gold=175, kg=2.5),
+    # --- Platinum -------------------------------------------------------------------------------------
+    gear("CrystalConduitUnlicensed", "Crystal Conduit, Unlicensed", "MainHand", "Platinum",
+         "Pulled from a seam that hummed. It still hums. The utility company has sent several letters.",
+         "staff_crystal", int_=3, die=12, dmg="Electric", gold=320, kg=2.0, skill="Staff"),
+    gear("GraveholdCompanyPension", "Gravehold, Company Pension", "MainHand", "Platinum",
+         "Pays out in full the moment you stop needing it. Until then it pays out in other people.",
+         "staff_grave", int_=3, con=1, die=12, dmg="Necrotic", gold=330, kg=2.2, skill="Staff"),
+    # --- Legendary ------------------------------------------------------------------------------------
+    gear("NightShiftLunarStaff", "Lunar Staff of the Night Shift", "MainHand", "Legendary",
+         "Works eleven to seven. Cold as a parking lot at four in the morning, and twice as lonely.",
+         "staff_lunar", int_=4, dex=1, die=14, dmg="Cold", gold=520, kg=2.0, skill="Staff"),
+    gear("ResinatorHeartstone", "Resinator Heartstone", "Trinket", "Legendary",
+         "Still humming. Hold it to your ear and you can hear the mountain thinking about you.",
+         None, str_=2, int_=2, con=2, resist=("Fire", "Resistant"), gold=550, kg=1.0),
+    # The Ring tournament's prize (Zoe, 2026-12-03): in NO loot box, only ADCCArcadeRing::EndTournament hands it out.
+    dict(gear("UndisputedTitleBelt", "Undisputed Title Belt", "Trinket", "Legendary",
+              "Gold-plated, rhinestoned, and roughly the size of a hubcap. Wear it everywhere. Enter every room like "
+              "you are being announced, because you are. Adds +3 Athletics while worn.",
+              None, str_=1, cha=3, gold=750, kg=3.0),
+         BonusSkillId="Athletics", BonusSkillRanks=3),
+    # --- Celestial ------------------------------------------------------------------------------------
+    gear("StaffOfMandatoryFun", "Golden Staff of Mandatory Fun", "MainHand", "Celestial",
+         "Attendance is compulsory. Enjoyment is measured. Targets report feeling a deep, team-building dread.",
+         "staff_golden", int_=4, cha=3, die=16, dmg="Psychic", gold=1100, kg=2.0, skill="Staff"),
+]
+
+# Skill gear in the boxes too: explosives are the loudest thing a sponsor can send. Torches and more dynamite since
+# 2026-12-03 (Zoe: "fill the loot boxes with torches", "Maybe more dynamite").
 _BOX_EXTRAS = {
-    "Bronze": [("DynamiteBundledSingle", 0.10), ("FireworksSurplus", 0.10), ("MolotovWellSpirit", 0.08), ("TableLegLiberated", 0.08)],
-    "Silver": [("PipeBombHardwareSpecial", 0.10), ("GoblinBombProbablyStable", 0.10), ("RockiesGiveawayBat", 0.08), ("ConfiscatedSwitchblade", 0.08)],
-    "Gold": [("DemolitionChargeUnion", 0.08), ("NapalmPotCeramic", 0.08), ("GoblinGrenadeExtraSpicy", 0.08), ("IronicallyBeardedAxe", 0.08)],
-    "Platinum": [("GoblinSatchelDoNotShake", 0.12), ("DemolitionChargeUnion", 0.10)],
-    "Legendary": [("GoblinSatchelDoNotShake", 0.12)],
+    # Tightened 2026-12-03: one of each near-duplicate stays in the boxes (the switchblade, the table leg, the chisel
+    # and the pipe bomb were repeats of the butter knife, the bat and the goblin bomb). They still exist; they just
+    # stop crowding the rolls. Low boxes keep torches and dynamite, and lose the rest of the fireworks aisle.
+    "Bronze": [("Torch", 0.45), ("DynamiteBundledSingle", 0.25), ("MinersLampHelmet", 0.12), ("UnionPipeWrench", 0.12),
+               ("TrailheadWalkingStaff", 0.12), ("CanaryCageVacancy", 0.10), ("CampingSectionHatchet", 0.08)],
+    "Silver": [("Torch", 0.35), ("DynamiteBundledSingle", 0.25), ("MolotovWellSpirit", 0.10), ("GoblinBombProbablyStable", 0.08),
+               ("RockiesGiveawayBat", 0.08), ("ThermostatStaffLockedAt62", 0.12), ("JumperCableStaff", 0.12),
+               ("CommunityGardenStaff", 0.12), ("ProspectorsLantern", 0.12), ("ForemansLeatherApron", 0.12),
+               ("RattlerFangNecklace", 0.10), ("TrailheadWalkingStaff", 0.06)],
+    "Gold": [("DemolitionChargeUnion", 0.08), ("NapalmPotCeramic", 0.08), ("GoblinGrenadeExtraSpicy", 0.08),
+             ("IronicallyBeardedAxe", 0.08), ("StaffOfThePreviousShift", 0.14), ("OpenOfficeHushfall", 0.14),
+             ("PlatinumDustRespirator", 0.14), ("ClaimJumpersDuster", 0.14), ("ProspectorsLantern", 0.08)],
+    "Platinum": [("GoblinSatchelDoNotShake", 0.12), ("DemolitionChargeUnion", 0.10), ("CrystalConduitUnlicensed", 0.14),
+                 ("GraveholdCompanyPension", 0.14), ("ClaimJumpersDuster", 0.08), ("NightShiftLunarStaff", 0.04)],
+    "Legendary": [("GoblinSatchelDoNotShake", 0.12), ("NightShiftLunarStaff", 0.14), ("ResinatorHeartstone", 0.10),
+                  ("GraveholdCompanyPension", 0.10), ("StaffOfMandatoryFun", 0.03)],
+    "Celestial": [("StaffOfMandatoryFun", 0.22), ("ResinatorHeartstone", 0.15)],
 }
 for _t in BOX_TABLES:
     for _id, _chance in _BOX_EXTRAS.get(_t["Name"], []):
@@ -619,10 +759,12 @@ def main():
     patch = {item: {"Rarity": tier} for item, tier in EXISTING_RARITY.items()}
     for item, skill in EXISTING_SKILLS.items():
         patch.setdefault(item, {})["WeaponSkillId"] = skill
+    for item, kind in EXISTING_DAMAGE.items():
+        patch.setdefault(item, {})["WeaponDamageType"] = kind
     (DOCS / "DT_DCCEquipment_Patch.json").write_text(json.dumps(patch, indent=2) + "\n", encoding="utf-8")
     old_drinks = json.loads((DOCS / "DT_DCCConsumables.json").read_text(encoding="utf-8"))
-    old_drinks = [d for d in old_drinks if d["Name"] not in {f["Name"] for f in FIRST_AID}]
-    (DOCS / "DT_DCCConsumables.json").write_text(json.dumps(old_drinks + FIRST_AID, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    old_drinks = [d for d in old_drinks if d["Name"] not in {f["Name"] for f in FIRST_AID + POTIONS}]
+    (DOCS / "DT_DCCConsumables.json").write_text(json.dumps(old_drinks + FIRST_AID + POTIONS, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     (DOCS / "DT_DCCSkills_BookSkills.json").write_text(json.dumps(BOOK_SKILLS, indent=1) + "\n", encoding="utf-8")
     (DOCS / "DT_DCCBoons.json").write_text(json.dumps(all_boons, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     (DOCS / "DT_DCCLootBoxTables.json").write_text(json.dumps(BOX_TABLES, indent=1) + "\n", encoding="utf-8")

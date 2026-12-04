@@ -14,6 +14,8 @@
 #include "Session/DCCProfile.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "Characters/DCCCharacterBase.h"
+#include "Arcade/DCCShopkeeperNPC.h"
+#include "Stats/DCCStatsComponent.h"
 #include "Equipment/DCCEquipmentComponent.h"
 #include "Equipment/DCCEquipmentTypes.h"
 #include "Items/DCCInventoryComponent.h"
@@ -47,7 +49,7 @@ using namespace DCCMenu;
 
 namespace
 {
-	enum class EKind : uint8 { Cosmetic, Gun, Trophy, Chop, Supply, Spray, Bounty, Achievement };
+	enum class EKind : uint8 { Cosmetic, Gun, Trophy, Chop, Supply, Spray, Bounty, Achievement, Potion };
 
 	struct FEntry
 	{
@@ -82,6 +84,11 @@ namespace
 			for (const DCCCosmetics::FBoothWeapon& Gun : DCCCosmetics::BoothWeapons())
 			{
 				Lists[0].Add({ EKind::Gun, Gun.Id, Gun.Name, Gun.Blurb, TEXT("RANGED"), Gold, Gun.Price });
+			}
+			for (const DCCCosmetics::FBoothWeapon& Potion : DCCCosmetics::CounterPotions())
+			{
+				Lists[0].Add({ EKind::Potion, Potion.Id, Potion.Name, Potion.Blurb, TEXT("POTION"),
+					Potion.Id == TEXT("ManaPotionCounter") ? Cyan : Pink, Potion.Price });
 			}
 			for (const DCCClimbItems::FItem& Item : DCCClimbItems::All())
 			{
@@ -275,6 +282,7 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 		case EKind::Trophy:
 			return E.Price > 0 ? FText::Format(NSLOCTEXT("DCC", "ShopSell", "SELL  +{0}"), FText::AsNumber(E.Price)) : NSLOCTEXT("DCC", "ShopKeepsake", "KEEPSAKE");
 		case EKind::Supply:
+		case EKind::Potion:
 			return FText::Format(NSLOCTEXT("DCC", "ShopBuySupply", "BUY  {0}"), FText::AsNumber(E.Price));
 		case EKind::Bounty:
 			return W && W->BountyPaid(E.Id) ? NSLOCTEXT("DCC", "BountyPaid", "CLAIMED")
@@ -305,7 +313,8 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 		case EKind::Cosmetic: return W->Owned.Contains(E.Id) || W->Tickets >= E.Price;
 		case EKind::Gun: return HasGun(E.Id) ? !InHands(E.Id) : W->Tickets >= E.Price;
 		case EKind::Trophy: return E.Price > 0 && W->TrophyCount(E.Id) > 0;
-		case EKind::Supply: return W->Tickets >= E.Price;
+		case EKind::Supply:
+		case EKind::Potion: return W->Tickets >= E.Price;
 		case EKind::Spray: return W->Owns(E.Id) || W->Tickets >= E.Price;
 		case EKind::Bounty: return W->BountyDone(E.Id) && !W->BountyPaid(E.Id);
 		case EKind::Achievement: return E.Price > 0;
@@ -329,7 +338,8 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 			else if (W->Owned.Contains(E.Id)) { W->Server_Wear(E.Id); }
 			else { W->Server_Buy(E.Id); }
 			break;
-		case EKind::Gun: W->Server_Buy(E.Id); break;
+		case EKind::Gun:
+		case EKind::Potion: W->Server_Buy(E.Id); break;
 		case EKind::Trophy: W->Server_SellTrophy(E.Id); break;
 		case EKind::Chop: W->Server_BuyChop(E.Id); break;
 		case EKind::Supply: W->Server_BuySupply(E.Id); break;
@@ -374,7 +384,8 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 			return W->WornIn(E.Slot) == E.Id ? NSLOCTEXT("DCC", "TagWorn", "WEARING") : W->Owned.Contains(E.Id) ? NSLOCTEXT("DCC", "TagOwned", "OWNED") : FText::GetEmpty();
 		case EKind::Gun: return HasGun(E.Id) ? NSLOCTEXT("DCC", "TagOwned", "OWNED") : FText::GetEmpty(); // EQUIP swaps
 		case EKind::Trophy: return FText::Format(NSLOCTEXT("DCC", "TagCount", "x{0}"), FText::AsNumber(W->TrophyCount(E.Id)));
-		case EKind::Supply: return FText::GetEmpty();
+		case EKind::Supply:
+		case EKind::Potion: return FText::GetEmpty();
 		case EKind::Spray: return W->Owns(E.Id) ? NSLOCTEXT("DCC", "TagOwned", "OWNED") : FText::GetEmpty();
 		case EKind::Bounty: return W->BountyPaid(E.Id) ? NSLOCTEXT("DCC", "TagPaid", "PAID") : W->BountyDone(E.Id) ? NSLOCTEXT("DCC", "TagDone", "DONE") : FText::GetEmpty();
 		case EKind::Achievement: return E.Price > 0 ? NSLOCTEXT("DCC", "TagDone", "DONE") : FText::GetEmpty();
@@ -395,6 +406,7 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 		case EKind::Bounty: return FText::Format(NSLOCTEXT("DCC", "PriceBounty", "+{0} TICKETS"), FText::AsNumber(E.Price));
 		case EKind::Achievement: return FText::FromString(E.PerLevel).ToUpper();
 		case EKind::Gun:
+		case EKind::Potion:
 		case EKind::Spray:
 		case EKind::Supply: return FText::Format(NSLOCTEXT("DCC", "PriceTickets", "{0} TICKETS"), FText::AsNumber(E.Price));
 		case EKind::Trophy: return E.Price > 0 ? FText::Format(NSLOCTEXT("DCC", "PriceSells", "SELLS {0}"), FText::AsNumber(E.Price)) : NSLOCTEXT("DCC", "PriceKeep", "KEEPSAKE");
@@ -710,6 +722,69 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 			+ SWidgetSwitcher::Slot()[ Variant(true) ];
 	};
 
+	auto Keeper = [Self]() -> ADCCShopkeeperNPC*
+	{
+		UWorld* World = Self.IsValid() ? Self->GetWorld() : nullptr;
+		if (!World)
+		{
+			return nullptr;
+		}
+		for (TActorIterator<ADCCShopkeeperNPC> It(World); It; ++It)
+		{
+			return *It;
+		}
+		return nullptr;
+	};
+	TSharedRef<SScrollBox> SellScroll = SNew(SScrollBox).Orientation(Orient_Horizontal).ConsumeMouseWheel(EConsumeMouseWheel::WhenScrollingPossible);
+	for (int32 Index = 0; Index < 24; ++Index)
+	{
+		SellScroll->AddSlot().Padding(0.0f, 0.0f, 8.0f, 0.0f)
+		[
+			SNew(SBox).Visibility_Lambda([Wallet, Index]()
+			{
+				const UDCCWalletComponent* W = Wallet();
+				const ADCCCharacterBase* Crawler = W ? Cast<ADCCCharacterBase>(W->GetOwner()) : nullptr;
+				return Crawler && Crawler->Inventory && Crawler->Inventory->Items.IsValidIndex(Index)
+					? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			[
+				Button(TAttribute<FText>::CreateLambda([Wallet, Index]()
+				{
+					const UDCCWalletComponent* W = Wallet();
+					const ADCCCharacterBase* Crawler = W ? Cast<ADCCCharacterBase>(W->GetOwner()) : nullptr;
+					if (!Crawler || !Crawler->Inventory || !Crawler->Inventory->Items.IsValidIndex(Index))
+					{
+						return FText::GetEmpty();
+					}
+					const FDCCInventoryItem& Item = Crawler->Inventory->Items[Index];
+					return FText::FromString(FString::Printf(TEXT("%s   +%d"), *Item.DisplayName.ToString(), Crawler->GetShopSellPrice(Index)));
+				}), Gold, FOnClicked::CreateLambda([Self, Index]()
+				{
+					if (!Self.IsValid())
+					{
+						return FReply::Handled();
+					}
+					APlayerController* PC = Self->GetOwningPlayer();
+					ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+					ADCCShopkeeperNPC* Who = nullptr;
+					if (UWorld* World = Self->GetWorld())
+					{
+						for (TActorIterator<ADCCShopkeeperNPC> It(World); It; ++It)
+						{
+							Who = *It;
+							break;
+						}
+					}
+					if (Crawler && Who)
+					{
+						Crawler->ShopSell(Who, Index);
+					}
+					return FReply::Handled();
+				}), false, true, 10, FMargin(12.0f, 6.0f))
+			]
+		];
+	}
+
 	TSharedRef<SWidget> Content =
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()
@@ -735,6 +810,15 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 			[
 				Balance(TAttribute<FText>::CreateLambda([Wallet]() { const UDCCWalletComponent* W = Wallet(); return FText::AsNumber(W ? W->MineCredits : 0); }),
 					NSLOCTEXT("DCC", "DenShopCredits", "CREDITS"), Mint)
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10.0f, 0.0f, 0.0f, 0.0f)
+			[
+				Balance(TAttribute<FText>::CreateLambda([Wallet]()
+				{
+					const UDCCWalletComponent* W = Wallet();
+					const ADCCCharacterBase* Crawler = W ? Cast<ADCCCharacterBase>(W->GetOwner()) : nullptr;
+					return FText::AsNumber(Crawler && Crawler->Stats ? Crawler->Stats->Gold : 0);
+				}), NSLOCTEXT("DCC", "DenShopGold", "GOLD"), Gold)
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 16.0f, 0.0f, 0.0f)
@@ -771,6 +855,24 @@ TSharedRef<SWidget> UDCCCosmeticShopWidget::RebuildWidget()
 			]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 14.0f, 0.0f, 14.0f)[ Rule(WithAlpha(Cyan, 0.18f)) ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+		[
+			SNew(SBox).HeightOverride(40.0f).Visibility_Lambda([Keeper]()
+			{
+				return Keeper() ? EVisibility::Visible : EVisibility::Collapsed;
+			})
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.0f, 0.0f, 12.0f, 0.0f)
+				[
+					SNew(STextBlock).Text(NSLOCTEXT("DCC", "CillinanBuys", "CILLINAN BUYS")).Font(Caps(9, 160)).ColorAndOpacity(FSlateColor(Gold))
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SellScroll
+				]
+			]
+		]
 		+ SVerticalBox::Slot().FillHeight(1.0f)
 		[
 			SNew(SHorizontalBox)

@@ -947,6 +947,450 @@
       "row": "PT_Signoff_03",
       "tag": "P_SIGNOFF",
       "text": "We're out of time, folks. Stay safe, stay watching, and remember: the hiss is silent. Except when it isn't. Goodnight!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Start_01",
+      "tag": "MC_START",
+      "text": "We have a summit! Somebody actually climbed the whole thing, and that means the cage is LIVE. Doors shut, first stop, the very bottom!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Start_02",
+      "tag": "MC_START",
+      "text": "Ladies and gentlemen, the cage is open for business! Our summit champion rides first class, all the way down, no stops, no refunds!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Start_03",
+      "tag": "MC_START",
+      "text": "And the bell rings at the top of the mountain! The cage is running, Denver! Everybody else, start praying it stops on your floor!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Rival_01",
+      "tag": "MC_RIVAL",
+      "text": "Oh, that's embarrassing. A rival crew made the summit first. The cage is running, and none of you are in it."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Rival_02",
+      "tag": "MC_RIVAL",
+      "text": "The rivals took the top! They're riding the cage down while our crawlers watch. Somebody's sponsor is furious."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Drop_01",
+      "tag": "MC_DROP",
+      "text": "Doors are shut and we are FALLING! Two hundred and sixty metres of solid rock and one very old cable!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Drop_02",
+      "tag": "MC_DROP",
+      "text": "Down she goes! Hold onto something. Not the bars. The bars are for decoration."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Drop_03",
+      "tag": "MC_DROP",
+      "text": "The cage is dropping! If you hear a twang, that's normal. Mostly normal."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Junction_01",
+      "tag": "MC_JUNCTION",
+      "text": "Touchdown at the Junction! Out you get, champions. And now, the part I love. Going up, doors open!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Junction_02",
+      "tag": "MC_JUNCTION",
+      "text": "The cage has landed! Everybody off who wants off. Next stop, every floor of the mine, with the doors wide open!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Up_01",
+      "tag": "MC_UP",
+      "text": "And the cage is climbing! Doors open the whole way, folks. Wave at the monsters!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Up_02",
+      "tag": "MC_UP",
+      "text": "Going up! Remember, the bars are open on the way up. That's a feature. Legal says it's a feature."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Doors_01",
+      "tag": "MC_DOORS",
+      "text": "Doors are open! Get in, get eaten, or get out of the way!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Doors_02",
+      "tag": "MC_DOORS",
+      "text": "Ding ding! This floor has six seats and a lot of opinions!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Doors_03",
+      "tag": "MC_DOORS",
+      "text": "The cage is on your floor! Six to a cage. I don't make the rules. I just enforce them with a smile."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Doors_04",
+      "tag": "MC_DOORS",
+      "text": "Doors open! And look who's waiting. Oh, this is going to be good television."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Lava_01",
+      "tag": "MC_LAVA",
+      "text": "Oh no. Oh no no no. That floor is entirely lava, and the doors are opening anyway. Union rules!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Lava_02",
+      "tag": "MC_LAVA",
+      "text": "Wrong floor, wrong floor! The doors open, the lava comes in, and our ratings go through the roof!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Lava_03",
+      "tag": "MC_LAVA",
+      "text": "Somebody should have taken the stairs. There are no stairs. Somebody should have built stairs!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Full_01",
+      "tag": "MC_FULL",
+      "text": "Six to a cage! Somebody's getting out, and it isn't the one with the bigger elbows."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Full_02",
+      "tag": "MC_FULL",
+      "text": "Over capacity! Out you go. Better luck on the next lap, sweetheart."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Summit_01",
+      "tag": "MC_SUMMIT",
+      "text": "Last call at the summit! The next ride down leaves in ten seconds, doors shut, no stops!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Summit_02",
+      "tag": "MC_SUMMIT",
+      "text": "Back at the top! Anybody up here who wants the express, now is the moment!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Crew_01",
+      "tag": "MC_CREW",
+      "text": "A rival crew is waiting at the cage stop, and they are not in a sharing mood!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Crew_02",
+      "tag": "MC_CREW",
+      "text": "Uh oh. Somebody else wants that cage. Will our crawlers talk their way in, buy their way in, or punch their way in?"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_TalkWin_01",
+      "tag": "MC_TALK_WIN",
+      "text": "Oh, smooth! The rivals step aside! I'd have stepped aside too. Probably. Possibly."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_TalkWin_02",
+      "tag": "MC_TALK_WIN",
+      "text": "Negotiations successful! The rival crew waits for the next lap. Diplomacy, Denver! It's back!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_TalkLose_01",
+      "tag": "MC_TALK_LOSE",
+      "text": "And that went badly! The rivals are not convinced. The rivals are, in fact, offended."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_TalkLose_02",
+      "tag": "MC_TALK_LOSE",
+      "text": "Ooh, no. That was not the right thing to say. Somebody's getting hit."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Bribe_01",
+      "tag": "MC_BRIBE",
+      "text": "Cash on the barrelhead! The rivals take the money and step aside. Capitalism, folks. It works!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Bribe_02",
+      "tag": "MC_BRIBE",
+      "text": "A bribe! In the cage! On my show! I am shocked and I am delighted."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CrewBoard_01",
+      "tag": "MC_CREW_BOARD",
+      "text": "The rivals are in the cage! Who's riding with them? Anybody? Anybody brave?"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CrewBoard_02",
+      "tag": "MC_CREW_BOARD",
+      "text": "Rival crew boards the cage! That's fewer seats for our crawlers, and more drama for you at home!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterDown_01",
+      "tag": "MC_CENTER_DOWN",
+      "text": "And down the stairs they go! The Center! A platinum mine, a lava cavern, and a rock that does not like you."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterDown_02",
+      "tag": "MC_CENTER_DOWN",
+      "text": "Crawlers on the stairs! Below them, the Red Rock Resinator. He's four hundred million years old, and he's sensitive about it."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterDown_03",
+      "tag": "MC_CENTER_DOWN",
+      "text": "We have a party in the Center, ladies and gentlemen! Mind the hum. Everybody who has not minded the hum has been very loud about it."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterChannel_01",
+      "tag": "MC_CENTER_CHANNEL",
+      "text": "Oh, here comes the hum! Get out of the red rings, crawlers, or get a very close look at the inside of a vibration!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterChannel_02",
+      "tag": "MC_CENTER_CHANNEL",
+      "text": "The Resinator is warming up! That's a channel, folks. The lava loves a channel. The lava is already on its way."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterChannel_03",
+      "tag": "MC_CENTER_CHANNEL",
+      "text": "He's humming! Is it a lullaby? It's not a lullaby. Back up, back up, back up!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterBreak_01",
+      "tag": "MC_CENTER_BREAK",
+      "text": "A channel breaks! Somebody hit something very hard! The audience is on its feet!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterBreak_02",
+      "tag": "MC_CENTER_BREAK",
+      "text": "And the hum stops! That is a lot of rock with a lot of regret."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterBreak_03",
+      "tag": "MC_CENTER_BREAK",
+      "text": "Cracked! The channel is cracked! I'd call that a team effort, and I never say that."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterWin_01",
+      "tag": "MC_CENTER_WIN",
+      "text": "The Resinator is down! The cavern is quiet! The lava has stopped and I think I'm crying. Is that allowed?"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterWin_02",
+      "tag": "MC_CENTER_WIN",
+      "text": "That is the Center, folks! A whole mountain of rock, and our crawlers broke it. Somebody tell the System I'd like a raise."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterWipe_01",
+      "tag": "MC_CENTER_WIPE",
+      "text": "And that is everyone in the Center. The Resinator hums on. He's very good at it. He's had practice."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterWipe_02",
+      "tag": "MC_CENTER_WIPE",
+      "text": "No crawlers left standing. The lava finishes the job. That's the Center, ladies and gentlemen, and it never needs an encore."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterStairs_01",
+      "tag": "MC_CENTER_STAIRS",
+      "text": "And look at that! The floor opens, and there are stairs! Real stairs, for real crawlers, and every one of you gets to use them!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterStairs_02",
+      "tag": "MC_CENTER_STAIRS",
+      "text": "The hatch is open, folks! No seats, no tolls, no lottery. Everybody walk on down. I'm told it's a tradition."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterStairs_03",
+      "tag": "MC_CENTER_STAIRS",
+      "text": "Stairs down to the next floor! That's the first honest staircase this show has ever had, and I'd like it noted."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterThrough_01",
+      "tag": "MC_CENTER_THROUGH",
+      "text": "And the first crawler is through! The stairs are very, very good stairs."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_CenterThrough_02",
+      "tag": "MC_CENTER_THROUGH",
+      "text": "Down they go! The next floor is not ready yet, and neither is the audience, but down they go."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Intro_01",
+      "tag": "MC_INTRO",
+      "text": "Gooood evening, Denver! Feast your eyes on the Mountain. Two hundred and sixty metres of rock, three mines, one very old elevator, and a volcano our insurers have rated fine."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Intro_02",
+      "tag": "MC_INTRO",
+      "text": "Up top there's a big red button. Somebody is going to press it. When they do, the mountain blows, the lava comes down, and the cage starts running. Inside the rock, you live. Outside the rock, you're molten, you're dead, and you're the best content we've had all season."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Intro_03",
+      "tag": "MC_INTRO",
+      "text": "I'm Hiss Cranson, and this is DUNGEON CRAWLER DENVER! The show where your city gets repossessed and you get to keep whatever you can carry!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Intro_04",
+      "tag": "MC_INTRO",
+      "text": "And here they are! Twenty crawlers at base camp. Very nervous, mostly hungry. Climb it, run the mines, fight, bribe, beg. Only the ones who get off this floor see the next one."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Intro_05",
+      "tag": "MC_INTRO",
+      "text": "Floor One, Denver! The clock starts now!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_Intro_06",
+      "tag": "MC_INTRO",
+      "text": "Crawlers, I hope you're ready! Stretch those hamstrings, hug somebody you like, and sign the waiver you were never shown. The sponsors are watching. Denver is watching. And I am VERY watching!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossStart_01",
+      "tag": "MC_BOSS_START",
+      "text": "B-B-B-B-BOSS BATTLE! Ladies and gentlemen, in the red rock corner, weighing in at roughly one mountain, the Red Rock Resinator!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossStart_02",
+      "tag": "MC_BOSS_START",
+      "text": "It's a B-B-B-BOSS BATTLE, Denver! Two golems, one very large rock with feelings, and a floor that is about to become lava. Fight!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossStart_03",
+      "tag": "MC_BOSS_START",
+      "text": "Oh, we have a BOSS BATTLE! Somebody tell the Resinator he's on television. Actually, don't. He hums when he's nervous."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossHalf_01",
+      "tag": "MC_BOSS_HALF",
+      "text": "Halfway! The Resinator is HALF the rock he used to be! Keep swinging, Denver!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossHalf_02",
+      "tag": "MC_BOSS_HALF",
+      "text": "He's cracking! Fifty percent! Our sponsors are on their feet, and two of them are on fire!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossLow_01",
+      "tag": "MC_BOSS_LOW",
+      "text": "He's almost down! One more good hit and this rock is gravel! Somebody bring a broom!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossLow_02",
+      "tag": "MC_BOSS_LOW",
+      "text": "The Resinator is crumbling! This is it! Finish him, and try not to fall in the lava doing it!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossGeode_01",
+      "tag": "MC_BOSS_GEODE",
+      "text": "Oh, the floor is CRACKING! Geodes, Denver! Very sharp, very purple, and absolutely not for sale!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "MC_BossGeode_02",
+      "tag": "MC_BOSS_GEODE",
+      "text": "Watch your feet! Something's coming up, and it is not a sponsor! Get off the cracks!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_FiveOne_01",
+      "tag": "FIVEONE",
+      "text": "Well, well, well. Look who crawled out of the Mountain! Congratulations, crawlers. You made it past Floor One, and the ratings are absolutely glowing."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_FiveOne_02",
+      "tag": "FIVEONE",
+      "text": "Now, every so often a sponsor likes to see a little pizzazz before they take you on. A little song. A little dance. A little light emotional damage. Usually, I ask nicely."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_FiveOne_03",
+      "tag": "FIVEONE",
+      "text": "This time? I'm not asking."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_FiveOne_04",
+      "tag": "FIVEONE_SNAP",
+      "text": "Places, everyone! You're on in five... one!"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_Suit_00",
+      "tag": "SUIT_ASK",
+      "text": "Can I keep the suit?"
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_Suit_01",
+      "tag": "SUIT",
+      "text": "Keep the suit? With those numbers? Sweetheart, that tracksuit has more fans than you do."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_Suit_02",
+      "tag": "SUIT",
+      "text": "The suit belongs to the network. You want merch, you need a Fame level I can say out loud without laughing."
+    },
+    {
+      "speaker": "Hiss",
+      "row": "TS_Suit_03",
+      "tag": "SUIT",
+      "text": "Ha! No. Come back when ten thousand people tune in to watch you tie your shoes."
     }
   ]
 }

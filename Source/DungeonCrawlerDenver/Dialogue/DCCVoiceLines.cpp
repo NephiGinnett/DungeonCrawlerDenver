@@ -123,3 +123,63 @@ namespace DCCVoice
 		return Voice;
 	}
 }
+
+
+float DCCVoice::LineSeconds(const FString& WavPath)
+{
+	// RIFF: walk the chunks for "fmt " (the byte rate) and "data" (its size). Only the header is needed.
+	TArray<uint8> Bytes;
+	if (!FFileHelper::LoadFileToArray(Bytes, *WavPath) || Bytes.Num() < 44)
+	{
+		return 0.0f;
+	}
+	auto U32 = [&Bytes](int32 At) { return uint32(Bytes[At]) | (uint32(Bytes[At + 1]) << 8) | (uint32(Bytes[At + 2]) << 16) | (uint32(Bytes[At + 3]) << 24); };
+	uint32 ByteRate = 0, DataSize = 0;
+	int32 At = 12;
+	while (At + 8 <= Bytes.Num())
+	{
+		const uint32 Size = U32(At + 4);
+		if (Bytes[At] == 'f' && Bytes[At + 1] == 'm' && Bytes[At + 2] == 't' && At + 16 <= Bytes.Num())
+		{
+			ByteRate = U32(At + 16);
+		}
+		else if (Bytes[At] == 'd' && Bytes[At + 1] == 'a' && Bytes[At + 2] == 't' && Bytes[At + 3] == 'a')
+		{
+			DataSize = Size;
+			break;
+		}
+		At += 8 + int32(Size + (Size & 1));
+	}
+	return ByteRate > 0 ? float(DataSize) / float(ByteRate) : 0.0f;
+}
+
+
+UAudioComponent* DCCVoice::Play2D(const UObject* WorldContext, const FString& WavPath, float Volume)
+{
+	// The intro's narrator (2026-11-30, Zoe: "his voice only plays in one speaker but it'd be nice if it played through the
+	// center"): PlayAt places the voice in the world, so it pans as the camera moves; this one is not placed at all.
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World || WavPath.IsEmpty() || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return nullptr;
+	}
+	TArray<uint8> Pcm;
+	int32 Rate = 0, Channels = 0;
+	if (!ReadPcm16(WavPath, Pcm, Rate, Channels))
+	{
+		return nullptr;
+	}
+	USoundWaveProcedural* Wave = NewObject<USoundWaveProcedural>(World);
+	Wave->SetSampleRate(Rate);
+	Wave->NumChannels = Channels;
+	Wave->Duration = float(Pcm.Num()) / float(Rate * Channels * 2);
+	Wave->SoundGroup = SOUNDGROUP_Voice;
+	Wave->bLooping = false;
+	Wave->QueueAudio(Pcm.GetData(), Pcm.Num());
+	UAudioComponent* Voice = UGameplayStatics::SpawnSound2D(World, Wave, Volume * 1.8f, 1.0f, 0.0f, nullptr, false, true);
+	if (Voice)
+	{
+		Voice->StopDelayed(Wave->Duration + 0.1f);
+	}
+	return Voice;
+}

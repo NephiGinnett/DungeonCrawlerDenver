@@ -36,6 +36,9 @@ public:
 	/** Who made it ("CJ"), for the banner. */
 	UPROPERTY(Replicated)
 	FString Climber;
+	/** The whole banner, when it is not a summit ("THE PARTY BROKE THE RED ROCK RESINATOR!"). */
+	UPROPERTY(Replicated)
+	FString Banner;
 
 	/** Big centred "CJ REACHED THE SUMMIT" while any show is young. Called by the HUD. */
 	static void DrawBanners(UWorld* World, UCanvas* Canvas);

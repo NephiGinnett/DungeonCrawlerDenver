@@ -1,4 +1,5 @@
 #include "Session/DCCSaveSystem.h"
+#include "Arcade/DCCWalletComponent.h"
 #include "Session/DCCSaveGame.h"
 
 #include "Characters/DCCCharacterBase.h"
@@ -17,6 +18,9 @@
 #include "Kismet/GameplayStatics.h"
 #include "TimerManager.h"
 #include "UI/DCCItemVisuals.h"
+#include "Session/DCCProfile.h"
+#include "Session/DCCSession.h"
+#include "Arcade/DCCArcade.h"
 
 namespace
 {
@@ -34,7 +38,7 @@ namespace
 			{ TEXT("Stats"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Stats; },
 				{ TEXT("AbilityScores"), TEXT("Level"), TEXT("ExperiencePoints"), TEXT("Gold"), TEXT("StatPointsSpent") } },
 			{ TEXT("Skills"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Skills; },
-				{ TEXT("KnownSkills") } },
+				{ TEXT("KnownSkills"), TEXT("SeenPlaces"), TEXT("MetBook"), TEXT("BeltPins") } },
 			{ TEXT("Favor"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Favor; },
 				{ TEXT("Favor") } },
 			{ TEXT("Inventory"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Inventory; },
@@ -45,6 +49,8 @@ namespace
 				{ TEXT("Progress"), TEXT("StatTotals") } },
 			{ TEXT("Class"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Class; },
 				{ TEXT("SelectedClassId"), TEXT("Perks") } },
+			{ TEXT("Wallet"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Wallet.Get(); },
+				{ TEXT("SavedHunger"), TEXT("SavedFoods") } },
 			{ TEXT("Onboarding"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Onboarding; },
 				{ TEXT("Stage"), TEXT("UnlockedFeatures") } },
 		};
@@ -104,6 +110,7 @@ namespace DCCSave
 		{
 			UE_LOG(LogTemp, Log, TEXT("[DCC Save] No save for %s yet; starting fresh."), *Key);
 			Save(Crawler);
+			Crawler->bSaveLoaded = true;
 			DCCItemToast::NoteCarryIn(Crawler);
 			return;
 		}
@@ -140,6 +147,7 @@ namespace DCCSave
 		}
 
 		UE_LOG(LogTemp, Log, TEXT("[DCC Save] Loaded %s (%d values, saved %s)."), *Key, Applied, *SaveGame->SavedAt.ToString());
+		Crawler->bSaveLoaded = true;
 
 		if (Crawler->Onboarding && Crawler->Stats)
 		{
@@ -160,9 +168,9 @@ namespace DCCSave
 
 	bool Save(ADCCCharacterBase* Crawler)
 	{
-		if (!Crawler || !Crawler->HasAuthority())
+		if (!Crawler || !Crawler->HasAuthority() || Crawler->bSaveHeld)
 		{
-			return false;
+			return false; // bSaveHeld: on the Rift's round levels and loans, which must never be saved
 		}
 		FString Key = SaveKeyFor(Crawler);
 		if (Key.IsEmpty())
@@ -261,6 +269,49 @@ void UDCCSaveSubsystem::Deinitialize()
 {
 	DCCSave::SaveAll(GetWorld(), TEXT("World closing"));
 	Super::Deinitialize();
+}
+
+void DCCSave::ResetCrawler(UWorld* World, const FString& Key)
+{
+	if (Key.IsEmpty())
+	{
+		return;
+	}
+	// The live pawn (if any) must not write it straight back on the next autosave.
+	GOwners.Remove(Key);
+	UGameplayStatics::DeleteGameInSlot(TEXT("DCC_") + Key, 0);
+	DCCProfile::ResetForKey(Key);
+	if (World)
+	{
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			if (It->GetPlayerState() && It->GetPlayerState()->GetPlayerName() == Key && It->Wallet)
+			{
+				It->Wallet->Tickets = DCCProfile::GetTickets(Key);
+			}
+		}
+	}
+	UE_LOG(LogTemp, Warning, TEXT("[DCC Save] %s reset: dungeon save deleted, arcade records wiped"), *Key);
+}
+
+int32 DCCSave::ResetAll(UWorld* World)
+{
+	TArray<FString> Keys = DCCProfile::KeysOnDisk();
+	for (const FName& Name : DCCSession::Roster())
+	{
+		Keys.AddUnique(Name.ToString());
+	}
+	for (const FString& Key : Keys)
+	{
+		ResetCrawler(World, Key);
+	}
+	UGameplayStatics::DeleteGameInSlot(TEXT("Continue"), 0); // the saved crawl
+	UE_LOG(LogTemp, Warning, TEXT("[DCC Save] ALL progress reset (%d crawlers)"), Keys.Num());
+	if (World && World->GetNetMode() != NM_Client)
+	{
+		DCCArcade::Travel(World, TEXT("Lobby")); // everyone reloads, fresh
+	}
+	return Keys.Num();
 }
 
 // ---------------------------------------------------------------------------

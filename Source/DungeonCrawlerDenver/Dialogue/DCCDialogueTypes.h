@@ -101,6 +101,12 @@ enum class EDCCNPCInteractionOption : uint8
 	/** Casino Cascade staff. The rules, spoken once. The menu stays open. */
 	RequestRules,
 
+	/** Everyone (2026-12-03): what they are carrying, listed. */
+	Pockets,
+
+	/** Everyone: try to lift something. A Dexterity roll; they notice on a miss. */
+	PickPocket,
+
 	Leave,
 
 	MAX UMETA(Hidden)

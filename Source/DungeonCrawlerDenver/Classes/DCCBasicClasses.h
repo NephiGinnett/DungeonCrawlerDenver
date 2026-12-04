@@ -38,7 +38,7 @@ namespace DCCBasicClasses
 		/** Percent of incoming damage removed per level. */
 		int32 TakenPerLevel = 0;
 		/** Levels 1-5 teach the job's skills; 7, 10, 13, 16 and 20 its spells (2026-11-22). Unused slots have Level 0. */
-		FNode Nodes[10] = {};
+		FNode Nodes[11] = {};
 	};
 
 	const TArray<FClass>& All();

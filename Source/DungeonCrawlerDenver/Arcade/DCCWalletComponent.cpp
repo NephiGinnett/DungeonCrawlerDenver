@@ -1,4 +1,8 @@
 #include "Arcade/DCCWalletComponent.h"
+#include "Arcade/DCCFeatureVote.h"
+#include "Arcade/DCCPets.h"
+#include "Arcade/DCCTalkShowHost.h"
+#include "Arcade/DCCBoythrob.h"
 #include "Characters/DCCCharacterBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Items/DCCInventoryComponent.h"
@@ -175,6 +179,7 @@ namespace DCCVoiceCredits
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Net/UnrealNetwork.h"
+#include "Arcade/DCCRiftDuel.h"
 #include "TimerManager.h"
 
 namespace
@@ -208,6 +213,9 @@ void UDCCWalletComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	// Tickets and what you own matter only to you; what you wear, everyone sees.
 	DOREPLIFETIME_CONDITION(UDCCWalletComponent, Tickets, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UDCCWalletComponent, FeatureVote, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UDCCWalletComponent, PetFlags, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UDCCWalletComponent, FreePulls, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UDCCWalletComponent, Fame, COND_OwnerOnly);
 	DOREPLIFETIME(UDCCWalletComponent, FameLevel); // everyone: the talk show board and the host read it
 	DOREPLIFETIME(UDCCWalletComponent, NameTitle);
@@ -350,9 +358,25 @@ FName UDCCWalletComponent::WornIn(FName Slot) const
 	return Found ? Found->Id : NAME_None;
 }
 
+namespace
+{
+	constexpr float MaintenancePullGrant = 20261128.f;
+
+	int32 StoredFreePulls(const FString& Key)
+	{
+		return FMath::Max(0, FMath::RoundToInt(DCCProfile::GetForKey(Key, TEXT("Summon"), TEXT("FreePulls"), 0.f)));
+	}
+
+	void StoreFreePulls(const FString& Key, int32 Count)
+	{
+		DCCProfile::SetForKey(Key, TEXT("Summon"), TEXT("FreePulls"), float(FMath::Max(0, Count)));
+	}
+}
+
 void UDCCWalletComponent::PushToClients(const FString& Key)
 {
 	Tickets = DCCProfile::GetTickets(Key);
+	FreePulls = StoredFreePulls(Key);
 	if (DCCProfile::GetForKey(Key, TEXT("Titles"), TEXT("OPEN MIC"), 0.0f) > 0.5f)
 	{
 		NameTitle = TEXT("OPEN MIC");
@@ -444,6 +468,14 @@ void UDCCWalletComponent::LoadFromProfile()
 		return;
 	}
 	LoadedKey = Key;
+	FeatureVote = uint8(FMath::Clamp(DCCFeatureVote::VoteOf(Key), 0, 255));
+	// One maintenance gift. Bump MaintenancePullGrant the next time everyone should get another ten.
+	if (DCCProfile::GetForKey(Key, TEXT("Maint"), TEXT("FreePullGrant"), 0.f) + 0.5f < MaintenancePullGrant)
+	{
+		StoreFreePulls(Key, StoredFreePulls(Key) + 10);
+		DCCProfile::SetForKey(Key, TEXT("Maint"), TEXT("FreePullGrant"), MaintenancePullGrant);
+		Tell(TEXT("Maintenance: 10 free pulls at the tubes. They spend before tickets."));
+	}
 	PushToClients(Key);
 }
 
@@ -484,6 +516,28 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 		Client_Message(TEXT("Bought a spray can. It is on your belt: press its number, then click whatever you are looking at. From a truck, press Z."), false);
 		return;
 	}
+	// Cillinan's potions (2026-12-03): tickets for a drink in the pack, as many as you like.
+	if (const DCCCosmetics::FBoothWeapon* Potion = DCCCosmetics::CounterPotions().FindByPredicate(
+		[CosmeticId](const DCCCosmetics::FBoothWeapon& Row) { return Row.Id == CosmeticId; }))
+	{
+		ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+		FDCCConsumableDef Def;
+		if (!Crawler || !Crawler->Inventory || !Crawler->Inventory->FindConsumable(CosmeticId, Def))
+		{
+			Client_Message(FString::Printf(TEXT("%s is not on the shelf yet."), Potion->Name), false);
+			return;
+		}
+		if (!DCCProfile::SpendTickets(Key, Potion->Price))
+		{
+			Client_Message(FString::Printf(TEXT("A %s costs %d tickets. You have %d."), Potion->Name, Potion->Price, DCCProfile::GetTickets(Key)), false);
+			return;
+		}
+		Tickets = DCCProfile::GetTickets(Key);
+		Crawler->Inventory->AddConsumable(CosmeticId, 1);
+		DCCSave::Save(Crawler);
+		Client_Message(FString::Printf(TEXT("Bought a %s. It is in your pack: drink it from the belt."), Potion->Name), false);
+		return;
+	}
 	if (const DCCCosmetics::FBoothWeapon* Gun = DCCCosmetics::BoothWeapons().FindByPredicate(
 		[CosmeticId](const DCCCosmetics::FBoothWeapon& Row) { return Row.Id == CosmeticId; }))
 	{
@@ -507,16 +561,12 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 			}
 			return false;
 		};
-		// Booth guns are owned on the profile, like cosmetics (2026-11-14). They used to live only as one
-		// inventory row plus the main hand, so buying a second gun replaced the first and it was gone for good.
-		// A gun already in hand or in the bag from before counts as owned, so nothing bought is lost.
-		if (DCCProfile::GetCosmetics(Key).Contains(CosmeticId) || OwnsIt())
+		// These are ordinary weapons (2026-11-28). They used to equip on buy and live as a cosmetic,
+		// which replaced whatever was in the hands and confused the bag. A gun already in the bag
+		// or the hands is not charged again.
+		if (OwnsIt())
 		{
-			DCCProfile::GrantCosmetic(Key, CosmeticId);
-			Owned = DCCProfile::GetCosmetics(Key);
-			Crawler->Equipment->Equip(CosmeticId);
-			DCCSave::Save(Crawler);
-			Client_Message(FString::Printf(TEXT("The %s is in your hands. Left click shoots. Right mouse aims."), Gun->Name), false);
+			Client_Message(FString::Printf(TEXT("The %s is already in your bag."), Gun->Name), false);
 			return;
 		}
 		FDCCEquipmentDef Def;
@@ -525,17 +575,22 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 			Client_Message(FString::Printf(TEXT("%s is not on the shelf yet."), Gun->Name), false);
 			return;
 		}
-		if (!DCCProfile::SpendTickets(Key, Gun->Price))
+		// An older buy marked it as a cosmetic and never put a bag row down. That one is owed.
+		const bool bAlreadyPaid = DCCProfile::GetCosmetics(Key).Contains(CosmeticId);
+		if (!bAlreadyPaid && !DCCProfile::SpendTickets(Key, Gun->Price))
 		{
 			Client_Message(FString::Printf(TEXT("%s costs %d tickets. You have %d."), Gun->Name, Gun->Price, DCCProfile::GetTickets(Key)), false);
 			return;
 		}
-		Tickets = DCCProfile::GetTickets(Key);
-		DCCProfile::GrantCosmetic(Key, CosmeticId);
-		Owned = DCCProfile::GetCosmetics(Key);
-		Crawler->Equipment->Equip(CosmeticId);
+		if (!bAlreadyPaid)
+		{
+			Tickets = DCCProfile::GetTickets(Key);
+		}
+		Crawler->Inventory->AddGearRecord(CosmeticId);
 		DCCSave::Save(Crawler);
-		Client_Message(FString::Printf(TEXT("Bought %s. Left click shoots. Right mouse aims."), Gun->Name), false);
+		Client_Message(bAlreadyPaid
+			? FString::Printf(TEXT("The %s is in your bag. Equip it from the Character tab. Right mouse aims, left click shoots."), Gun->Name)
+			: FString::Printf(TEXT("Bought %s. It's in your bag. Equip it from the Character tab. Right mouse aims, left click shoots."), Gun->Name), false);
 		return;
 	}
 	const DCCCosmetics::FItem* Item = DCCCosmetics::Find(CosmeticId);
@@ -645,6 +700,32 @@ void UDCCWalletComponent::Server_SetMineLamp_Implementation(bool bOn)
 		It->SetLamp(State->GetPlayerName(), bOn);
 	}
 	Client_Message(bOn ? TEXT("Lamp on.") : TEXT("Lamp off. Walk carefully."), true);
+}
+
+void UDCCWalletComponent::Server_SetPetCarried_Implementation(bool bCarried)
+{
+	if (!DCCIntegrity::Allow(GetOwner(), TEXT("PetCarrier"), 0.5f, 4.0f))
+	{
+		return;
+	}
+	const FString Key = ProfileKey();
+	if (Key.IsEmpty() || !DCCPets::Has(Key, DCCPets::Zophie))
+	{
+		return;
+	}
+	DCCPets::SetCarried(Key, DCCPets::Zophie, bCarried);
+	PetFlags = PetHasZophie | (bCarried ? PetZophieCarried : 0);
+	DCCPets::Refresh(GetWorld());
+	Tell(bCarried ? TEXT("Lil' Zophie curls up in her carrier for a nap.") : TEXT("Lil' Zophie hops out of her carrier and pads after you."));
+}
+
+void UDCCWalletComponent::Server_FeatureVote_Implementation(uint8 Choice)
+{
+	if (!DCCIntegrity::Allow(GetOwner(), TEXT("FeatureVote"), 0.5f, 3.0f))
+	{
+		return;
+	}
+	DCCFeatureVote::ServerCast(Cast<ADCCCharacterBase>(GetOwner()), this, ProfileKey(), Choice);
 }
 
 void UDCCWalletComponent::Server_ArcadeVote_Implementation(bool bPlayAgain)
@@ -1099,6 +1180,37 @@ void UDCCWalletComponent::Server_CageVote_Implementation(bool bUp)
 	}
 }
 
+void UDCCWalletComponent::Server_RiftBuy_Implementation(uint8 Index)
+{
+	if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner()))
+	{
+		for (TActorIterator<ADCCRiftDuel> It(GetWorld()); It; ++It)
+		{
+			It->Buy(Crawler, Index);
+			break;
+		}
+	}
+}
+
+void UDCCWalletComponent::Server_MineTalk_Implementation(uint8 Choice)
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	if (!Crawler || Choice > 2)
+	{
+		return;
+	}
+	for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It; ++It)
+	{
+		It->MineTalk(Crawler, Choice);
+		break;
+	}
+}
+
+void UDCCWalletComponent::Client_OpenMineTalk_Implementation(int32 Gate)
+{
+	MineTalkGate = Gate;
+}
+
 void UDCCWalletComponent::Server_PrimetimeAnswer_Implementation(uint8 Answer)
 {
 	const APawn* Pawn = Cast<APawn>(GetOwner());
@@ -1177,12 +1289,23 @@ void UDCCWalletComponent::DoSummon(uint8 Tube, bool bFree)
 		Client_Message(TEXT("That tube is still busy. Give it a second."), false);
 		return;
 	}
-	if (!bFree && !DCCProfile::SpendTickets(Key, DCCSummons::Price))
+	bool bFromFree = false;
+	if (!bFree)
 	{
-		Client_Message(FString::Printf(TEXT("A summon costs %d tickets. You have %d."), DCCSummons::Price, DCCProfile::GetTickets(Key)), false);
-		return;
+		const int32 Have = StoredFreePulls(Key);
+		if (Have > 0)
+		{
+			StoreFreePulls(Key, Have - 1);
+			bFromFree = true;
+		}
+		else if (!DCCProfile::SpendTickets(Key, DCCSummons::Price))
+		{
+			Client_Message(FString::Printf(TEXT("A summon costs %d tickets. You have %d."), DCCSummons::Price, DCCProfile::GetTickets(Key)), false);
+			return;
+		}
 	}
 	Tickets = DCCProfile::GetTickets(Key);
+	FreePulls = StoredFreePulls(Key);
 
 	TArray<uint8> Tiers = Lobby->FriendTiers;
 	if (Tiers.IsEmpty())
@@ -1192,8 +1315,10 @@ void UDCCWalletComponent::DoSummon(uint8 Tube, bool bFree)
 	const DCCSummons::FSummon Pull = DCCSummons::Roll(Tiers, Key, Crawler->Equipment ? Crawler->Equipment->EquipmentTable.Get() : nullptr);
 	if (Pull.Friend.IsNone())
 	{
-		if (!bFree) { DCCProfile::AddTickets(Key, DCCSummons::Price); } // nobody to summon: give the tickets back
+		if (bFromFree) { StoreFreePulls(Key, StoredFreePulls(Key) + 1); }
+		else if (!bFree) { DCCProfile::AddTickets(Key, DCCSummons::Price); } // nobody to summon: give the tickets back
 		Tickets = DCCProfile::GetTickets(Key);
+		FreePulls = StoredFreePulls(Key);
 		return;
 	}
 	Lobby->StartTube(Tube, Pull.Tier);
@@ -1212,6 +1337,38 @@ const FName UDCCWalletComponent::HotMicId(TEXT("HotMic"));
 void UDCCWalletComponent::RefreshFromProfile()
 {
 	PushToClients(ProfileKey());
+}
+
+void UDCCWalletComponent::Server_StartFiveOne_Implementation()
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	for (TActorIterator<ADCCTalkShowHost> It(GetWorld()); It && Pawn; ++It)
+	{
+		if (FVector::Dist(It->GetActorLocation(), Pawn->GetActorLocation()) < 2500.0f)
+		{
+			It->ServerStartFiveOne();
+		}
+	}
+}
+
+void UDCCWalletComponent::Server_SkipShow_Implementation()
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerState* Who = Pawn ? Pawn->GetPlayerState() : nullptr;
+	for (TActorIterator<ADCCBoythrobShow> It(GetWorld()); It && Who; ++It)
+	{
+		It->VoteSkip(Who);
+	}
+}
+
+void UDCCWalletComponent::Server_SkipIntro_Implementation()
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerState* Who = Pawn ? Pawn->GetPlayerState() : nullptr;
+	for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It && Who; ++It)
+	{
+		It->VoteSkipIntro(Who);
+	}
 }
 
 void UDCCWalletComponent::Server_HotMic_Implementation()
@@ -1289,12 +1446,23 @@ void UDCCWalletComponent::DoSummonTen(uint8 Tube, bool bFree)
 		Client_Message(TEXT("Ten friends are already waiting in the tube. Pick who stays first."), false);
 		return;
 	}
-	if (!bFree && !DCCProfile::SpendTickets(Key, DCCSummons::TenPrice))
+	bool bFromFree = false;
+	if (!bFree)
 	{
-		Client_Message(FString::Printf(TEXT("A ten-pull costs %d tickets. You have %d."), DCCSummons::TenPrice, DCCProfile::GetTickets(Key)), false);
-		return;
+		const int32 Have = StoredFreePulls(Key);
+		if (Have >= 10)
+		{
+			StoreFreePulls(Key, Have - 10);
+			bFromFree = true;
+		}
+		else if (!DCCProfile::SpendTickets(Key, DCCSummons::TenPrice))
+		{
+			Client_Message(FString::Printf(TEXT("A ten-pull costs %d tickets. You have %d."), DCCSummons::TenPrice, DCCProfile::GetTickets(Key)), false);
+			return;
+		}
 	}
 	Tickets = DCCProfile::GetTickets(Key);
+	FreePulls = StoredFreePulls(Key);
 
 	TArray<uint8> Tiers = Lobby->FriendTiers;
 	if (Tiers.IsEmpty())
@@ -1317,8 +1485,10 @@ void UDCCWalletComponent::DoSummonTen(uint8 Tube, bool bFree)
 	}
 	if (Pulls[0].Friend.IsNone())
 	{
-		if (!bFree) { DCCProfile::AddTickets(Key, DCCSummons::TenPrice); } // nobody to summon: the tickets back
+		if (bFromFree) { StoreFreePulls(Key, StoredFreePulls(Key) + 10); }
+		else if (!bFree) { DCCProfile::AddTickets(Key, DCCSummons::TenPrice); } // nobody to summon: the tickets back
 		Tickets = DCCProfile::GetTickets(Key);
+		FreePulls = StoredFreePulls(Key);
 		return;
 	}
 	TenFriends.Reset(); TenTiers.Reset(); TenVariants.Reset(); TenWeapons.Reset();
@@ -1331,8 +1501,10 @@ void UDCCWalletComponent::DoSummonTen(uint8 Tube, bool bFree)
 	}
 	TenTube = Tube;
 	Client_SummonTen(TenFriends, TenTiers, TenVariants, TenWeapons, Free);
-	ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(FString::Printf(
-		TEXT("%s fed F.I.A.T. %d tickets at once. Ten friends are crammed in the tube, waiting to hear who gets to stay."), *Key, DCCSummons::TenPrice)));
+	const FString Notice = bFromFree
+		? FString::Printf(TEXT("%s used 10 free pulls at F.I.A.T. Ten friends are crammed in the tube, waiting to hear who gets to stay."), *Key)
+		: FString::Printf(TEXT("%s fed F.I.A.T. %d tickets at once. Ten friends are crammed in the tube, waiting to hear who gets to stay."), *Key, DCCSummons::TenPrice);
+	ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(Notice));
 }
 
 void UDCCWalletComponent::Server_KeepSummons_Implementation(const TArray<uint8>& Keep)
@@ -1383,6 +1555,19 @@ void UDCCWalletComponent::Server_KeepSummons_Implementation(const TArray<uint8>&
 		? FString::Printf(TEXT("%s kept %d. The other %d evaporated with a small, polite pop. The tube smells like ozone and regret."), *Key, Kept, Gone)
 		: FString::Printf(TEXT("%s kept nobody. All ten evaporated. The audience is not sure whether that was cold or strategic."), *Key)));
 	TenFriends.Reset(); TenTiers.Reset(); TenVariants.Reset(); TenWeapons.Reset();
+}
+
+void UDCCWalletComponent::Server_DismissSummons_Implementation()
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	UWorld* World = GetWorld();
+	if (!Crawler || !World)
+	{
+		return;
+	}
+	const FString Key = DCCProfile::KeyFor(Crawler->GetPlayerState());
+	DCCSummons::Dismiss(World, Key);
+	Client_Message(TEXT("Your allies went home. The tubes will not bring those ones back."), false);
 }
 
 void UDCCWalletComponent::Client_SummonTen_Implementation(const TArray<FName>& Friends, const TArray<uint8>& Tiers, const TArray<uint8>& Variants,

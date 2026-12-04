@@ -10,6 +10,7 @@
 
 #include "Arcade/DCCArcadeGames.h"
 #include "Arcade/DCCMountainBird.h"
+#include "Components/SphereComponent.h"
 #include "Arcade/DCCNeonTraffic.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Stats/DCCStatsComponent.h"
@@ -36,18 +37,26 @@ namespace
 
 void ADCCArcadeClimb::SpawnBirds()
 {
-	for (int32 i = 0; i < 2; ++i)
+	// Three, spread down the taller face, so there is something to shoot on the way up.
+	for (int32 i = 0; i < 3; ++i)
 	{
 		FBird& Bird = Birds.AddDefaulted_GetRef();
-		Bird.Angle = i * PI;
-		Bird.Height = FMath::Lerp(MidZ, TopZ, 0.35f + 0.4f * i);
+		Bird.Angle = i * (2.0f * PI / 3.0f);
+		Bird.Height = FMath::Lerp(MidZ * 0.55f, TopZ * 0.92f, i / 2.0f);
 		Bird.Phase = i * 1.7f;
-		// The first one comes for someone after the calm start; the second a little later.
-		Bird.NextAttackAt = ServerTime() + 90.0 + i * 25.0;
+		Bird.Health = 2;
+		// The first one comes for someone after the calm start; the others a little later.
+		// After Hiss's intro, if one is playing (they fly through it, but nobody gets dived on during it).
+		Bird.NextAttackAt = (IntroStartedAt >= 0.0 ? FMath::Max(ServerTime(), IntroEndsAt()) : ServerTime()) + 90.0 + i * 25.0;
 		const FVector At = GetActorLocation() + FVector(FMath::Cos(Bird.Angle) * OrbitOut, FMath::Sin(Bird.Angle) * OrbitOut, Bird.Height);
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 		Bird.Actor = GetWorld()->SpawnActor<ADCCMountainBird>(ADCCMountainBird::StaticClass(), At, FRotator::ZeroRotator, Params);
+		if (ADCCMountainBird* Spawned = Bird.Actor.Get())
+		{
+			Spawned->Health = uint8(Bird.Health);
+			Spawned->MaxHealth = uint8(Bird.Health);
+		}
 	}
 }
 
@@ -73,6 +82,17 @@ void ADCCArcadeClimb::TickBirds(float DeltaSeconds)
 		ADCCMountainBird* Actor = Bird.Actor.Get();
 		if (!Actor)
 		{
+			continue;
+		}
+		if (Bird.bDead)
+		{
+			const FVector Here = Actor->GetActorLocation();
+			Actor->SetActorLocation(Here - FVector(0, 0, 1600.0f * DeltaSeconds));
+			if (Here.Z < O.Z + 80.0f)
+			{
+				Actor->Destroy();
+				Bird.Actor = nullptr;
+			}
 			continue;
 		}
 		const FVector Here = Actor->GetActorLocation();
@@ -242,6 +262,73 @@ void ADCCArcadeClimb::TickBirds(float DeltaSeconds)
 		}
 		}
 	}
+}
+
+bool ADCCArcadeClimb::TryShootBird(ADCCCharacterBase* Shooter, float Range)
+{
+	UWorld* World = GetWorld();
+	if (!HasAuthority() || !Shooter || !Shooter->IsAlive() || !World || Range <= 0.0f)
+	{
+		return false;
+	}
+	const AController* Controller = Shooter->GetController();
+	if (!Controller)
+	{
+		return false;
+	}
+	FVector Eye = Shooter->GetPawnViewLocation();
+	FRotator Aim = Controller->GetControlRotation();
+	if (const APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		PC->GetPlayerViewPoint(Eye, Aim);
+	}
+	FCollisionQueryParams Params;
+	Params.AddIgnoredActor(Shooter);
+	FHitResult Hit;
+	if (!World->SweepSingleByChannel(Hit, Eye, Eye + Aim.Vector() * Range, FQuat::Identity, ECC_Visibility,
+		FCollisionShape::MakeSphere(28.0f), Params))
+	{
+		return false;
+	}
+	ADCCMountainBird* Actor = Cast<ADCCMountainBird>(Hit.GetActor());
+	if (!Actor)
+	{
+		return false;
+	}
+	FBird* Found = nullptr;
+	for (FBird& Bird : Birds)
+	{
+		if (Bird.Actor.Get() == Actor && !Bird.bDead)
+		{
+			Found = &Bird;
+			break;
+		}
+	}
+	if (!Found)
+	{
+		return false;
+	}
+	Found->Health -= 1;
+	Found->bHit = true;
+	Actor->Health = uint8(FMath::Max(0, Found->Health));
+	if (Found->Health > 0)
+	{
+		Actor->SetState(ADCCMountainBird::Recover);
+		Found->StateUntil = ServerTime() + 2.5;
+		Found->NextAttackAt = ServerTime() + 8.0;
+		Shooter->NotifyClimber(NSLOCTEXT("DCC", "BirdWinged", "You wing the raptor. It is still in the air."));
+		UE_LOG(LogTemp, Log, TEXT("[DCC Mountain] raptor winged, %d hit left"), Found->Health);
+		return true;
+	}
+	Found->bDead = true;
+	Actor->SetState(ADCCMountainBird::Dead);
+	if (UPrimitiveComponent* Shot = Actor->FindComponentByClass<USphereComponent>())
+	{
+		Shot->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	}
+	Shooter->NotifyClimber(NSLOCTEXT("DCC", "BirdDropped", "The raptor folds and drops."));
+	UE_LOG(LogTemp, Log, TEXT("[DCC Mountain] raptor shot down"));
+	return true;
 }
 
 void ADCCArcadeClimb::DebugBirdAttack(bool bDrop)

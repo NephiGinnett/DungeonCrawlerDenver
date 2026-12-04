@@ -1,7 +1,11 @@
 #include "Bench/DCCGearBenchWidget.h"
+#include "Camera/CameraComponent.h"
+#include "TimerManager.h"
 #include "Arcade/DCCArcade.h"
 
 #include "Characters/DCCCharacterBase.h"
+#include "Characters/DCCCreatureLook.h"
+#include "Bench/DCCBenchData.h"
 #include "Equipment/DCCEquipmentComponent.h"
 #include "Equipment/DCCEquipmentTypes.h"
 #include "Arcade/DCCCosmetics.h"
@@ -94,16 +98,30 @@ namespace
 					SNew(STextBlock).Text(FText::FromString(Label)).Font(Font(10, true)).ColorAndOpacity(Dim)
 				]
 			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 2, 0)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("<"))).Font(Font(9)).ColorAndOpacity(Dim)
+			]
 			+ SHorizontalBox::Slot().FillWidth(1.0f)
 			[
+				// A drag box that looks like one (2026-12-03, Zoe: "needs a visible slider location or some indication that
+				// the number can be dragged"): a fill bar across a range of +/-200 steps (typing goes past it), the left-right
+				// cursor on hover, arrows either side, and a tooltip.
 				SNew(SSpinBox<float>)
 				.Delta(Delta)
 				.MinValue(TOptional<float>())
 				.MaxValue(TOptional<float>())
+				.MinSliderValue(-Delta * 200.0f)
+				.MaxSliderValue(Delta * 200.0f)
+				.ToolTipText(NSLOCTEXT("DCC", "BenchDragTip", "Drag left or right to change it, or click and type a number."))
 				.Font(Font(10))
 				.Value_Lambda([Get]() { return Get(); })
 				.OnValueChanged_Lambda([Set](float V) { Set(V); })
 				.OnValueCommitted_Lambda([Set](float V, ETextCommit::Type) { Set(V); })
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(2, 0, 0, 0)
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT(">"))).Font(Font(9)).ColorAndOpacity(Dim)
 			];
 	}
 
@@ -148,6 +166,9 @@ void UDCCGearBenchWidget::Begin(ADCCCharacterBase* InCrawler)
 	if (Camera)
 	{
 		Camera->SetReplicates(false);
+		// No motion blur on the bench: a nudged bone or prop jumps between frames, and blur smeared it.
+		Camera->GetCameraComponent()->PostProcessSettings.bOverride_MotionBlurAmount = true;
+		Camera->GetCameraComponent()->PostProcessSettings.MotionBlurAmount = 0.0f;
 		Yaw = InCrawler->GetActorRotation().Yaw + 180.0f; // facing them
 		PC->SetViewTargetWithBlend(Camera, 0.35f);
 	}
@@ -226,6 +247,10 @@ void UDCCGearBenchWidget::RefreshLists()
 
 	SocketOptions.Reset();
 	BoneOptions.Reset();
+	if (Asset && Body && Mesh)
+	{
+		DCCBench::EnsureWraithEyesSocket(Asset, Mesh->GetComponentTransform().InverseTransformVectorNoScale(Body->GetActorForwardVector()));
+	}
 	if (Asset)
 	{
 		for (int32 i = 0; i < Asset->NumSockets(); ++i)
@@ -616,10 +641,33 @@ void UDCCGearBenchWidget::RebuildWornList()
 	}
 }
 
+void UDCCGearBenchWidget::DevShowWraithEyes(FName BodyId)
+{
+	if (!BodyId.IsNone())
+	{
+		SelectBody(BodyId);
+	}
+	RefreshLists();
+	SelectedSocket = DCCBench::WraithEyesSocket;
+	SetTarget(ETarget::Socket);
+}
+
 void UDCCGearBenchWidget::SetTarget(ETarget NewTarget)
 {
 	Target = NewTarget;
 	LoadEdit();
+	// The Shadow summons' eyes: shown on the bench body while their socket is the one being nudged.
+	if (ADCCCharacterBase* Body = Crawler.Get())
+	{
+		if (Target == ETarget::Socket && SelectedSocket == DCCBench::WraithEyesSocket)
+		{
+			DCCCreatureLook::WraithEyes(Body);
+		}
+		else
+		{
+			DCCCreatureLook::ClearWraithEyes(Body);
+		}
+	}
 }
 
 FText UDCCGearBenchWidget::GetTargetLabel() const
@@ -705,8 +753,35 @@ void UDCCGearBenchWidget::ApplyEdit()
 		break;
 	}
 
-	// Rehang the gear so grip and socket changes show at once.
-	if (Body && Body->Equipment && Target != ETarget::Bone)
+	// Rehang the gear so grip and socket changes show (2026-12-03, Zoe: "while dragging a slider it often becomes an insane
+	// blur"): rebuilding the gear made fresh meshes every frame of a drag, each with nothing to blend from and its textures
+	// streaming in again. Now at most four times a second, and once more when the drag stops.
+	if (Body && Body->Equipment && Target != ETarget::Bone && GetWorld())
+	{
+		const double Now = FPlatformTime::Seconds();
+		if (Now - LastRehang > 0.25)
+		{
+			RehangGear();
+		}
+		else
+		{
+			TWeakObjectPtr<UDCCGearBenchWidget> Weak(this);
+			GetWorld()->GetTimerManager().SetTimer(RehangTimer, FTimerDelegate::CreateLambda([Weak]()
+			{
+				if (Weak.IsValid())
+				{
+					Weak->RehangGear();
+				}
+			}), 0.26f, false);
+		}
+	}
+}
+
+void UDCCGearBenchWidget::RehangGear()
+{
+	LastRehang = FPlatformTime::Seconds();
+	ADCCCharacterBase* Body = Crawler.Get();
+	if (Body && Body->Equipment)
 	{
 		Body->Equipment->RefreshAttachments();
 	}
@@ -846,6 +921,12 @@ void UDCCGearBenchWidget::SaveAll()
 	Status = UnsavedEntries.Num() > 0
 		? FString::Printf(TEXT("Saved %s only. %d other change(s) not saved."), *Name.ToString(), UnsavedEntries.Num())
 		: FString::Printf(TEXT("Saved %s only."), *Name.ToString());
+	// The file is this machine's. An online session also hands that one entry's
+	// file to the host, so the rest of the party sees the nudge without a reconnect.
+	if (Crawler.IsValid() && Crawler->ShareBenchWithParty())
+	{
+		Status += TEXT(" The party has it too.");
+	}
 }
 
 bool UDCCGearBenchWidget::IsTool() const

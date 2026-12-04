@@ -15,6 +15,9 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "HAL/FileManager.h"
 #include "IPAddress.h"
 #include "SocketSubsystem.h"
 
@@ -96,22 +99,39 @@ namespace
 
 	void HandleNetworkFailure(UWorld* World, UNetDriver* NetDriver, ENetworkFailure::Type FailureType, const FString& ErrorString)
 	{
-		GLastError = FString::Printf(TEXT("Lost the connection: %s"), *ErrorString);
-		// A timeout while joining is nearly always a firewall dropping the host's replies (2026-11-16, Anke's first
-		// join): say what to do instead of only the engine's text.
-		if (ErrorString.Contains(TEXT("TIMED OUT"), ESearchCase::IgnoreCase) || FailureType == ENetworkFailure::ConnectionTimeout)
+		const bool bHost = World && World->GetNetMode() != NM_Client;
+		FString Brief = ErrorString;
+		Brief.ReplaceInline(TEXT("\r"), TEXT(" "));
+		Brief.ReplaceInline(TEXT("\n"), TEXT(" "));
+		if (Brief.Len() > 220)
+		{
+			Brief = Brief.Left(220) + TEXT("...");
+		}
+		// On the host this fires when ONE friend drops. She is the host. The old
+		// text told her to fix a firewall and use Tailscale, which is not how the party joins.
+		if (bHost)
+		{
+			GLastError = FString::Printf(TEXT("A friend's connection dropped. They can rejoin from the main menu. Everyone else is still here. (%s)"), *Brief);
+		}
+		else if (ErrorString.Contains(TEXT("TIMED OUT"), ESearchCase::IgnoreCase) || FailureType == ENetworkFailure::ConnectionTimeout)
 		{
 			GLastError = TEXT("Could not reach the host (timed out). On BOTH PCs: Windows Security > Firewall > Allow an app, and tick "
 				"Dungeon Crawler Denver for Private AND Public (delete any Block rules for it). Same house? Use the Same Wi-Fi invite. "
-				"Elsewhere? Use the Tailscale invite.");
+				"Otherwise use JOIN A PARTY.");
+		}
+		else
+		{
+			GLastError = FString::Printf(TEXT("Lost the connection: %s"), *Brief);
 		}
 		UE_LOG(LogTemp, Warning, TEXT("[DCC Session] %s"), *GLastError);
+		DCCSession::Note(FString::Printf(TEXT("net %s  %s"), bHost ? TEXT("host") : TEXT("client"), *ErrorString));
 	}
 
 	void HandleTravelFailure(UWorld* World, ETravelFailure::Type FailureType, const FString& ErrorString)
 	{
 		GLastError = FString::Printf(TEXT("Could not reach the host: %s"), *ErrorString);
 		UE_LOG(LogTemp, Warning, TEXT("[DCC Session] %s"), *GLastError);
+		DCCSession::Note(FString::Printf(TEXT("travel failed  %s"), *ErrorString));
 	}
 }
 
@@ -513,5 +533,18 @@ namespace DCCSession
 		GEngine->OnNetworkFailure().AddStatic(&HandleNetworkFailure);
 		GEngine->OnTravelFailure().AddStatic(&HandleTravelFailure);
 		GFailureHandlersBound = true;
+	}
+
+	void Note(const FString& Line)
+	{
+		if (Line.IsEmpty())
+		{
+			return;
+		}
+		const FString Path = FPaths::ProjectSavedDir() / TEXT("Logs/DCCPlay.log");
+		IFileManager::Get().MakeDirectory(*FPaths::GetPath(Path), true);
+		const FString Row = FDateTime::Now().ToString(TEXT("%Y-%m-%d %H:%M:%S")) + TEXT("  ") + Line + LINE_TERMINATOR;
+		FFileHelper::SaveStringToFile(Row, *Path, FFileHelper::EEncodingOptions::AutoDetect, &IFileManager::Get(), FILEWRITE_Append);
+		UE_LOG(LogTemp, Log, TEXT("[DCC Play] %s"), *Line);
 	}
 }

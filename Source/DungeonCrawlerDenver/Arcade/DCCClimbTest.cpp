@@ -49,7 +49,7 @@ namespace
 	};
 	FClimbTest GTest;
 
-	const float Wide = 1200.0f, MidZ = 8000.0f, TopZ = 16000.0f; // ADCCArcadeClimb's WideHalf, MidZ, TopZ
+	const float Wide = 1900.0f, MidZ = 13000.0f, TopZ = 26000.0f; // ADCCArcadeClimb's WideHalf, MidZ, TopZ (private there; keep in step, last changed 2026-11-28)
 
 	FVector Normal(int32 Face)
 	{

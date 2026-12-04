@@ -1,0 +1,40 @@
+Dungeon Crawler Denver art pack — PRIMETIME + chat emotes
+Generated 2026-11-29. Do not push to dcd-repo from this folder; copy files in yourself.
+
+SHOW ZOE FIRST
+  /workspace/dcd-art/emotes/_contact_sheet.png          256px sticker sheet (all 20)
+  /workspace/dcd-art/emotes/_contact_sheet_24px.png     same set at 24px on a dark chat bg
+  /workspace/dcd-art/logo/PRIMETIME_logo_best.png       recommended logo (option B, 1280x720)
+  /workspace/dcd-art/logo/PRIMETIME_logo_best_1920.png  same, 1920x1080
+  /workspace/dcd-art/intro/PRIMETIME_intro.mp4          stitched intro, 16:9 1280x720, ~25.1s
+  /workspace/dcd-art/intro/_storyboard_contact.jpg      6-beat storyboard
+
+EMOTES (20) — 256x256 RGBA PNG, transparent, ~8% pad
+  Drop into Content/DCC/UI/Emotes/
+  Required:  BORANT_W  COLLAPSE_SOB  DEBT_STONKS  RATIO  FLOOR_KEKW
+             SPONSOR_HEART  SYNDICATE_POG  GG_CRAWLER  REPO_SMUG  AUDIT_STARE
+             TIER_UP  FORECLOSED_F  CAR_GO_ZOOM  RING_W  CLEAN_PASS
+  Optional:  GHOST_CAM  SUMMIT_FLAG  MAYOR_GOAT  LAVA_RUN  HISS_MIC
+
+LOGOS
+  option_A_emblem.png / option_A_emblem_square.png   stacked emblem + wordmark on plum
+  option_B_banner.png (BEST) / _1920.png            marquee banner, eye left, wordmark right
+  option_C_camera.png / _1920.png                   vintage camera with eye + wordmark
+  primetime_logo_transparent.png                    stacked emblem + wordmark, transparent
+  primetime_logo_transparent_horizontal.png         eye left, wordmark right, transparent
+  primetime_wordmark_transparent.png                gold PRIMETIME wordmark only
+  eye_icon.png / eye_icon_512.png / eye_icon_256.png
+  emblem_eye_transparent.png                        framed eye, no outer background
+  *_raw.jpg                                         unlettered plates
+
+INTRO
+  PRIMETIME_intro.mp4     stitched show intro (beats 1-6)
+  clip_01_mine_plunge.mp4  7s  cage lamp -> shaft plunge
+  clip_02_the_turn.mp4     6s  shaft burst into the plum-and-gold stage
+  clip_03_the_host.mp4     6s  Hiss at the desk, grinning, hands open
+  sb01..sb06, sb04_on_air, hiss_cranson_portrait, hiss_at_desk
+  _storyboard_contact.jpg
+
+TYPE
+  Gold PRIMETIME and lavender tagline were composited in PIL with
+  Abril Fatface and Bebas Neue (OFL, see fonts/).

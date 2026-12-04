@@ -84,3 +84,40 @@ class DUNGEONCRAWLERDENVER_API ADCCLootContainer_SafetyLocker : public ADCCLootC
 public:
 	ADCCLootContainer_SafetyLocker();
 };
+
+/**
+ * The old miner's pack, in the Center (2026-11-29): three sticks of dynamite. The Red Rock Resinator's golems are Vulnerable
+ * to Fire, and the dynamite is a thrown Fire blast, so the pack is the fight's lesson in a bag. See Arcade/DCCMountainCenter.cpp.
+ */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCLootContainer_OldMinersPack : public ADCCLootContainer
+{
+	GENERATED_BODY()
+
+public:
+	ADCCLootContainer_OldMinersPack();
+};
+
+/**
+ * The mine's chests (2026-12-03, Zoe: "Cave style loot only. Maybe more dynamite." and "fill the loot boxes with torches").
+ * A powder box: dynamite and torches first, a few pieces of digging gear, a little gold. ADCCArcadeClimb::SpawnMineLoot
+ * makes the deeper ones richer.
+ */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCLootContainer_PowderBox : public ADCCLootContainer
+{
+	GENERATED_BODY()
+
+public:
+	ADCCLootContainer_PowderBox();
+};
+
+/** A camper's pack, left in a gallery off the mine: torches, a stick or two, whatever they were carrying. */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCLootContainer_CampersPack : public ADCCLootContainer
+{
+	GENERATED_BODY()
+
+public:
+	ADCCLootContainer_CampersPack();
+};

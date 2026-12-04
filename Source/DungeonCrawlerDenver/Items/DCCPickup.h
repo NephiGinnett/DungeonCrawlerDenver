@@ -142,6 +142,12 @@ public:
 	 */
 	void OnThrown(const FVector& Velocity, ADCCCharacterBase* Thrower);
 
+	/**
+	 * Server. A live throw just hit Victim (alive). Return true to handle it yourself instead of the impact damage roll:
+	 * a fish thrown at Zophie feeds her rather than hurting her (Arcade/DCCZophie, 2026-12-03).
+	 */
+	virtual bool HandleThrownHit(ADCCCharacterBase* Victim, ADCCCharacterBase* Thrower) { return false; }
+
 protected:
 	virtual void BeginPlay() override;
 

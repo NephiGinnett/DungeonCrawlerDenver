@@ -50,6 +50,23 @@ namespace DCCBench
 	bool Save(FString& OutWhere);
 
 	/**
+	 * JSON of grips, sockets and bones that differ from the shipped Content file.
+	 * That is this PC's own save, plus Saved/DCCBenchParty.json (nudges received
+	 * from friends, kept across restarts). Empty when there is nothing to share.
+	 * A packaged build reads Saved/DCCBench.json. An editor build re-reads the
+	 * Content file and compares it with the copy taken at startup. Party keys
+	 * are not written into the Content file.
+	 */
+	FString SavedOverridesJson();
+
+	/**
+	 * Overlays those keys onto the live maps and writes any loaded sockets.
+	 * Does not remove keys this payload does not mention, so one player's save
+	 * cannot wipe another's. False when the text does not parse.
+	 */
+	bool MergeOverridesJson(const FString& Json);
+
+	/**
 	 * Writes ONE entry to the file and leaves every other entry in the file as it
 	 * was on disk (2026-11-13: Zoe wanted Save to keep only what she is working on,
 	 * not every nudge she tried in the session). Removes the entry from the file
@@ -71,6 +88,15 @@ namespace DCCBench
 	bool FindSocket(const FString& MeshPath, FName Socket, FNudge& Out);
 	void SetSocket(USkeletalMesh* Mesh, FName Socket, const FNudge& Value);
 	void ClearSocket(USkeletalMesh* Mesh, FName Socket);
+	/**
+	 * The Shadow summons' eyes hang on "wraithEyesSocket" (2026-11-30, Zoe wanted to place them herself). Adds it to a
+	 * body that lacks it: on the Head bone, a little in front of the face, oriented X = the body's right, Y = forward,
+	 * Z = up, so the two eyes sit at +-X. Forward is the way the body faces in the component's own space. Then any bench
+	 * nudge saved for it is applied. Safe to call twice.
+	 */
+	void EnsureWraithEyesSocket(USkeletalMesh* Mesh, const FVector& ComponentForward);
+	extern const FName WraithEyesSocket;
+
 	/** Pushes saved socket overrides onto a mesh asset. Called on load and when a body is swapped in. */
 	void ApplySockets(USkeletalMesh* Mesh);
 

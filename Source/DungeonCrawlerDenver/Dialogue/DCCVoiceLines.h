@@ -22,4 +22,10 @@ namespace DCCVoice
 
 	/** Plays a WAV at a place in the world, heard within about 25 m. Returns the playing component (or null). */
 	UAudioComponent* PlayAt(const UObject* WorldContext, const FString& WavPath, const FVector& Location, float Volume = 1.0f);
+
+	/** Plays a WAV as plain stereo, centred, from nowhere in particular: a narrator, not a voice in the room. */
+	UAudioComponent* Play2D(const UObject* WorldContext, const FString& WavPath, float Volume = 1.0f);
+
+	/** How long a recording runs, in seconds, from its WAV header (0 if it cannot be read). */
+	float LineSeconds(const FString& WavPath);
 }

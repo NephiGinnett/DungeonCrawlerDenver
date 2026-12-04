@@ -240,6 +240,10 @@ void ADCCPickup::HandleMeshHit(
 
 	ADCCCharacterBase* Thrower = ThrownByCharacter;
 	ThrownByCharacter = nullptr;
+	if (HandleThrownHit(Victim, Thrower))
+	{
+		return;
+	}
 
 	UDCCStatsComponent* ThrowerStats = Thrower ? Thrower->Stats : nullptr;
 	UDCCStatsComponent* VictimStats = Victim->Stats;

@@ -369,7 +369,8 @@ float UDCCRuleset::GetManaRegenRate(int32 MaxManaPoints) const
 	// A full pool in twenty-five seconds. Mana totals are small - Intelligence is
 	// on the 2-6 band, so a caster holds single digits - which means a flat rate
 	// would either be instant for a dull caster or useless for a bright one.
-	constexpr float SecondsToFull = 25.0f;
+	// 60 s since 2026-12-03 (was 25): at 25 nobody ever ran dry, so mana was not a resource at all.
+	constexpr float SecondsToFull = 60.0f;
 
 	return FMath::Max(1, MaxManaPoints) / SecondsToFull;
 }

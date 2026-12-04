@@ -123,6 +123,7 @@ void ADCCFireworks::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADCCFireworks, Seed);
 	DOREPLIFETIME(ADCCFireworks, Climber);
+	DOREPLIFETIME(ADCCFireworks, Banner);
 }
 
 void ADCCFireworks::BeginPlay()
@@ -269,7 +270,7 @@ void ADCCFireworks::DrawBanners(UWorld* World, UCanvas* Canvas)
 		}
 		const float Alpha = FMath::Min(1.0f, A / 0.25f) * FMath::Min(1.0f, (BannerSeconds - A) / 0.8f);
 		const float Bounce = 1.0f + 0.25f * FMath::Exp(-A * 5.0f) * FMath::Cos(A * 18.0f);
-		const FString Text = FString::Printf(TEXT("%s REACHED THE SUMMIT!"), *It->Climber.ToUpper());
+		const FString Text = It->Banner.IsEmpty() ? FString::Printf(TEXT("%s REACHED THE SUMMIT!"), *It->Climber.ToUpper()) : It->Banner.ToUpper();
 		UFont* Font = GEngine ? GEngine->GetLargeFont() : nullptr;
 		const float Scale = 2.6f * Bounce * (Canvas->ClipY / 1080.0f);
 		float W = 0.0f, H = 0.0f;

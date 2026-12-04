@@ -58,6 +58,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Equipment")
 	bool Unequip(EDCCEquipmentSlot Slot);
 
+	/** Server only. Empties a slot WITHOUT returning the piece to the bag: it was used up (a thrown stick of
+	 *  dynamite). Then equips the next one of the same id from the bag, if there is one. Returns how many are left. */
+	int32 UseUpSlot(EDCCEquipmentSlot Slot);
+
 	UFUNCTION(BlueprintPure, Category = "Equipment")
 	FName GetEquippedId(EDCCEquipmentSlot Slot) const;
 
@@ -72,6 +76,9 @@ public:
 	 * component when it rebuilds the Enhanced layer.
 	 */
 	void AccumulateAbilityBonuses(TArray<int32>& OutBonuses) const;
+
+	/** Ranks the equipped gear adds to SkillId (FDCCEquipmentDef::BonusSkillId). */
+	int32 GetSkillRankBonus(FName SkillId) const;
 
 	/** One entry per equipped item that bonuses Ability - the Feed roll-
 	 *  breakdown's "Equipment" row(s). */

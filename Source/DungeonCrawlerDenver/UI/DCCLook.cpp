@@ -20,7 +20,13 @@ namespace DCCLook
 			{ TEXT("BROADCAST"), TEXT("BebasNeue-Regular.ttf"), TEXT("BarlowCondensed-Regular.ttf"), 1.3f,
 				FLinearColor(0.03f, 0.03f, 0.035f, 0.96f), FLinearColor(0.08f, 0.08f, 0.09f, 0.95f), FLinearColor(0.12f, 0.12f, 0.13f, 1.0f),
 				FLinearColor(1.0f, 0.78f, 0.12f), FLinearColor(0.95f, 0.22f, 0.2f), FLinearColor(1.0f, 1.0f, 1.0f), FLinearColor(0.68f, 0.68f, 0.7f), 0.0f, true },
+			// STEEL (2026-11-28, from Grok's "Broadcast Steel" mockups): worn black steel, warm paper ink, brass chrome.
+			// The colours are the mockup's sRGB hex, converted (FLinearColor(FColor) applies the sRGB curve).
+			{ TEXT("STEEL"), TEXT("BebasNeue-Regular.ttf"), TEXT("BarlowCondensed-Regular.ttf"), 1.3f,
+				FLinearColor(FColor(0x0A, 0x0C, 0x0F, 0xF5)), FLinearColor(FColor(0x10, 0x13, 0x18, 0xF2)), FLinearColor(FColor(0x17, 0x1B, 0x21, 0xFF)),
+				FLinearColor(FColor(0xC9, 0xA4, 0x5C)), FLinearColor(FColor(0x8F, 0xD3, 0xE6)), FLinearColor(FColor(0xEC, 0xE7, 0xDC)), FLinearColor(FColor(0x8F, 0x94, 0x9D)), 0.0f, true },
 		};
+		constexpr int32 LookCount = UE_ARRAY_COUNT(Looks);
 
 		TSharedPtr<const FCompositeFont> FontFile(const TCHAR* File)
 		{
@@ -50,21 +56,35 @@ namespace DCCLook
 	{
 		if (Cached < 0)
 		{
-			int32 Style = 0;
+			// STEEL is the default (2026-11-28). A PC that saved one of the older looks moves to it once; picking a look
+			// again in SETTINGS after that sticks.
+			int32 Style = 3;
+			int32 Version = 0;
 			if (GConfig)
 			{
-				GConfig->GetInt(TEXT("DCCUi"), TEXT("Style"), Style, GGameUserSettingsIni);
+				GConfig->GetInt(TEXT("DCCUi"), TEXT("StyleVersion"), Version, GGameUserSettingsIni);
+				if (Version >= 2)
+				{
+					GConfig->GetInt(TEXT("DCCUi"), TEXT("Style"), Style, GGameUserSettingsIni);
+				}
+				else
+				{
+					GConfig->SetInt(TEXT("DCCUi"), TEXT("StyleVersion"), 2, GGameUserSettingsIni);
+					GConfig->SetInt(TEXT("DCCUi"), TEXT("Style"), Style, GGameUserSettingsIni);
+					GConfig->Flush(false, GGameUserSettingsIni);
+				}
 			}
-			Cached = FMath::Clamp(Style, 0, 2);
+			Cached = FMath::Clamp(Style, 0, LookCount - 1);
 		}
 		return Cached;
 	}
 
 	void Set(int32 Look)
 	{
-		Cached = FMath::Clamp(Look, 0, 2);
+		Cached = FMath::Clamp(Look, 0, LookCount - 1);
 		if (GConfig)
 		{
+			GConfig->SetInt(TEXT("DCCUi"), TEXT("StyleVersion"), 2, GGameUserSettingsIni);
 			GConfig->SetInt(TEXT("DCCUi"), TEXT("Style"), Cached, GGameUserSettingsIni);
 			GConfig->Flush(false, GGameUserSettingsIni);
 		}
@@ -77,7 +97,7 @@ namespace DCCLook
 
 	const TCHAR* Name(int32 Look)
 	{
-		return Looks[FMath::Clamp(Look, 0, 2)].Name;
+		return Looks[FMath::Clamp(Look, 0, LookCount - 1)].Name;
 	}
 
 	FSlateFontInfo Head(float Size, int32 Spacing)

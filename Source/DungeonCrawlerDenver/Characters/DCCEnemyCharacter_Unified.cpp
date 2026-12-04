@@ -69,3 +69,35 @@ ADCCEnemy_DemonBull::ADCCEnemy_DemonBull()
 	AttackCooldownSeconds = 1.8f;
 	AttackRange = 240.0f;
 }
+
+ADCCEnemy_RiftMinion::ADCCEnemy_RiftMinion()
+{
+	DisplayName = NSLOCTEXT("DCC", "RiftMinionName", "Rift Minion");
+	UseMinionMesh(TEXT("/Game/DCC/Characters/League/RedMinion/R_League_Minion.R_League_Minion"));
+	if (Stats)
+	{
+		Stats->Level = 1;
+		Stats->AbilityScores.SetScore(EDCCAbility::Strength, 3);
+		Stats->AbilityScores.SetScore(EDCCAbility::Dexterity, 3);
+		Stats->AbilityScores.SetScore(EDCCAbility::Constitution, 2);
+	}
+	WeaponDamageDie = 4;
+	AttackCooldownSeconds = 1.4f;
+	AttackRange = 150.0f;
+}
+
+void ADCCEnemy_RiftMinion::UseMinionMesh(const TCHAR* MeshPath)
+{
+	USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, MeshPath);
+	UseUnifiedMesh(Body, 115.0f);
+	if (USkeletalMeshComponent* MinionBody = GetMesh())
+	{
+		MinionBody->SetRelativeScale3D(FVector(0.66f)); // the model is built at 1.75 m so it fits the crawler rig; this makes it a minion
+	}
+}
+
+ADCCEnemy_RiftMinionBlue::ADCCEnemy_RiftMinionBlue()
+{
+	DisplayName = NSLOCTEXT("DCC", "RiftMinionBlueName", "Rift Minion (Blue)");
+	UseMinionMesh(TEXT("/Game/DCC/Characters/League/BlueMinion/R_League_Minion_Blue.R_League_Minion_Blue"));
+}

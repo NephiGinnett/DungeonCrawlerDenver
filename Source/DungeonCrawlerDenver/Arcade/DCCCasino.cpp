@@ -1235,7 +1235,9 @@ void ADCCCasinoCascade::BuildFloor()
 		const TCHAR* Bits[] = { Bottle, Glass, Mug, Plate, WoodGlass, Bottle, Glass, Mug };
 		for (int32 i = 0; i < UE_ARRAY_COUNT(Bits); ++i)
 		{
-			Lobby->Prop(Bits[i], Bar + FVector(-460.0f + i * 110.0f, -8.0f, 124.0f), i * 28.0f, FVector(0.0f, 0.0f, (i % 2) ? 24.0f : 18.0f), false);
+			// A plate is fitted by its width: fitted to 24 cm tall, a flat plate came out about a metre across (2026-11-28).
+			const FVector Fit = Bits[i] == Plate ? FVector(24.0f, 24.0f, 0.0f) : FVector(0.0f, 0.0f, (i % 2) ? 24.0f : 18.0f);
+			Lobby->Prop(Bits[i], Bar + FVector(-460.0f + i * 110.0f, -8.0f, 124.0f), i * 28.0f, Fit, false);
 		}
 		Lobby->Sign(FVector(Bar.X, R.Center.Y - R.HalfY + 36.0f, 300.0f), 90.0f, TEXT("BAR AND BUD"), FColor(120, 220, 140), 36.0f);
 		Lobby->Sign(FVector(Bar.X, R.Center.Y - R.HalfY + 36.0f, 250.0f), 90.0f, TEXT("Cola, a red, and something legal"), FColor(210, 220, 200), 16.0f);
@@ -1959,6 +1961,28 @@ void ADCCCasinoStaff::ApplyLook()
 	};
 	const int32 Index = FMath::Clamp<int32>(Post, 0, 5);
 	DisplayName = FText::FromString(FString::Printf(TEXT("%s - %s"), Names[Index], Jobs[Index]));
+	// Real people in work clothes (2026-12-03, Zoe: "the NPCs in the casino need bodies. And appropriate outfits for their
+	// professions"): NPC Forge bodies, the dealers in suits, the arcade attendants in work polos and tees, the bartender in
+	// casual clothes. They share the Forge skeleton, so they take its idle. The old mannequin and box vest is the fallback.
+	static const TCHAR* Forge[] = {
+		TEXT("worker_301"), TEXT("worker_304"), TEXT("office_302"), TEXT("office_305"), TEXT("office_308"), TEXT("casual_303"),
+	};
+	USkeletalMesh* ForgeBody = LoadObject<USkeletalMesh>(nullptr, *FString::Printf(TEXT("/Game/DCC/Characters/NPCs/NPC_%s/SK_NPC_%s.SK_NPC_%s"),
+		Forge[Index], Forge[Index], Forge[Index]));
+	UAnimationAsset* ForgeIdle = LoadObject<UAnimationAsset>(nullptr, TEXT("/Game/DCC/Characters/NPCs/Anims/NPC_MM_Idle.NPC_MM_Idle"));
+	if (ForgeBody && ForgeIdle)
+	{
+		Mesh->SetSkeletalMeshAsset(ForgeBody);
+		IdleAnimation = ForgeIdle;
+		TalkAnimation = nullptr; // the mannequin's talk clip does not fit this skeleton
+		Mesh->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+		Mesh->PlayAnimation(ForgeIdle, true);
+		Mesh->SetPlayRate(0.8f + 0.05f * Index); // not all breathing in step
+		AppliedPost = Post;
+		bDressed = true;
+		ShowIdleText();
+		return;
+	}
 	const bool bQuinn = Index == 2 || Index == 3 || Index == 5;
 	if (bQuinn)
 	{

@@ -67,6 +67,18 @@ struct FDCCStowedRemains
 	/** Snapshot of whatever the source had not yet been looted of. */
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
 	TArray<FDCCRolledLoot> Contents;
+
+	/**
+	 * What the body was (2026-11-28, Zoe: "bodies don't actually dump onto the ground still"). Dumping it brings that
+	 * body back, lying where you dropped it with its loot still on it. Empty for a chest, which dumps as a crate.
+	 */
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	TSoftClassPtr<class ADCCCharacterBase> SourceClass;
+
+	/** A rival crawler's look code (ADCCEnemyCharacter::RivalLookCode), so the body comes back as the same person, not the
+	 *  class's default crawler model (2026-12-03, Zoe: "bodies dumped in the safe room become ally crawler models"). */
+	UPROPERTY()
+	int32 LookCode = 0;
 };
 
 /**
@@ -124,7 +136,7 @@ public:
 	 * would make it unclear which one refused you.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory", meta = (ClampMin = "0"))
-	int32 Capacity = 12;
+	int32 Capacity = 24; // 12 until 2026-12-03 (Zoe: "need more inventory spots")
 
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_Items, Category = "Inventory")
 	TArray<FDCCInventoryItem> Items;
@@ -133,7 +145,14 @@ public:
 	FDCCInventoryChanged OnInventoryChanged;
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
-	bool IsFull() const { return Items.Num() >= Capacity; }
+	bool IsFull() const { return UsedSlots() >= Capacity; }
+
+	/** Everything in the bag takes a slot: items, each stack of drinks, each stowed body (2026-12-03, Zoe: stowed
+	 *  things "shouldn't be separate" from the inventory). */
+	int32 UsedSlots() const;
+
+	/** Gear of the same id stacks in one slot (torches, dynamite). Props never stack. */
+	bool HasGearStack(FName EquipmentItemId) const;
 
 	/** Total mass stowed. Reported for flavour; it does not gate anything yet. */
 	UFUNCTION(BlueprintPure, Category = "Inventory")
@@ -195,7 +214,7 @@ public:
 
 	/** Server only. Always succeeds - a stowed body has no capacity limit of its own. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
-	void StowRemains(const FText& SourceName, const TArray<FDCCRolledLoot>& Contents);
+	void StowRemains(const FText& SourceName, const TArray<FDCCRolledLoot>& Contents, TSubclassOf<class ADCCCharacterBase> SourceClass = nullptr, int32 LookCode = 0);
 
 	/** Server only. Spawns Contents[ItemIndex] near WorldLocation and removes just that entry. */
 	UFUNCTION(BlueprintCallable, Category = "Inventory")

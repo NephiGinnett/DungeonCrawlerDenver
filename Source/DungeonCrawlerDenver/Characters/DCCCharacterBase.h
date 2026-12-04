@@ -77,7 +77,7 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FDCCDamageLanded, ADCCCharacterBase* /*De
  * hands are busy, so every slot works straight from its number there. Built fresh each time it is asked for, from
  * what this crawler has right now in this game. Local.
  */
-enum class EDCCBelt : uint8 { Skill, Grapple, Tool, Quick, Spray, Lightstick, Lamp, BodyCam, Throw, Stow, HotMic };
+enum class EDCCBelt : uint8 { Skill, Grapple, Tool, Quick, Spray, Lightstick, Lamp, BodyCam, Throw, Stow, HotMic, Torch };
 
 struct FDCCBeltEntry
 {
@@ -130,6 +130,13 @@ public:
 	 *  off (the holder's clip, or an air horn). Every machine plays it at this crawler. */
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_HotMic(bool bFired);
+	/** Hiss Cranson's mic, in the hand while the Hot Mic is live (2026-11-30, Zoe: "add Hiss Cranson's hot mic"), with a red ON AIR glow. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> HotMicProp;
+	UPROPERTY(Transient)
+	TObjectPtr<class UPointLightComponent> HotMicGlow;
+	FTimerHandle HotMicPropTimer;
+	void ShowHotMicProp(float Seconds);
 	/** Redraw the nameplate (a title arrived). */
 	void RefreshNameplateNow() { RefreshNameplate(); }
 
@@ -233,6 +240,15 @@ public:
 	/** AttackRange, or the longest reach among equipped weapons if any is ranged. */
 	UFUNCTION(BlueprintPure, Category = "DCC|Combat")
 	float GetEffectiveAttackRange() const;
+
+	/** Server: a swing or shot at the NPC under the crosshair, if there is one in Range. True if it took the attack. */
+	bool TryHitNpc(float Range);
+
+	/** Server: an order to someone in your party (2026-12-03): 0 follow me, 1 wait here, 2 leave the party. */
+	void PartyOrder(class ADCCEnemyCharacter* Member, int32 Order);
+	/** The same order from the Crawlers tab's party list (a button, no walking up to them). */
+	UFUNCTION(Server, Reliable)
+	void Server_PartyOrder(class ADCCEnemyCharacter* Member, uint8 Order);
 
 	/**
 	 * WeaponDamageDie, or the best equipped weapon's die (rarity bonus
@@ -511,6 +527,11 @@ public:
 	/** Moves the highlight. Wraps. */
 	void CycleEmoteMenu(int32 Delta);
 
+	/** The hold-B wheel (2026-11-30): open it, point at a row (-1 none), close it without playing. */
+	void OpenEmoteWheel() { bEmoteMenuOpen = true; EmoteMenuIndex = -1; }
+	void SetEmoteMenuIndex(int32 Index) { EmoteMenuIndex = Index; }
+	void CloseEmoteMenu() { bEmoteMenuOpen = false; }
+
 	/** E on the open picker: asks the server to play the highlighted emote,
 	 *  then closes the menu locally (same "client asks, server re-validates"
 	 *  shape as everywhere else - the index is a nomination, not a command). */
@@ -543,11 +564,52 @@ public:
 	void Server_SetReactionChoices(const TArray<uint8>& Choices);
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_React(uint8 Reaction, uint8 Move);
+	/** Every machine, when this one strikes (from the attack multicast): a body without a usable swing clip shows one in code. */
+	virtual void OnAttackVisual();
+	/** Whether the HUD draws a health bar over this one (a geode still under the floor does not). */
+	virtual bool ShowsHealthBar() const { return true; }
+	/** A short shake of this player's view (local): eruptions, the boss coming up. */
+	void ShakeView(float Strength, float Seconds);
+	float ViewShakeUntil = 0.0f;
+	float ViewShakeStrength = 0.0f;
+	FRotator ViewShakeApplied = FRotator::ZeroRotator;
+	void TickViewShake(float DeltaSeconds);
+	/** The swing in code for a body that has no usable clip: when it started (local), and the mesh's rest pose. */
+	float SwingNudgeAt = -1.0f;
+	bool bSwingBaseSaved = false;
+	FVector SwingBaseLoc = FVector::ZeroVector;
+	FRotator SwingBaseRot = FRotator::ZeroRotator;
+	void TickSwingNudge();
+	/** Both hands out in a shove (2026-11-30, the Mountain's shovers). A stand-in clip until a real push is imported. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayShove();
 	TArray<uint8> ReactionChoices;
 	bool bReactionChoicesSent = false;
 	uint8 GetReaction() const { return ActiveReaction; }
 	/** Right mouse held on a ranged weapon. Local. Left click fires only while this is true. */
 	bool IsAiming() const { return bIsAiming; }
+
+	// ---- Aiming (2026-11-30, Zoe: "Ranged weapons still don't feel quite right... staring down a scope or at least an
+	// unlockable sight. Maybe you could have aiming also add to perception experience.") ----
+	/** 0 iron sights, 1 red dot (Perception 3), 2 scope (any rifle, or a long gun at Perception 6). */
+	int32 GetSightTier() const;
+	/** 0..1: how steady the aim is. Settles while you hold still, drops when you move or fire. Local. */
+	float GetAimSettle() const { return AimSettle; }
+	/** Shift while scoped: the sway nearly stops for a few seconds. Local. */
+	bool IsHoldingBreath() const { return bHoldingBreath; }
+	float GetBreathLeft() const { return BreathLeft; }
+	/** The last shot this crawler fired, for the HUD's hit marker and tracer. Local. */
+	double LastShotTime = -100.0;
+	bool bLastShotHit = false;
+	bool bLastShotKill = false;
+	FVector LastShotFrom = FVector::ZeroVector;
+	FVector LastShotTo = FVector::ZeroVector;
+	/** Server to the shooter: how the shot went. */
+	UFUNCTION(Client, Unreliable)
+	void Client_ShotFeedback(bool bHit, bool bKill);
+	/** Client: still aimed at a target, so Perception gets a little practice. Rate-limited on the server. */
+	UFUNCTION(Server, Unreliable)
+	void Server_AimPractice();
 	float GetReactionStart() const { return ReactionStartTime; }
 	uint8 ActiveReaction = 0;
 	float ReactionStartTime = -100.0f;
@@ -1125,6 +1187,12 @@ public:
 	virtual void LootAll(ADCCCharacterBase* Looter) override;
 	virtual void StowInto(ADCCCharacterBase* Looter) override;
 
+	/** Server: this freshly spawned character is a stowed body being dumped back out: dead at once, quietly, carrying
+	 *  Contents instead of a fresh roll (UDCCInventoryComponent::LootAllFromStowed). */
+	void BecomeDumpedBody(const FText& Name, const TArray<FDCCRolledLoot>& Contents);
+	/** True while BecomeDumpedBody runs: no death announcement, no death counted, no new loot roll. */
+	bool bDumpedBody = false;
+
 	/**
 	 * Server only. Called once per encounter, on every crawler in the room,
 	 * the instant its fight goes Active - see ADCCRoom::HandleEncounterStateChanged.
@@ -1333,6 +1401,14 @@ public:
 	UFUNCTION(Server, Reliable)
 	void Server_BailToLobby();
 
+	/** Safe Room only. Two clicks on OLD LOBBY. Takes the party to the old voting Den. */
+	UFUNCTION(Server, Reliable)
+	void Server_GoToOldLobby();
+
+	/** Sprint into Ctrl. The server shoves this body forward and crouches it. */
+	UFUNCTION(Server, Reliable)
+	void Server_BeginSlide();
+
 	/**
 	 * Drinks one stowed consumable from this crawler's own pack - the Tab
 	 * menu's Inventory page calls this on a clicked row. Same routing reason
@@ -1382,6 +1458,8 @@ public:
 
 	/** Server. Handling check, throw, scatter on a miss, then Detonate where it lands. */
 	FDCCAttackResult ThrowExplosive(ADCCCharacterBase* Target, const FDCCEquipmentDef& Def);
+	/** Explosives are single use: the thrown one is gone and the next from the bag goes in the hand. */
+	void SpendExplosive(const FDCCEquipmentDef& Def);
 
 	/** Server. Damages everyone in Def.SplashRadius of Where (thrower and party included), half at the edge. */
 	void Detonate(const FVector& Where, const FDCCEquipmentDef& Def, int32 Damage);
@@ -1541,6 +1619,10 @@ public:
 	UFUNCTION(Server, Reliable)
 	void Server_AdminAddGold(int32 Amount);
 
+	/** Server, host's crawler only: the DM's PvP switch (ADCCGameState::bNoPvp). */
+	UFUNCTION(Server, Reliable)
+	void Server_AdminSetNoPvp(bool bOff);
+
 	/** Server. Grants a level, re-deriving the pools that depend on it. */
 	UFUNCTION(Server, Reliable)
 	void Server_AdminLevelUp();
@@ -1607,6 +1689,13 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "DCC|Climb")
 	bool IsClimbing() const { return ActiveClimbPoint != nullptr; }
+
+	/**
+	 * Plays the climbing loop although no climb point holds this character: set by code that moves a body up a wall
+	 * itself (the Mountain's rival crawlers, summoned allies climbing beside you). Replicated, so everyone sees it climb.
+	 */
+	UPROPERTY(Replicated)
+	bool bPoseClimbing = false;
 
 	UFUNCTION(BlueprintPure, Category = "DCC|Climb")
 	FName GetSelectedSkillId() const { return SelectedSkillId; }
@@ -1702,6 +1791,11 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DCC|Climb")
 	void ReleaseClimb();
 
+	/** True while holding a rope (ADCCClimbPoint::bRope). */
+	bool IsOnRope() const;
+	/** Server: take hold of a rope the arena found in reach. */
+	void TakeRope(ADCCClimbPoint* Rope);
+
 	// --- Hold-to-climb (2026-11-13, Zoe's design) ------------------------------
 	// 1. Equip the Climbing skill (belt). 2. Hold the left mouse button: you grab
 	// the wall in front of you and climb (also when you walk into a wall while
@@ -1780,6 +1874,10 @@ public:
 	void BeltKey(int32 Index);
 	/** (dev) a left click, for automated checks (DCC.Click). */
 	void DevClick() { OnPrimaryPressed(); OnPrimaryReleased(); }
+	/** (dev) hold or let go of right mouse (aim). */
+	void DevAim(bool bOn) { if (bOn) { OnSecondaryPressed(); } else { OnSecondaryReleased(); } }
+	/** (dev) a shot: the left click while aiming, without letting go of the aim. */
+	void DevFire() { OnPrimaryPressed(); }
 	/** (dev) the scroll wheel. Positive is wheel-down, the same direction InteractionScrollDown uses. */
 	void DevWheel(int32 Delta) { HandleScroll(Delta); }
 	/** Step through aimed belt slots: nothing armed, then each aimed slot, then nothing again. */
@@ -1847,6 +1945,29 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "DCC|Movement")
 	bool IsSprinting() const { return bIsSprinting; }
+
+	/** Ctrl on the ground. Crouch while held. A sprinting press also slides. Not a new key. */
+	bool bCrouchKeyWasDown = false;
+
+	// ---- The slide (2026-11-30, Zoe: "I have never experienced successfully sliding"). The old one shoved the body forward
+	// and crouched it, and crouching caps speed at 180, so the shove was braked away in a few frames with no pose: it read as
+	// a stumble. Now, for SlideSeconds, friction and braking drop and the crouched cap lifts (easing back at the end), and
+	// every machine holds the body in a low pose (a frame of the air squat) with a slide scuff. No skill gate. ----
+public:
+	/** Server clock when the slide started (replicated, so everyone sees the pose). */
+	UPROPERTY(Replicated)
+	float SlideAt = -100.0f;
+	static constexpr float SlideSeconds = 0.85f;
+	bool IsSlidingNow() const;
+	float SlideClock() const;
+	void TickSlide(float DeltaSeconds);
+	bool bSlideTuned = false;
+	float SlideSavedFriction = 8.0f;
+	float SlideSavedBraking = 2048.0f;
+	float SlideSavedCrouchSpeed = 180.0f;
+	float SlideSeenAt = -100.0f;
+
+	void TickCrouchAndSlide();
 
 	/**
 	 * The "cheap version" of Pets/Mounts (see Classes/DCCClassTypes.h's
@@ -1921,7 +2042,7 @@ protected:
 	void AcceptPrompt() { ConfirmPendingClimb(true); }
 	void DeclinePrompt() { ConfirmPendingClimb(false); }
 
-	void StartSprint() { SetSprintInput(true); }
+	void StartSprint() { if (!bIsAiming) { SetSprintInput(true); } }
 	void StopSprint() { SetSprintInput(false); }
 
 	/** Arms the Nth known skill. One handler per key; BindKey carries no payload. */
@@ -1954,6 +2075,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "DCC|Combat")
 	bool IsInAttackRange(const ADCCCharacterBase* Target) const;
+	/** How far From is from the surface of this body: the capsule, unless a body is much bigger than its capsule (the
+	 *  Resinator overrides it with its own shape, 2026-12-01, Zoe: "make sure that every part of him is targetable"). */
+	virtual float DistanceToBody(const FVector& From) const;
 
 	/**
 	 * Server only. Rolls the attack through the ruleset and applies the result.
@@ -2027,6 +2151,59 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "DCC|Combat")
 	virtual bool IsHostileTo(const ADCCCharacterBase* Other) const;
+	/** Nobody's enemy, and nobody is theirs: nothing targets them and they target nothing (Zophie and her litter, 2026-12-03). */
+	virtual bool IsPeaceful() const { return false; }
+
+	/**
+	 * True for someone you may talk and trade with although the combat rule calls them hostile: a rival crawler on the
+	 * rock. Hostility still decides who hits whom; this only opens the conversation menu (2026-11-30).
+	 */
+	virtual bool CanParley() const { return false; }
+	/**
+	 * Which team of a team game (the Rift's lanes, 2026-11-30) this character is on: 0 red, 1 blue, -1 none. Two characters
+	 * who both have a team are hostile exactly when the teams differ; the usual crawler and monster rule applies otherwise.
+	 */
+	UPROPERTY(ReplicatedUsing = OnRep_TeamId, BlueprintReadOnly, Category = "DCC|Team")
+	int32 TeamId = -1;
+	UFUNCTION()
+	void OnRep_TeamId() { OnTeamChanged(); }
+	virtual void OnTeamChanged() {}
+
+	/**
+	 * Server. True while this crawler is on round levels and loaner gear (Floor 2's Rift, 2026-12-04): DCCSave::Save refuses
+	 * to write them, so nothing from the round (level 1, loans) can reach the save, and quitting mid-round keeps nothing.
+	 */
+	bool bSaveHeld = false;
+	/** Server. Set once DCCSave::Load has put this crawler's saved self on the pawn (a few ticks after possession). */
+	bool bSaveLoaded = false;
+
+	/**
+	 * Whether a weapon or a harmful spell may be pointed at this person (2026-11-30, Zoe: all players, allies and enemies are
+	 * valid targets). Everyone but yourself, except where damage is off (the Safe Room). Hostility only decides who auto-targets
+	 * and who fights back; an AIMED attack or spell may go at anyone.
+	 */
+	bool CanHarm(const ADCCCharacterBase* Other) const;
+	// ---- Friendly-fire check (2026-11-30, Zoe: "inexperienced players will hurt their allies on accident") --------------------
+	// Before a harmful spell or an aimed swing that would land on someone on your side, a panel asks "Allies in range. Cast
+	// anyway?", with a box to stop asking for a few minutes. Local to the player who acted; the server still decides damage.
+	bool IsFriendlyFirePromptOpen() const { return bFFOpen; }
+	const FString& GetFriendlyFireNames() const { return FFNames; }
+	bool IsFriendlyFireMuteChecked() const { return bFFMute; }
+	void ToggleFriendlyFireMute() { bFFMute = !bFFMute; }
+	void AnswerFriendlyFire(bool bYes);
+	/** A rival crawler on the rock (not an ally): hostile only by its own say-so. */
+	virtual bool IsRivalCrawler() const { return false; }
+	/** What this rival thinks of you (the MetBook's Warmth); 0 for anyone else. */
+	int32 WarmthOf(const ADCCCharacterBase* Other) const;
+
+	/** How close you are to someone, 0 (across the room) to 1 (at arm's length). Closer sees more and haggles better. */
+	float TradeCloseness(const ADCCCharacterBase* Other) const;
+	/** Gold to buy something worth Value from them, and gold they pay for it, at this closeness. */
+	static int32 TradeBuyPrice(int32 Value, float Closeness, int32 Warmth = 0);
+	static int32 TradeSellPrice(int32 Value, float Closeness, int32 Warmth = 0);
+	bool IsTrading() const { return bTradeOpen && InspectedCharacter != nullptr; }
+	void RequestTrade(ADCCCharacterBase* Target, FName ItemId, bool bBuy) { Server_Trade(Target, ItemId, bBuy); }
+	void RequestSteal(ADCCCharacterBase* Target, FName ItemId) { Server_Steal(Target, ItemId); }
 
 protected:
 	virtual void BeginPlay() override;
@@ -2065,7 +2242,19 @@ protected:
 	 * becomes an actual PerformAttack call.
 	 */
 	UFUNCTION(Server, Reliable)
-	void Server_RangedAttack(ADCCCharacterBase* NominatedTarget);
+	void Server_RangedAttack(ADCCCharacterBase* NominatedTarget, bool bSteady);
+	/** Server: the next ranged roll was a settled, aimed shot (+ bonus). Consumed by PerformAttack. */
+	int32 SteadyShotBonus = 0;
+	/** Local aiming state (see GetSightTier). */
+	float AimSettle = 0.0f;
+	float AimSwayT = 0.0f;
+	FVector2D AimSwayApplied = FVector2D::ZeroVector;
+	float RecoilOwed = 0.0f;
+	bool bHoldingBreath = false;
+	float BreathLeft = 4.0f;
+	double NextAimPracticeAt = 0.0;
+	bool bScopeHidMesh = false;
+	void TickAim(float DeltaSeconds);
 
 	UFUNCTION(Server, Reliable)
 	void Server_TogglePause();
@@ -2081,6 +2270,31 @@ protected:
 	// cannot be overloaded by parameter type the way plain C++ functions can.
 	UFUNCTION(Server, Reliable)
 	void Server_EquipInventoryItem(int32 Index);
+
+public:
+	/**
+	 * Gear for your summoned allies (2026-11-28, Zoe: "It'd be nice if you could give your summoned allies items too").
+	 * Within 8 m of one of your own summoned allies: hand it a piece of gear from your bag (it puts it on; what it wore
+	 * in that slot comes back to your bag), or take a piece it wears back into your bag.
+	 */
+	UFUNCTION(Server, Reliable)
+	void Server_GiveToAlly(ADCCCharacterBase* Ally, int32 BagIndex);
+	UFUNCTION(Server, Reliable)
+	void Server_TakeFromAlly(ADCCCharacterBase* Ally, uint8 Slot);
+	/** One of my own summoned allies, alive and within reach. */
+	bool IsMyAllyInReach(const ADCCCharacterBase* Ally) const;
+
+	/**
+	 * What is in your hands, from the INVENTORY page (2026-11-28, Zoe: fireworks "showed up in my model's hand, but
+	 * didn't show as an equipped weapon on the inventory tab"). Picking a thing up carries it; it is not equipped.
+	 * EquipCarried puts carried gear into its slot (through the bag, so a full slot's old piece comes back to the bag);
+	 * DropCarried sets it down.
+	 */
+	UFUNCTION(Server, Reliable)
+	void Server_EquipCarried();
+	UFUNCTION(Server, Reliable)
+	void Server_DropCarried();
+protected:
 
 	UFUNCTION(Server, Reliable)
 	void Server_UnequipSlot(uint8 Slot);
@@ -2189,6 +2403,20 @@ protected:
 
 public:
 	/**
+	 * Sends this machine's pose-bench saves (the difference from the shipped file)
+	 * to the host, which applies them and hands them to everyone else. Returns
+	 * true when a payload was actually sent. A solo bench tool returns false;
+	 * the file is picked up the next time this crawler joins a party.
+	 */
+	bool ShareBenchWithParty();
+
+	UFUNCTION(Server, Reliable)
+	void Server_SubmitBench(const FString& Json);
+
+	UFUNCTION(Client, Reliable)
+	void Client_ApplyBench(const FString& Json);
+
+	/**
 	 * Last chance to change a blow before it lands, on the character RECEIVING
 	 * it. Server-side; returns the damage actually to be applied.
 	 *
@@ -2205,6 +2433,20 @@ public:
 	 * exactly what ADCCEnemyCharacter_LegacySystem is built on.
 	 */
 	virtual int32 ModifyIncomingDamage(int32 Damage, ADCCCharacterBase* Attacker);
+
+	// Skill buffs and debuffs (2026-11-28, the skill handlers in UDCCSkillComponent). Server. The newest of each kind
+	// replaces the last one; they do not stack. Read by the attack roll (GetSkillAttackModifier) and by
+	// ModifyIncomingDamage (SkillBuffKeep). A slow only applies to characters no player is steering.
+	void ApplySkillBuff(int32 AttackBonus, float DamageKeep, float Seconds);
+	void ApplySkillDebuff(int32 AttackPenalty, float SlowScale, float Seconds);
+	int32 GetSkillAttackModifier() const;
+	double SkillBuffUntil = 0.0;
+	int32 SkillBuffAttack = 0;
+	float SkillBuffKeep = 1.0f;
+	double SkillDebuffUntil = 0.0;
+	int32 SkillDebuffAttack = 0;
+	float SkillSlowRestore = 0.0f;
+	FTimerHandle SkillSlowTimer;
 
 	/**
 	 * Logs the level and records it against achievements.
@@ -2344,6 +2586,18 @@ protected:
 	 */
 	UFUNCTION(Server, Reliable)
 	void Server_PerformInteraction(EDCCInteractionOption Option, ADCCCharacterBase* Target);
+
+	/** Buy (bBuy) a piece of gear they wear or carry, or sell them one of yours. Server re-checks range, price and ownership. */
+	UFUNCTION(Server, Reliable)
+	void Server_Trade(ADCCCharacterBase* Target, FName ItemId, bool bBuy);
+
+	/** Try to lift a piece of gear they wear or carry without paying. The owner or others may notice (DCCRivalDeeds). */
+	UFUNCTION(Server, Reliable)
+	void Server_Steal(ADCCCharacterBase* Target, FName ItemId);
+
+	/** Pick an NPC's pocket (the E menu): a Dexterity roll; caught, they shout and everyone near them remembers. */
+	UFUNCTION(Server, Reliable)
+	void Server_PickPocket(ADCCDialogueNPC* Npc);
 
 	/** The raw camera-forward sweep both FindInteractionTargetUnderCursor and FindLootTargetUnderCursor classify. */
 	AActor* SweepForInteractionCandidate() const;
@@ -2514,6 +2768,21 @@ public:
 	/** Local only - inspecting somebody's kit changes nothing about the world. */
 	UPROPERTY(Transient)
 	TObjectPtr<ADCCCharacterBase> InspectedCharacter;
+
+	/** Raises the friendly-fire panel for these allies, to run Proceed on a yes. False (nothing raised) if none, or asking is muted. */
+	bool AskBeforeHurting(const TArray<ADCCCharacterBase*>& Allies, TFunction<void()> Proceed);
+	bool bFFOpen = false;
+	bool bFFMute = false;
+	bool bFFSkip = false;
+	FString FFNames;
+	double FFMuteUntil = 0.0;
+	TFunction<void()> FFProceed;
+	static constexpr float FFMuteSeconds = 180.0f;
+
+	/** The question list is open inside the conversation menu (local). */
+	bool bQuestionsOpen = false;
+	/** The gear panel is a trade screen with Buy/Sell buttons, not a read-only list (local). */
+	bool bTradeOpen = false;
 
 	/** Armed by a first E press during combat, consumed by the second. */
 	UPROPERTY(Transient)
@@ -2896,6 +3165,11 @@ private:
 	/** Puts the right loop on the mesh unless a one-shot is still playing. */
 	void UpdateLocomotionAnimation();
 
+	/** Single-node, with a live anim player, on every machine once the mesh exists.
+	 *  A guest's body often arrives after BeginPlay. PlayAnimation will not create
+	 *  the player if the mode is already single-node, so the ref pose sticks. */
+	void EnsureSingleNodePose();
+
 	/** Held climb input, mirrored to the server. */
 	bool bClimbInputUp = false;
 	bool bClimbInputDown = false;
@@ -2949,6 +3223,18 @@ private:
 	/** Moves along CrawlPath. True while still crawling. On the server, finishing stands the climber on top. */
 	bool TickLedgeCrawl(float DeltaSeconds);
 
+	/**
+	 * Server: the rock above has no flat top to crawl onto (the overhang wedges and the odd-shaped outcrops on the
+	 * Mountain). Swing out around it and take the wall again above it, still climbing (2026-11-28, Zoe: "a majority
+	 * of the stranger rock meshes cannot be climbed"). False if there is no wall above within reach.
+	 */
+	bool BeginOverhangScramble(const FHitResult& Underside);
+
+	/** The crawl in progress ends back on the wall (an overhang scramble), not standing on a ledge. Server. */
+	bool bCrawlKeepsGrip = false;
+	/** Scramble searches are not cheap; a climber held under rock retries twice a second. Server clock. */
+	double ScrambleRetryAt = 0.0;
+
 	TArray<FVector> CrawlPath;
 
 	// Screen shake (AddScreenShake) and the climbing tilt (TickClimbTilt): the body
@@ -2999,6 +3285,10 @@ private:
 
 	/** Centimetres climbed since the last whole metre was recorded. */
 	float ClimbDistanceAccumulator = 0.0f;
+
+	/** Climbing abilities by rank (Skills/DCCSkillMilestones.h): seconds hanging still, and when Second grip is ready. Server. */
+	float ClimbStillFor = 0.0f;
+	double SecondGripReadyAt = -1000.0;
 
 	/** Server-side only; clients never gate on this. */
 	float LastAttackTime = TNumericLimits<float>::Lowest();

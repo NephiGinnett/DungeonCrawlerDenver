@@ -15,6 +15,8 @@ public class DungeonCrawlerDenver : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"InputCore",
+			"MediaAssets",
+			"AudioMixer", // the Elsewhere cut's sound (UMediaSoundComponent is a USynthComponent), 2026-12-04
 			"EnhancedInput",
 			"AIModule",
 			"NavigationSystem", // the runtime navmesh for the arcade arenas (2026-11-22)

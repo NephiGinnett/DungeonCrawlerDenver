@@ -2,6 +2,7 @@
 
 #include "Session/DCCIntegrity.h"
 #include "Stats/DCCRuleset.h"
+#include "Stats/DCCNoDamage.h"
 #include "Equipment/DCCEquipmentComponent.h"
 #include "Classes/DCCClassComponent.h"
 #include "Skills/DCCSkillComponent.h"
@@ -35,6 +36,7 @@ void UDCCStatsComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(UDCCStatsComponent, bInvulnerable);
 	DOREPLIFETIME(UDCCStatsComponent, ExperiencePoints);
 	DOREPLIFETIME(UDCCStatsComponent, ExperienceToNextLevel);
+	DOREPLIFETIME(UDCCStatsComponent, Level); // was never replicated: a client's HUD and sheet showed level 1 (found 2026-12-04)
 	DOREPLIFETIME(UDCCStatsComponent, Gold);
 }
 
@@ -326,6 +328,7 @@ void UDCCStatsComponent::RecalculateDamageResistances()
 	{
 		Class->AccumulateDamageResistances(Sources);
 	}
+	Sources.Append(InnateResistances);
 
 	// Counted rather than "last one wins", so a Resistant from Equipment and a
 	// Vulnerable from a Class benefit on the same type cancel to Normal
@@ -530,7 +533,8 @@ void UDCCStatsComponent::RecoverStamina(float Amount)
 		return;
 	}
 
-	CurrentStamina = FMath::Min(MaxStamina, CurrentStamina + Amount);
+	const float Top = MaxStamina * FMath::Clamp(StaminaCeiling, 0.0f, 1.0f);
+	CurrentStamina = FMath::Max(CurrentStamina, FMath::Min(Top, CurrentStamina + Amount));
 }
 
 void UDCCStatsComponent::ApplyDamage(int32 Amount, EDCCDamageType DamageType)
@@ -543,7 +547,7 @@ void UDCCStatsComponent::ApplyDamage(int32 Amount, EDCCDamageType DamageType)
 
 	// Checked here because this is the one funnel every damage source shares -
 	// melee, skills, the radiation aura and the boss charge all arrive through it.
-	if (bInvulnerable)
+	if (bInvulnerable || DCCNoDamage::Active(GetWorld(), GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector))
 	{
 		return;
 	}

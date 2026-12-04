@@ -259,6 +259,41 @@ bool UDCCEquipmentComponent::Unequip(EDCCEquipmentSlot Slot)
 	return true;
 }
 
+int32 UDCCEquipmentComponent::UseUpSlot(EDCCEquipmentSlot Slot)
+{
+	AActor* Owner = GetOwner();
+	const FName Was = GetEquippedId(Slot);
+	if (!Owner || !Owner->HasAuthority() || Was.IsNone())
+	{
+		return 0;
+	}
+	Equipped.RemoveAll([Slot](const FDCCEquippedItem& Existing) { return Existing.Slot == Slot; });
+
+	// The next one off the stack, straight into the hand (2026-12-03, Zoe: explosives are single use).
+	int32 Left = 0;
+	int32 Next = INDEX_NONE;
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Owner);
+	if (Crawler && Crawler->Inventory)
+	{
+		for (int32 i = 0; i < Crawler->Inventory->Items.Num(); ++i)
+		{
+			if (Crawler->Inventory->Items[i].EquipmentItemId == Was)
+			{
+				++Left;
+				Next = Next == INDEX_NONE ? i : Next;
+			}
+		}
+	}
+	if (Next != INDEX_NONE && Crawler->Inventory->EquipItem(Next))
+	{
+		return Left;
+	}
+	RebuildVisuals();
+	NotifyStatsDirty();
+	OnEquipmentChanged.Broadcast(this);
+	return Left;
+}
+
 void UDCCEquipmentComponent::OnRep_Equipped()
 {
 	RebuildVisuals();
@@ -329,6 +364,24 @@ TArray<FDCCModifierSource> UDCCEquipmentComponent::GetAbilityBonusSources(EDCCAb
 	}
 
 	return Sources;
+}
+
+int32 UDCCEquipmentComponent::GetSkillRankBonus(FName SkillId) const
+{
+	int32 Total = 0;
+	if (SkillId.IsNone())
+	{
+		return Total;
+	}
+	for (const FDCCEquippedItem& Entry : Equipped)
+	{
+		FDCCEquipmentDef Item;
+		if (FindItem(Entry.ItemId, Item) && Item.BonusSkillId == SkillId)
+		{
+			Total += Item.BonusSkillRanks;
+		}
+	}
+	return Total;
 }
 
 float UDCCEquipmentComponent::GetTotalEquippedMass() const

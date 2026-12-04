@@ -233,6 +233,7 @@ protected:
 	FDCCSkillResult ActivateSkillInternal(const FDCCSkillDef& Skill, AActor* Target);
 
 	/** Everyone the skill lands on, given its targeting mode. */
+	friend class ADCCCharacterBase; // the friendly-fire check asks who a spell would catch
 	void GatherTargets(const FDCCSkillDef& Skill, AActor* Target, TArray<ADCCCharacterBase*>& OutTargets) const;
 
 	UFUNCTION(NetMulticast, Unreliable)
@@ -245,8 +246,13 @@ protected:
 	FDCCKnownSkill* FindKnownSkill(FName SkillId);
 	const FDCCKnownSkill* FindKnownSkill(FName SkillId) const;
 
+	/** Server: the effect of a Buff, Debuff, Utility or Summon skill (the skill handlers, 2026-11-28). */
+	void ApplyArchetypeEffect(const FDCCSkillDef& Skill, const TArray<class ADCCCharacterBase*>& Targets, int32 Rank, int32 AbilityModifier);
+
 	/** Server: one tick of practice on a known skill (see FDCCKnownSkill::Practice). Rate-limited per skill. */
 	void AddPractice(FDCCKnownSkill& Known);
+	/** Server: add this much of a Rank's practice bar and land the Rank if it fills. No rate limit; callers decide. */
+	void GainPractice(FDCCKnownSkill& Known, float Amount);
 	/** Server clock of the last practice tick, per skill. */
 	TMap<FName, double> LastPracticeAt;
 	/** Practice ticks on a skill not known yet. Enough of them and it is learned at Rank 1 (learning by doing). */
@@ -263,6 +269,60 @@ public:
 	/** Untrained practice ticks before a skill is simply learned (driving a car teaches Piloting). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills|Practice")
 	int32 UntrainedTicksToLearn = 5;
+
+	/**
+	 * Server. Perception is trained by seeing new places (2026-11-29). Tell this component the crawler is somewhere; the
+	 * first time it is somewhere with this id, ever (the list is saved), that is a step of Perception practice. The skill
+	 * itself is learned after PlacesToLearn different places. Returns true if the place was new.
+	 * Label is shown to the player when given ("Noticed: Upper Workings").
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Skills")
+	bool NoticePlace(FName PlaceId, const FString& Label = FString());
+
+	/** Every place this crawler has noticed, across sessions (part of the save). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skills|Perception")
+	TArray<FName> SeenPlaces;
+	/**
+	 * The crawlers this one has met, one encoded string each (DCCDossier::Encode). Part of the save, and sent to the
+	 * owner only so the Crawlers page can read it. Rival crawlers are a number, so a line here rebuilds the whole
+	 * person: look, name, history.
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Skills|Met")
+	TArray<FString> MetBook;
+
+	/** Server. First sight of a rival crawler adds them with where you were; each later one counts a re-meeting. True if new. */
+	bool MeetCrawler(int32 Code, const FString& Name, const FString& Place);
+	/** Server. Marks what you now know about them (DCCDossier::EMetFlags). */
+	void LearnAbout(int32 Code, int32 Flags);
+	/** What this crawler (by rival look code) thinks of you, -100..100; 0 if you have never met. Readable on the owner too. */
+	int32 GetWarmth(int32 Code) const;
+	/** Server. Moves it, remembers why, and creates the entry if they have not been met. Returns the new value. */
+	int32 AddWarmth(int32 Code, const FString& Name, int32 Delta, const FString& Why);
+	/**
+	 * Which belt slot (1-9) a skill is pinned to, as "SkillId|Slot" (2026-11-30, Zoe: "let the player change the skill's
+	 * button number on the hot bar, kind of like WoW"). Saved, and sent to the owner. A skill with no pin takes the belt's
+	 * usual order; a pinned one sits at its number (or the end of the belt, if the belt is shorter).
+	 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Skills|Belt")
+	TArray<FString> BeltPins;
+
+	/** The slot a skill is pinned to, 0 if none. */
+	int32 GetBeltPin(FName SkillId) const;
+	/** Pin SkillId to Slot (1-9); 0 clears it. Whoever held that slot is unpinned (they swap back to the belt's order). */
+	UFUNCTION(Server, Reliable)
+	void Server_SetBeltPin(FName SkillId, int32 Slot);
+
+	/** Server. How they ended up ("Died on the Mountain", "Alive when the floor ended"). */
+	void SetFate(int32 Code, const FString& Fate);
+
+	/** How many different places teach Perception at all. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills|Perception")
+	int32 PlacesToLearn = 3;
+	/** New places a Rank takes: Base + Step x Rank. Rank 1 is 5 more, Rank 3 another 9. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills|Perception")
+	float PlacesPerRankBase = 3.0f;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Skills|Perception")
+	float PlacesPerRankStep = 2.0f;
 
 	/** Every known skill, for the HUD's practice bar. */
 	const TArray<FDCCKnownSkill>& GetKnownSkills() const { return KnownSkills; }

@@ -1,6 +1,8 @@
 #include "Characters/DCCEnemyCharacter.h"
+#include "Characters/DCCRivalDeeds.h"
 #include "NavigationSystem.h"
 #include "Characters/DCCReactions.h"
+#include "Characters/DCCRivalLook.h"
 
 #include "Rooms/DCCDungeonGrid.h"
 #include "Stats/DCCStatsComponent.h"
@@ -22,6 +24,8 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Net/UnrealNetwork.h"
+#include "Arcade/DCCArcadeArena.h"
+#include "Characters/DCCAllyCharacters.h"
 
 namespace
 {
@@ -48,6 +52,25 @@ void ADCCEnemyCharacter::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(ADCCEnemyCharacter, bIsAlly);
+	DOREPLIFETIME(ADCCEnemyCharacter, RivalLookCode);
+	DOREPLIFETIME(ADCCEnemyCharacter, bRivalHostile);
+	DOREPLIFETIME(ADCCEnemyCharacter, PartyLeader);
+	DOREPLIFETIME(ADCCEnemyCharacter, bHoldingPosition);
+}
+
+void ADCCEnemyCharacter::SetRivalLook(int32 Seed, int32 ClassIndex)
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	RivalLookCode = DCCRivalLook::Pack(Seed, ClassIndex);
+	DCCRivalLook::Apply(this, RivalLookCode);
+}
+
+void ADCCEnemyCharacter::OnRep_RivalLook()
+{
+	DCCRivalLook::Apply(this, RivalLookCode);
 }
 
 ADCCEnemyCharacter::ADCCEnemyCharacter()
@@ -444,6 +467,91 @@ bool ADCCEnemyCharacter::ShouldAllyEngage(const ADCCCharacterBase* Hostile, cons
 	return false;
 }
 
+int32 ADCCEnemyCharacter::CountRecruits(const ADCCCharacterBase* Leader)
+{
+	int32 Count = 0;
+	if (UWorld* World = Leader ? Leader->GetWorld() : nullptr)
+	{
+		for (TActorIterator<ADCCEnemyCharacter> It(World); It; ++It)
+		{
+			Count += It->IsInPartyOf(Leader) && It->IsAlive() && !It->IsA<ADCCSummonedAlly>() ? 1 : 0;
+		}
+	}
+	return Count;
+}
+
+void ADCCEnemyCharacter::JoinParty(ADCCCharacterBase* Leader)
+{
+	if (!HasAuthority() || !Leader)
+	{
+		return;
+	}
+	UWorld* World = GetWorld();
+	// Whatever game owned them (a climbing rival, a mine crew, a canteen regular) lets go first, so nothing else steers them.
+	ADCCArcadeArena* Arena = nullptr;
+	if (World)
+	{
+		for (TActorIterator<ADCCArcadeArena> It(World); It; ++It)
+		{
+			It->ReleaseFollower(this);
+			Arena = (!Arena || It->GetChaseGrid()) ? *It : Arena;
+		}
+	}
+	bIsAlly = true;
+	bRivalHostile = false;
+	bSiegeMarch = false;
+	bSiegeFight = false;
+	bHoldGround = false;
+	bPassiveUntilProvoked = false;
+	LeashRadius = FMath::Max(LeashRadius, 3000.0f);
+	CorpseLifeSpan = FMath::Max(CorpseLifeSpan, 30.0f);
+	SetPartyLeader(Leader);
+	SetHoldingPosition(false);
+	ForgetTarget();
+	ForceReleaseClimb();
+	bPoseClimbing = false;
+	RestartLoopAnimation();
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->SetMovementMode(MOVE_Walking);
+		Move->GravityScale = 1.0f;
+	}
+	// How they get about, as a summoned friend does: the game's grid if it has one, otherwise straight at you.
+	if (UDCCDungeonGrid* Grid = Arena ? Arena->GetChaseGrid() : nullptr)
+	{
+		SetChaseGrid(Grid);
+	}
+	else
+	{
+		bFollowStraight = true;
+	}
+	if (!GetController())
+	{
+		SpawnDefaultController();
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Party] %s joins %s's party"), *GetActorNameOrLabel(), *Leader->GetActorNameOrLabel());
+}
+
+void ADCCEnemyCharacter::LeaveParty()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	bIsAlly = false;
+	bRivalHostile = false;
+	SetPartyLeader(nullptr);
+	SetHoldingPosition(true);
+	bSiegeMarch = true; // with nobody steering them, they stand where they were left
+	bSiegeFight = false;
+	ForgetTarget();
+	if (AAIController* AIController = Cast<AAIController>(GetController()))
+	{
+		AIController->StopMovement();
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Party] %s leaves the party"), *GetActorNameOrLabel());
+}
+
 void ADCCEnemyCharacter::SetHoldingPosition(bool bHold)
 {
 	bHoldingPosition = bHold;
@@ -583,6 +691,39 @@ void ADCCEnemyCharacter::TickFollowLeader(ADCCCharacterBase* Leader, AAIControll
 		return;
 	}
 
+	// Stuck well behind for three seconds, with the leader on their feet: catch up, a little behind the leader, the way
+	// followers do in games. Every branch below can strand a follower: a straight line does not turn corners, and a
+	// navmesh path can be missing or cut (the mine's tunnels, 2026-12-03).
+	if (Leader)
+	{
+		const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		const float Gap = FVector::Dist(GetActorLocation(), Leader->GetActorLocation());
+		if (Gap <= FollowDistance * 3.0f || FVector::Dist(GetActorLocation(), FollowCheckPos) > 120.0f)
+		{
+			FollowCheckPos = GetActorLocation();
+			FollowCheckAt = Now;
+		}
+		else if (Now - FollowCheckAt > 3.0f && !Leader->IsClimbing() && !Leader->GetCharacterMovement()->IsFalling())
+		{
+			const FVector Behind = Leader->GetActorLocation() - Leader->GetActorForwardVector() * 170.0f
+				+ Leader->GetActorRightVector() * FMath::FRandRange(-90.0f, 90.0f);
+			if (AIController)
+			{
+				AIController->StopMovement();
+			}
+			if (!TeleportTo(Behind, Leader->GetActorRotation()))
+			{
+				TeleportTo(Leader->GetActorLocation() + FVector(0, 0, 60.0f), Leader->GetActorRotation());
+			}
+			UE_LOG(LogTemp, Log, TEXT("[DCC Party] %s was stuck %.0f cm back; caught up with %s"), *GetActorNameOrLabel(), Gap,
+				*Leader->GetActorNameOrLabel());
+			bIsChasing = false;
+			FollowCheckPos = GetActorLocation();
+			FollowCheckAt = Now;
+			return;
+		}
+	}
+
 	// A generated floor with no navmesh: walk the floor's grid instead, with the same settle/resume dead band as
 	// below. Where the arena has built a navmesh (2026-11-22), the proper MoveToActor path at the bottom wins.
 	if (ChaseGrid && !CanUseNavmesh())
@@ -621,6 +762,8 @@ void ADCCEnemyCharacter::TickFollowLeader(ADCCCharacterBase* Leader, AAIControll
 		SetMovementSpeedOverride(Distance > FollowDistance * 3.0f ? 0.0f : FollowWalkSpeed);
 		AddMovementInput((Leader->GetActorLocation() - GetActorLocation()).GetSafeNormal2D(), 1.0f);
 		bIsChasing = true;
+		UE_LOG(LogTemp, Verbose, TEXT("[DCC Party] %s straight-follow %.0f cm, at %s, mode %d"), *GetActorNameOrLabel(), Distance,
+			*GetActorLocation().ToCompactString(), GetCharacterMovement() ? int32(GetCharacterMovement()->MovementMode) : -1);
 		return;
 	}
 
@@ -1623,4 +1766,65 @@ void ADCCEnemyCharacter::OnDamageDealt(ADCCCharacterBase* Target, int32 Damage)
 		FText::FromString(GetActorNameOrLabel()),
 		FText::AsNumber(Taken),
 		FText::FromString(Target->GetActorNameOrLabel())));
+}
+
+
+bool ADCCEnemyCharacter::IsHostileTo(const ADCCCharacterBase* Other) const
+{
+	if (IsPeaceful() || (Other && Other->IsPeaceful()))
+	{
+		return false;
+	}
+	if (IsRivalCrawler())
+	{
+		// Rivals are friends with each other, and with everyone else until given a reason. Monsters are always the enemy
+		// (2026-11-30, Zoe: in the mines "the enemies there don't seem to target them").
+		if (Other && !Other->IsRivalCrawler() && !Other->IsCrawler() && Other->TeamId < 0)
+		{
+			return true;
+		}
+		return Other && !Other->IsRivalCrawler() && bRivalHostile;
+	}
+	return Super::IsHostileTo(Other);
+}
+
+void ADCCEnemyCharacter::BeginConfront(ADCCCharacterBase* Who, bool bRun, float Seconds)
+{
+	if (!HasAuthority() || !Who || !IsAlive())
+	{
+		return;
+	}
+	ConfrontTarget = Who;
+	bConfrontRun = bRun;
+	ConfrontUntil = (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0) + Seconds;
+	UE_LOG(LogTemp, Log, TEXT("[DCC Web] %s %s over to %s"), *GetName(), bRun ? TEXT("runs") : TEXT("walks"), *Who->GetName());
+}
+
+bool ADCCEnemyCharacter::TickConfront(float DeltaSeconds)
+{
+	ADCCCharacterBase* Who = ConfrontTarget.Get();
+	if (!Who || !IsAlive() || !GetWorld() || GetWorld()->GetTimeSeconds() > ConfrontUntil)
+	{
+		ConfrontTarget = nullptr;
+		return false;
+	}
+	// Up to arm's length, no closer: calm walks (1.8 m/s), loud runs (4.2 m/s).
+	const FVector To = Who->GetActorLocation() - GetActorLocation();
+	const float Dist = To.Size();
+	if (Dist > 170.0f)
+	{
+		const float Step = FMath::Min((bConfrontRun ? 420.0f : 180.0f) * DeltaSeconds, Dist - 170.0f);
+		SetActorLocation(GetActorLocation() + To.GetSafeNormal() * Step, false, nullptr, ETeleportType::TeleportPhysics);
+	}
+	SetActorRotation(FRotator(0.0f, To.Rotation().Yaw, 0.0f));
+	return true;
+}
+
+void ADCCEnemyCharacter::HandleDied(UDCCStatsComponent* InStats)
+{
+	Super::HandleDied(InStats);
+	if (HasAuthority() && RivalLookCode > 0 && !bIsAlly)
+	{
+		DCCRivalDeeds::RecordFate(this, false, TEXT("Died on the Mountain."));
+	}
 }

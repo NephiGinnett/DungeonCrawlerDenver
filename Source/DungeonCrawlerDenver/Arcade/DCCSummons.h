@@ -70,6 +70,8 @@ namespace DCCSummons
 
 	/** Server. Spawn each player's summoned allies beside them, in whatever game they just entered. Safe to call often. */
 	void BringAlong(UWorld* World);
+	/** Server. Send one player's summoned allies home. They are not brought back. */
+	void Dismiss(UWorld* World, const FString& Player);
 	/** Server, every arena tick. */
 	void TickArena(ADCCArcadeArena* Arena);
 }

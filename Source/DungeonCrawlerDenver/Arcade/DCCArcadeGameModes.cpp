@@ -1,4 +1,7 @@
 #include "Arcade/DCCArcadeGameModes.h"
+#include "Arcade/DCCBoythrob.h"
+#include "Arcade/DCCZophie.h"
+#include "Arcade/DCCRiftDuel.h"
 
 #include "Arcade/DCCArcadeGames.h"
 #include "Arcade/DCCArcadeHaunt.h"
@@ -56,3 +59,7 @@ TSubclassOf<ADCCArcadeArena> ADCCSiegeGameMode::GetArenaClass() const { return A
 TSubclassOf<ADCCArcadeArena> ADCCRingGameMode::GetArenaClass() const { return ADCCArcadeRing::StaticClass(); }
 TSubclassOf<ADCCArcadeArena> ADCCFrontDoorGameMode::GetArenaClass() const { return ADCCArcadeFrontDoor::StaticClass(); }
 TSubclassOf<ADCCArcadeArena> ADCCBenchGameMode::GetArenaClass() const { return ADCCArcadeFrontDoor::StaticClass(); }
+
+TSubclassOf<ADCCArcadeArena> ADCCBoythrobGameMode::GetArenaClass() const { return ADCCBoythrobShow::StaticClass(); }
+TSubclassOf<ADCCArcadeArena> ADCCZophieGameMode::GetArenaClass() const { return ADCCZophieLair::StaticClass(); }
+TSubclassOf<ADCCArcadeArena> ADCCRiftDuelGameMode::GetArenaClass() const { return ADCCRiftDuel::StaticClass(); }

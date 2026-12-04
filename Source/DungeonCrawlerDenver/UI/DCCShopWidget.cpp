@@ -223,7 +223,7 @@ void UDCCShopWidget::RebuildList()
 			Lines.Add({ StatsLine(Def), Ink });
 			if (Def.SplashRadius > 0.0f)
 			{
-				Lines.Add({ FString::Printf(TEXT("Explosive: %.0f m blast, hits everyone in it (you too)."), Def.SplashRadius / 100.0f), Bad });
+				Lines.Add({ FString::Printf(TEXT("Explosive: %.0f m blast, hits everyone in it (you too). Single use: each throw spends one."), Def.SplashRadius / 100.0f), Bad });
 				Lines.Add({ SkillLine(Crawler, Def.HandlingSkillId, TEXT("Handling")) + (Def.FumbleOnNatural > 1 ? FString::Printf(TEXT(". Goes off in hand on 1-%d."), Def.FumbleOnNatural) : FString()), Gold });
 			}
 			Lines.Add({ SkillLine(Crawler, Def.WeaponSkillId, Def.SplashRadius > 0.0f ? TEXT("Thrown with") : TEXT("Attack Skill")), Gold });
@@ -277,6 +277,10 @@ void UDCCShopWidget::RebuildList()
 				if (Effect.InstantHealthChange)
 				{
 					Effects.Add(FString::Printf(TEXT("%+d health"), Effect.InstantHealthChange));
+				}
+				if (Effect.InstantManaChange)
+				{
+					Effects.Add(FString::Printf(TEXT("%+d mana"), Effect.InstantManaChange));
 				}
 				if (Effect.ModifierAmount)
 				{

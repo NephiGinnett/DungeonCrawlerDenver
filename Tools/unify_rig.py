@@ -21,7 +21,7 @@ How:
 For a mesh with NO rig at all, use Tools/rig_to_shared_skeleton.py (automatic weights) instead.
 
 Usage:
-    blender --background --python Tools/unify_rig.py -- <source .blend|.fbx|.glb> <out.fbx> [--height <m>] [--preview <png>]
+    blender --background --python Tools/unify_rig.py -- <source .blend|.fbx|.glb> <out.fbx> [--height <m>] [--crawler-rest] [--preview <png>]
     --preview renders a still of the result in three poses of a crawler walk, to check the skinning by eye.
 """
 from __future__ import annotations
@@ -35,7 +35,16 @@ import bpy
 from mathutils import Matrix, Vector
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CRAWLER_FBX = os.path.join(REPO, "SourceArt", "BuffMinion", "SK_BuffMinion.fbx")
+# CJ's own rig: the clips in AnimsFixed are baked on CJ's bone axes (ROADMAP 2026-11-13). This was SK_BuffMinion.fbx
+# until 2026-11-29, whose Hips, upper legs and Spine02 are turned ~150 degrees from CJ's, which twisted the hips of
+# anything built on it (found on the first MakeHuman rival by comparing its rig with Zoe's rebound body).
+CRAWLER_FBX = os.path.join(REPO, "SourceArt", "CJ_HockeyWings", "fbx", "SK_HockeyWings.fbx")
+# --crawler-rest: EVERY bone keeps the crawler skeleton's rest orientation, not only the torso. Unreal plays our clips as
+# absolute local rotations, so a bone whose rest differs from the crawler's ends up off by exactly that difference. For a
+# person (legs straight down, arms at the sides, against the crawler's splayed legs and arms out) that is 10-27 degrees
+# at every limb joint, and it shows as crossed legs. With this flag the body keeps its own proportions and joint
+# positions but every limb moves by the same rotation a crawler's does. Use it for humanoids.
+KEEP_CRAWLER_REST = False
 TARGET_HEIGHT = 2.0  # metres, top of the head; --height to change it (a boss is taller)
 WALK_FBX = os.path.join(REPO, "SourceArt", "Shared_Rebaked", "A_DCC_DW_Walking.fbx")
 
@@ -67,6 +76,10 @@ def argv():
         i = a.index("--height")
         TARGET_HEIGHT = float(a[i + 1])
         del a[i:i + 2]
+    global KEEP_CRAWLER_REST
+    if "--crawler-rest" in a:
+        KEEP_CRAWLER_REST = True
+        a.remove("--crawler-rest")
     if "--preview" in a:
         i = a.index("--preview")
         preview = a[i + 1]
@@ -99,13 +112,15 @@ def part_of(name: str) -> str | None:
         return "Shoulder"
     if re.search(r"forearm|lowerarm|lower arm|elbow", n):
         return "ForeArm"
-    if re.search(r"upperarm|upper arm|(^|\s)arm(\s|$)", n):
+    # "LeftArm" / "RightLeg" (Meshy's and our own camel-case names) as well as "arm" / "leg" as words (2026-11-28: the
+    # camel-case form was missed, so a knee or a shoulder folded into its parent).
+    if re.search(r"upperarm|upper arm|(^|\s|left|right)arm(\s|$)", n):
         return "Arm"
     if re.search(r"hand|wrist|palm", n):
         return "Hand"
     if re.search(r"thigh|upleg|upperleg|up leg|upper leg", n):
         return "UpLeg"
-    if re.search(r"calf|shin|lowerleg|lower leg|knee|(^|\s)leg(\s|$)", n):
+    if re.search(r"calf|shin|lowerleg|lower leg|knee|(^|\s|left|right)leg(\s|$)", n):
         return "Leg"
     if re.search(r"toe|ball", n):
         return "ToeBase"
@@ -176,9 +191,16 @@ def relink_images(folder: str):
     in "Texture/Sec Texture", but its files are in "Third Texture"). Find each missing image by file name anywhere
     under the source's folder, so the textures make it into the FBX."""
     found: dict[str, str] = {}
-    for root, _dirs, files in os.walk(folder):
-        for f in files:
-            found.setdefault(f.lower(), os.path.join(root, f))
+    # Also where the NPC Forge's own textures live: its baked dyes and 1k copies in the repo, and MakeHuman's asset data
+    # (skins, eyebrows, trousers) in Blender's user extensions. A forged body's FBX refers to them by name only.
+    import glob
+    extra = [os.path.join(REPO, "SourceArt", "NPCs", "textures"), os.path.join(REPO, "SourceArt", "NPCs", "tex1k")]
+    extra += glob.glob(os.path.join(os.environ.get("APPDATA", ""), "Blender Foundation", "Blender", "*", "extensions", ".user",
+                                    "user_default", "mpfb", "data"))
+    for root_dir in [folder] + extra:
+        for root, _dirs, files in os.walk(root_dir):
+            for f in files:
+                found.setdefault(f.lower(), os.path.join(root, f))
     for img in bpy.data.images:
         if img.source != "FILE" or not img.filepath:
             continue
@@ -314,7 +336,7 @@ def build_armature(pos: dict[str, Vector], height: float):
         child = CHILD.get(name)
         # The hips keep our skeleton's own direction (the body's facing hangs off it), and so does any bone whose
         # child joint sits almost on top of it (a Biped's pelvis and first spine joint nearly coincide).
-        if name not in TORSO and child and child in pos and (pos[child] - head).length > height * 0.03:
+        if not KEEP_CRAWLER_REST and name not in TORSO and child and child in pos and (pos[child] - head).length > height * 0.03:
             eb.tail = pos[child]
         else:
             eb.tail = head + ref_dir[name] * ref_len[name] * (height / ref_height)
@@ -359,6 +381,128 @@ def rebind(meshes, src_arm, new_arm, mapped):
         mod.object = new_arm
 
 
+SMOOTH_PASSES = 20
+CLOTH_PUFF = 0.0  # metres
+BODY_SINK = 0.0     # metres
+BODY_HIDE_DISTANCE = 0.0  # metres: body skin this close to the trousers is deleted
+SEPARATE_PARTS = ("hair", "eyebrow", "eyelash", "low-poly", "teeth", "eye", "shoe", "boot", "sock", "glove")
+
+
+def smooth_weights(mesh, passes, groups):
+    """Blur the given groups' weights over the mesh's edges (pure Python: the vertex_group_smooth operator wants weight
+    paint mode), then renormalise every vertex so its weights sum to 1."""
+    n = len(mesh.data.vertices)
+    names = [vg.name for vg in mesh.vertex_groups]
+    weight = {name: [0.0] * n for name in names}
+    for v in mesh.data.vertices:
+        for g in v.groups:
+            weight[names[g.group]][v.index] = g.weight
+    adj = [[] for _ in range(n)]
+    for e in mesh.data.edges:
+        a, b = e.vertices
+        adj[a].append(b)
+        adj[b].append(a)
+    for _ in range(passes):
+        for name in groups:
+            w = weight.get(name)
+            if w:
+                weight[name] = [0.5 * w[i] + 0.5 * (sum(w[j] for j in adj[i]) / len(adj[i]) if adj[i] else w[i]) for i in range(n)]
+    for vg in mesh.vertex_groups:
+        vg.remove(list(range(n)))
+    for i in range(n):
+        total = sum(weight[name][i] for name in names)
+        if total <= 1e-6:
+            continue
+        for name in names:
+            w = weight[name][i] / total
+            if w > 0.002:
+                mesh.vertex_groups[name].add([i], w, "REPLACE")
+
+
+def weights_from_body(meshes):
+    """Clothes on a MakeHuman body (shirt, trousers) carry their own interpolated weights, which disagree with the
+    body's at the waist, so a crawler walk tears the hem from the waistband. Give them the body's weights instead
+    (nearest surface, interpolated). The body is the mesh with the most vertex groups; hair, eyes, teeth and shoes keep
+    theirs. Only runs when there is such a body, so a single-mesh model is untouched."""
+    if len(meshes) < 2:
+        return
+    body = max(meshes, key=lambda o: len(o.vertex_groups))
+    if len(body.vertex_groups) < 12:
+        return
+    # A human's spine blends over five bones and ours has three, so the change from Hips to Spine02 is sharp, and a crawler
+    # walk (which twists the waist a lot) tears the surface there. Spread it: smooth the body's weights, which the clothes
+    # then copy.
+    smooth_weights(body, SMOOTH_PASSES, ("Hips", "Spine02", "Spine01", "LeftUpLeg", "RightUpLeg"))
+    print(f"[unify] smoothed {body.name}'s weights ({SMOOTH_PASSES} passes)")
+    # Delete the body's skin wherever the trousers cover it. A bent hip folds the cloth in while the bare thigh bulges
+    # out, so the skin poked through the fold (checked by rendering the garments alone, then with the body). Cloth is
+    # two-sided in the game, so a fold over a missing thigh shows the inside of the cloth, not a hole. The waist band is
+    # kept, so skin still shows between a shirt and the trousers.
+    garments0 = [m for m in meshes if m is not body and not any(k in m.name.lower() for k in SEPARATE_PARTS)]
+    if len(garments0) >= 2:
+        def mean_z(o):
+            return sum((o.matrix_world @ v.co).z for v in o.data.vertices) / max(1, len(o.data.vertices))
+        bottom = min(garments0, key=mean_z)
+        import bmesh
+        from mathutils.kdtree import KDTree as _KD
+        top_z = max((bottom.matrix_world @ v.co).z for v in bottom.data.vertices)
+        kd = _KD(len(bottom.data.vertices))
+        for i, v in enumerate(bottom.data.vertices):
+            kd.insert(bottom.matrix_world @ v.co, i)
+        kd.balance()
+        bm = bmesh.new()
+        bm.from_mesh(body.data)
+        gone = []
+        for bv in bm.verts:
+            w = body.matrix_world @ bv.co
+            if w.z < top_z - 0.05 and kd.find(w)[2] < BODY_HIDE_DISTANCE:
+                gone.append(bv)
+        bmesh.ops.delete(bm, geom=gone, context="VERTS")
+        bm.to_mesh(body.data)
+        bm.free()
+        print(f"[unify] deleted {len(gone)} body vertices under {bottom.name}")
+    # (old) sink: left at 0 unless asked.
+    # Sink the body's skin where a garment covers it, so a bent hip cannot bulge through the cloth.
+    from mathutils.kdtree import KDTree
+    garments = [m for m in meshes if m is not body and not any(k in m.name.lower() for k in SEPARATE_PARTS)]
+    pts = [m.matrix_world @ v.co for m in garments for v in m.data.vertices]
+    if pts:
+        tree = KDTree(len(pts))
+        for i, p in enumerate(pts):
+            tree.insert(p, i)
+        tree.balance()
+        sunk = 0
+        for v in body.data.vertices:
+            _co, _i, dist = tree.find(body.matrix_world @ v.co)
+            if dist < 0.06:
+                v.co -= v.normal * BODY_SINK
+                sunk += 1
+        print(f"[unify] sank {sunk} body vertices under clothes by {BODY_SINK * 100:.1f} cm")
+    for m in meshes:
+        if m is body or any(k in m.name.lower() for k in SEPARATE_PARTS):
+            continue
+        # Clothes sit a hair off the body at rest, but the body's skin bulges out at a bent hip faster than loose cloth
+        # does and shows through. Puff the garment out 1 cm along its normals so it stays over the skin.
+        for v in m.data.vertices:
+            v.co += v.normal * CLOTH_PUFF
+        m.vertex_groups.clear()
+        for vg in body.vertex_groups:
+            m.vertex_groups.new(name=vg.name)
+        dt = m.modifiers.new("WeightsFromBody", "DATA_TRANSFER")
+        dt.object = body
+        dt.use_vert_data = True
+        dt.data_types_verts = {"VGROUP_WEIGHTS"}
+        dt.vert_mapping = "POLYINTERP_NEAREST"
+        dt.layers_vgroup_select_src = "ALL"
+        dt.layers_vgroup_select_dst = "NAME"
+        dt.mix_mode = "REPLACE"
+        dt.mix_factor = 1.0
+        with bpy.context.temp_override(object=m, active_object=m, selected_objects=[m]):
+            bpy.ops.object.modifier_move_to_index(modifier=dt.name, index=0)
+            bpy.ops.object.modifier_apply(modifier=dt.name)
+        print(f"[unify] {m.name}: weights now come from {body.name}")
+
+
 def main():
     src, out, preview = argv()
     arm, meshes = load_source(src)
@@ -373,7 +517,17 @@ def main():
     fwd = forward_of(pos)
     new_arm = build_armature(pos, height)
     rebind(meshes, arm, new_arm, mapped)
+    weights_from_body(meshes)
+    old_data = arm.data
     bpy.data.objects.remove(arm, do_unlink=True)
+    try:
+        bpy.data.armatures.remove(old_data)
+    except Exception:  # noqa: BLE001
+        pass
+    # If the source's own armature was also called "Armature" (the NPC Forge's is), the new one got ".001" and Unreal
+    # then adds it as an extra root bone, which does not fit the crawler skeleton. Take the name back.
+    new_arm.name = "Armature"
+    new_arm.data.name = "Armature"
     for o in list(bpy.data.objects):
         if o.type not in ("MESH", "ARMATURE"):
             bpy.data.objects.remove(o, do_unlink=True)

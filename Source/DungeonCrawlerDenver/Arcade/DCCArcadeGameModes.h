@@ -140,3 +140,30 @@ class DUNGEONCRAWLERDENVER_API ADCCRingGameMode : public ADCCArcadeGameMode
 protected:
 	virtual TSubclassOf<ADCCArcadeArena> GetArenaClass() const override;
 };
+
+/** ZOPHIE'S LAIR (2026-12-03): the hidden boss. On no vote pad; the DM panel's Spawn tab goes there. See Arcade/DCCZophie.h. */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCZophieGameMode : public ADCCArcadeGameMode
+{
+	GENERATED_BODY()
+protected:
+	virtual TSubclassOf<ADCCArcadeArena> GetArenaClass() const override;
+};
+
+/** FLOOR 2's LANE DUEL (2026-12-04): best of three in one lane of the Rift. See Arcade/DCCRiftDuel.h. */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCRiftDuelGameMode : public ADCCArcadeGameMode
+{
+	GENERATED_BODY()
+protected:
+	virtual TSubclassOf<ADCCArcadeArena> GetArenaClass() const override;
+};
+
+/** BOYTHROB (2026-12-03): the boy band's stage show, watched not played. See Arcade/DCCBoythrob.h. */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCBoythrobGameMode : public ADCCArcadeGameMode
+{
+	GENERATED_BODY()
+protected:
+	virtual TSubclassOf<ADCCArcadeArena> GetArenaClass() const override;
+};

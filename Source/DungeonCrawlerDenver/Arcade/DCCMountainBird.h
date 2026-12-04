@@ -26,11 +26,17 @@ public:
 	virtual void BeginPlay() override;
 	virtual void Tick(float DeltaSeconds) override;
 
-	enum : uint8 { Circle = 0, WindUp = 1, Dive = 2, Recover = 3, Carry = 4 };
+	enum : uint8 { Circle = 0, WindUp = 1, Dive = 2, Recover = 3, Carry = 4, Dead = 5 };
 
 	/** Server: change state (plays the scream on the server's own screen too). */
 	void SetState(uint8 NewState);
 	uint8 GetState() const { return State; }
+
+	/** Hits left, and hits it started with (for the health bar over it; the arena's FBird is the truth). */
+	UPROPERTY(Replicated)
+	uint8 Health = 2;
+	UPROPERTY(Replicated)
+	uint8 MaxHealth = 2;
 
 	/** Where a dive is aimed. Fixed when the wind-up starts, so a climber who moves aside is missed. */
 	UPROPERTY(Replicated)

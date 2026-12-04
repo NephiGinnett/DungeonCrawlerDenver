@@ -125,11 +125,29 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Population")
 	FText KillKnownCrawler(FName CrawlerId);
 
+	// ---- The rival ledger (2026-11-30) ------------------------------------------------------------------------------
+	// Which of the crawlers who were actually on a floor died there and which were alive when it ended. Rivals are seeds
+	// (DCCRivalLook), so a code is all it takes to bring a survivor back on the next floor as the same person. Lives here,
+	// on the game instance, because a floor is a level load and this must not be.
+
+	/** Server. Records how a rival's floor ended. */
+	void RecordRivalFate(int32 Code, const FString& Name, bool bSurvived, const FString& Cause);
+	/** Look codes of every rival recorded as having survived, oldest first. */
+	const TArray<int32>& GetRivalSurvivors() const { return RivalSurvivors; }
+	int32 GetRivalDeadCount() const { return RivalDead.Num(); }
+	TArray<int32> GetRivalDead() const { return RivalDead.Array(); }
+	void SetRivalDead(const TArray<int32>& Codes) { RivalDead = TSet<int32>(Codes); }
+	bool IsRivalDead(int32 Code) const { return RivalDead.Contains(Code); }
+	/** Start of a new run: forget the last one's ledger. */
+	void ClearRivalLedger() { RivalSurvivors.Reset(); RivalDead.Reset(); }
+
 	/** Starting population. Authored so a session can begin mid-season. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Population")
 	int64 StartingPopulation = 4182900;
 
 private:
+	TArray<int32> RivalSurvivors;
+	TSet<int32> RivalDead;
 	int64 CrawlersRemaining = 0;
 
 	/** Starts deep in the pack. The party are nobody until they are somebody. */

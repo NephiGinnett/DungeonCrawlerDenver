@@ -98,6 +98,9 @@ public:
 	ADCCPickup* ReleaseCarried();
 
 protected:
+	// Zophie's fish barrels put a fish straight into your hands (Arcade/DCCZophie, 2026-12-03).
+	friend class ADCCZophieLair;
+
 	UFUNCTION(Server, Reliable)
 	void Server_PickupOrDrop();
 

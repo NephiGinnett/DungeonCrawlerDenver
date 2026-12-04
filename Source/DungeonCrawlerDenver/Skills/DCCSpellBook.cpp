@@ -82,6 +82,11 @@ namespace DCCSpellBook
 				{ TEXT("FieldDressing"), AuraHeal, BuffHeal, 50.0f, 0.28f, 0.26f },
 				{ TEXT("HypeTheCrowd"), AuraNotes, BuffNotes, 80.0f, 0.35f, 0.32f },
 				{ TEXT("SummonInterns"), Circle, LevelUp, 20.0f, 0.45f, 0.45f },
+				{ TEXT("WritOfSeizure"), Circle, Shockwave, 40.0f, 0.35f, 0.50f },
+				{ TEXT("CalledShot"), BuffAir, Shockwave, 60.0f, 0.25f, 0.40f },
+				{ TEXT("BadReview"), AuraNotes, BuffNotes, 70.0f, 0.30f, 0.30f },
+				{ TEXT("Mend"), AuraHeal, BuffHeal, 70.0f, 0.30f, 0.30f },
+				{ TEXT("ReservedSeating"), AuraAir, BuffAir, 70.0f, 0.30f, 0.30f },
 				{ TEXT("SummonRegulars"), Circle, LevelUp, 20.0f, 0.50f, 0.50f },
 			};
 			Count = UE_ARRAY_COUNT(Table);
@@ -286,6 +291,17 @@ namespace DCCSpellBook
 			// Gate Warden
 			Spell(TEXT("Lockdown"), TEXT("Lockdown"), TEXT("Nobody leaves. Nobody leaves well."),
 				A::Damage, T::AreaOfEffect, S::Strength, 6, 24.0f, 16, 700.0f, 45.0f),
+			// One person at a time (2026-11-30, Zoe: "more spells that are target specific instead of aoe"). Aim at them.
+			Spell(TEXT("WritOfSeizure"), TEXT("Writ of Seizure"), TEXT("One name on the form. One very large consequence."),
+				A::Damage, T::SingleTarget, S::Strength, 3, 8.0f, 14, 500.0f, 45.0f),
+			Spell(TEXT("CalledShot"), TEXT("Called Shot"), TEXT("Say where it is going. Then send it there."),
+				A::Damage, T::SingleTarget, S::Dexterity, 3, 9.0f, 14, 1800.0f, 45.0f),
+			Spell(TEXT("BadReview"), TEXT("Bad Review"), TEXT("One star. Slows them, shakes them, follows them home."),
+				A::Debuff, T::SingleTarget, S::Intelligence, 2, 10.0f, 6, 1100.0f, 45.0f),
+			Spell(TEXT("Mend"), TEXT("Mend"), TEXT("One person, patched up, no questions about the paperwork."),
+				A::Heal, T::SingleTarget, S::Charisma, 2, 6.0f, 10, 900.0f, 45.0f),
+			Spell(TEXT("ReservedSeating"), TEXT("Reserved Seating"), TEXT("Someone is protected. Someone else is in their chair."),
+				A::Buff, T::SingleTarget, S::Constitution, 2, 12.0f, 6, 900.0f, 45.0f),
 			// Floor Walker
 			Spell(TEXT("CleanUpAisleFive"), TEXT("Clean-Up on Aisle Five"), TEXT("Mop first, questions never."),
 				A::Damage, T::Cone, S::Strength, 2, 7.0f, 8, 620.0f, 50.0f),

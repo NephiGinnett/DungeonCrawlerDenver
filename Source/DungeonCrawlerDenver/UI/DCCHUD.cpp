@@ -1,4 +1,9 @@
 #include "UI/DCCHUD.h"
+#include "Arcade/DCCFeatureVote.h"
+#include "Session/DCCSaveSystem.h"
+#include "Arcade/DCCCrafting.h"
+#include "Session/DCCProfile.h"
+#include "Characters/DCCCrawlerDossier.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -61,6 +66,7 @@
 #include "UI/DCCStarterKitWidget.h"
 #include "Equipment/DCCEquipmentTypes.h"
 #include "Classes/DCCBasicClasses.h"
+#include "Math/RandomStream.h"
 #include "Session/DCCStarterKits.h"
 #include "Arcade/DCCArcadeArena.h"
 #include "Arcade/DCCArcadeGate.h"
@@ -70,6 +76,7 @@
 #include "Arcade/DCCClimbItems.h"
 #include "Arcade/DCCRallyItems.h"
 #include "Arcade/DCCArcadeGames.h"
+#include "Arcade/DCCMountainBird.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -87,6 +94,7 @@
 #include "Characters/DCCAttackStyle.h"
 #include "Misc/ConfigCacheIni.h"
 #include "GameFramework/GameUserSettings.h"
+#include "AudioDevice.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "TimerManager.h"
 #include "HAL/IConsoleManager.h"
@@ -123,7 +131,7 @@ namespace
 
 	int32 UiStyle()
 	{
-		return DCCLook::Index(); // 0 SYSTEM GLASS, 1 NEON ARCADE, 2 BROADCAST (UI/DCCLook.h)
+		return DCCLook::Index(); // 0 SYSTEM GLASS, 1 NEON ARCADE, 2 BROADCAST, 3 STEEL (UI/DCCLook.h)
 	}
 
 	/** SETTINGS > MENU SIZE: 0 small, 1 normal, 2 large, 3 huge. */
@@ -152,11 +160,55 @@ namespace
 		}
 	}
 
+	/** SETTINGS > VOLUME: 0 off, 1 low, 2 medium, 3 high, 4 full. Saved on this PC. */
+	int32 VolumeIndex()
+	{
+		int32 Volume = 4;
+		if (GConfig)
+		{
+			GConfig->GetInt(TEXT("DCCUi"), TEXT("Volume"), Volume, GGameUserSettingsIni);
+		}
+		return FMath::Clamp(Volume, 0, 4);
+	}
+
+	float VolumeSetting()
+	{
+		static const float Levels[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
+		return Levels[VolumeIndex()];
+	}
+
+	void ApplySavedVolume(UWorld* World)
+	{
+		static float Applied = -1.0f;
+		static const UWorld* AppliedWorld = nullptr;
+		const float Want = VolumeSetting();
+		if (Want == Applied && World == AppliedWorld)
+		{
+			return;
+		}
+		if (FAudioDevice* Device = World ? World->GetAudioDeviceRaw() : nullptr)
+		{
+			Device->SetTransientPrimaryVolume(Want);
+			Applied = Want;
+			AppliedWorld = World;
+		}
+	}
+
+	void SetVolume(int32 Volume, UWorld* World)
+	{
+		if (GConfig)
+		{
+			GConfig->SetInt(TEXT("DCCUi"), TEXT("Volume"), FMath::Clamp(Volume, 0, 4), GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+		ApplySavedVolume(World);
+	}
+
 	void SetUiStyle(int32 Style)
 	{
-		Style = FMath::Clamp(Style, 0, 2);
+		Style = FMath::Clamp(Style, 0, 3);
 		DCCLook::Set(Style);
-		const TCHAR* Id = Style == 1 ? TEXT("UiNeon") : Style == 2 ? TEXT("UiBroadcast") : TEXT("UiCrystal");
+		const TCHAR* Id = Style == 1 ? TEXT("UiNeon") : Style == 2 ? TEXT("UiBroadcast") : Style == 3 ? TEXT("UiSteel") : TEXT("UiCrystal");
 		UE_LOG(LogTemp, Log, TEXT("[DCC Ui] style %d cosmetic %s (not gated)"), Style, Id);
 	}
 
@@ -352,6 +404,69 @@ void ADCCHUD::NotifyHitBoxClick(FName BoxName)
 		return;
 	}
 
+	if (AsString.StartsWith(TEXT("Craft|")))
+	{
+		if (ADCCCharacterBase* Me = GetOwningCrawler())
+		{
+			if (Me->Wallet)
+			{
+				const FString Which = AsString.RightChop(6);
+				if (Which == TEXT("Close")) { Me->Wallet->OpenBench = -1; }
+				else { Me->Wallet->Server_Craft(FName(*Which)); }
+			}
+		}
+		return;
+	}
+
+	if (AsString.StartsWith(TEXT("FF|")))
+	{
+		if (ADCCCharacterBase* Me = GetOwningCrawler())
+		{
+			const FString Which = AsString.RightChop(3);
+			if (Which == TEXT("Mute")) { Me->ToggleFriendlyFireMute(); }
+			else { Me->AnswerFriendlyFire(Which == TEXT("Yes")); }
+		}
+		return;
+	}
+
+	if (AsString.StartsWith(TEXT("FVote|")))
+	{
+		const FString Which = AsString.RightChop(6);
+		if (Which == TEXT("Close"))
+		{
+			bFeatureVoteOpen = false;
+		}
+		else if (ADCCCharacterBase* Me = GetOwningCrawler())
+		{
+			if (Me->Wallet && Me->Wallet->FeatureVote == 0)
+			{
+				Me->Wallet->Server_FeatureVote(uint8(FCString::Atoi(*Which)));
+			}
+		}
+		return;
+	}
+
+	if (AsString.StartsWith(TEXT("Crawl|")))
+	{
+		HandleCrawlersClick(AsString.RightChop(6));
+		return;
+	}
+
+	// Trade|B|<item> buys what the person you are trading with carries, Trade|S|<item> sells them one of yours.
+	if (AsString.StartsWith(TEXT("Trade|")))
+	{
+		if (ADCCCharacterBase* Me = GetOwningCrawler())
+		{
+			if (ADCCCharacterBase* With = Me->GetInspectedCharacter())
+			{
+				const FName Item(*AsString.RightChop(8));
+				if (AsString.Mid(6, 1) == TEXT("T")) { Me->RequestSteal(With, Item); }
+				else { Me->RequestTrade(With, Item, AsString.Mid(6, 1) == TEXT("B")); }
+			}
+		}
+		return;
+	}
+
 	if (AsString.StartsWith(TEXT("Soc|")))
 	{
 		const FString Rest = AsString.RightChop(4);
@@ -363,6 +478,10 @@ void ADCCHUD::NotifyHitBoxClick(FName BoxName)
 			if (SocialView == 6) { SocialView = 5; }
 			else { SocialView = 0; }
 			SocialPost = -1;
+		}
+		else if (Rest == TEXT("Chatter"))
+		{
+			bSocialChatterOpen = !bSocialChatterOpen;
 		}
 		else if (Rest == TEXT("Whisper"))
 		{
@@ -463,9 +582,55 @@ void ADCCHUD::NotifyHitBoxClick(FName BoxName)
 		if (SummonTube >= 0) { ToggleSummonPanel(SummonTube); }
 		return;
 	}
+	if (AsString == TEXT("Summon|Dismiss"))
+	{
+		if (ADCCCharacterBase* Me = GetOwningCrawler())
+		{
+			if (Me->Wallet)
+			{
+				Me->Wallet->Server_DismissSummons();
+			}
+		}
+		return;
+	}
 
 	// The Tab menu's buttons for what used to have keys (2026-11-16).
 	// PRIMETIME's couch: Charm, Banter, Defy.
+	if (AsString.StartsWith(TEXT("PetCarrier|")))
+	{
+		if (ADCCCharacterBase* Me = GetOwningCrawler(); Me && Me->Wallet)
+		{
+			Me->Wallet->Server_SetPetCarried(AsString.EndsWith(TEXT("1")));
+		}
+		return;
+	}
+	if (AsString.StartsWith(TEXT("Rift|")))
+	{
+		if (ADCCCharacterBase* Me = GetOwningCrawler(); Me && Me->Wallet)
+		{
+			Me->Wallet->Server_RiftBuy(uint8(FMath::Clamp(FCString::Atoi(*AsString.RightChop(5)), 0, 255)));
+		}
+		return;
+	}
+	if (AsString.StartsWith(TEXT("Mine|")))
+	{
+		if (ADCCCharacterBase* Me = GetOwningCrawler())
+		{
+			const int32 Choice = FCString::Atoi(*AsString.RightChop(5));
+			if (Me->Wallet)
+			{
+				if (Choice <= 2)
+				{
+					Me->Wallet->Server_MineTalk(uint8(Choice));
+				}
+				else
+				{
+					Me->Wallet->MineTalkGate = -1; // walk away
+				}
+			}
+		}
+		return;
+	}
 	if (AsString.StartsWith(TEXT("Prime|")))
 	{
 		if (ADCCCharacterBase* Me = GetOwningCrawler())
@@ -485,7 +650,7 @@ void ADCCHUD::NotifyHitBoxClick(FName BoxName)
 		}
 		if (ADCCCharacterBase* Me = GetOwningCrawler())
 		{
-			if (What == TEXT("Loot") || What == TEXT("Party") || What == TEXT("Bench") || What == TEXT("Event"))
+			if (What == TEXT("Loot") || What == TEXT("Party") || What == TEXT("Bench") || What == TEXT("Event") || What == TEXT("Chat"))
 			{
 				Me->ToggleCharacterMenu(); // close the menu first: each of these opens its own screen
 			}
@@ -493,8 +658,35 @@ void ADCCHUD::NotifyHitBoxClick(FName BoxName)
 			else if (What == TEXT("Party")) { Me->ToggleSessionMenu(); }
 			else if (What == TEXT("Event")) { ToggleEventPanel(); }
 			else if (What == TEXT("Bench")) { Me->ToggleGearBench(); }
+			else if (What == TEXT("Chat"))
+			{
+				OpenChatInputForChannel(EDCCChatChannel::Party, EDCCChatInputMode::Message, 32.0f, CachedViewportHeight - 90.0f);
+			}
+			else if (What == TEXT("AlliesHome"))
+			{
+				if (Me->Wallet)
+				{
+					Me->Wallet->Server_DismissSummons();
+				}
+			}
 			else if (What == TEXT("Feed")) { Me->CycleFeedVisibility(); }
 			else if (What == TEXT("Log")) { Me->CycleLogFilter(); }
+			else if (What == TEXT("OldLobby"))
+			{
+				UWorld* World = GetWorld();
+				if (!World)
+				{
+					return;
+				}
+				const double Now = World->GetRealTimeSeconds();
+				if (Now > BailArmedUntil)
+				{
+					BailArmedUntil = Now + 6.0;
+					return;
+				}
+				BailArmedUntil = 0.0;
+				Me->Server_GoToOldLobby();
+			}
 			else if (What == TEXT("Bail"))
 			{
 				UWorld* World = GetWorld();
@@ -712,51 +904,45 @@ namespace
 	}
 }
 
+FDCCUiScaleScope::FDCCUiScaleScope(ADCCHUD* InHud) : Hud(InHud)
+{
+	C = Hud ? Hud->GetUiCanvas() : nullptr;
+	if (!C || !C->Canvas || Hud->UiScale != 1.0f)
+	{
+		C = nullptr;
+		return;
+	}
+	S = Hud->MenuUiScale();
+	if (FMath::IsNearlyEqual(S, 1.0f, 0.01f))
+	{
+		C = nullptr;
+		return;
+	}
+	C->Canvas->PushRelativeTransform(FScaleMatrix(FVector(S, S, 1.0f)));
+	OldX = C->SizeX; OldY = C->SizeY; OldClipX = C->ClipX; OldClipY = C->ClipY;
+	C->SizeX = FMath::RoundToInt(OldX / S);
+	C->SizeY = FMath::RoundToInt(OldY / S);
+	C->ClipX = OldClipX / S;
+	C->ClipY = OldClipY / S;
+	Hud->UiScale = S;
+}
+
+FDCCUiScaleScope::~FDCCUiScaleScope()
+{
+	if (!C)
+	{
+		return;
+	}
+	C->Canvas->PopTransform();
+	C->SizeX = OldX; C->SizeY = OldY; C->ClipX = OldClipX; C->ClipY = OldClipY;
+	Hud->UiScale = 1.0f;
+}
+
 namespace
 {
-	/** Draws a panel bigger on a big screen: scales the canvas, shrinks its reported size to match, and scales the
-	 *  panel's click boxes (ADCCHUD::AddUiHitBox). Nested scopes do nothing, so a panel inside a panel is not doubled. */
-	struct FUiScaleScope
-	{
-		ADCCHUD* Hud = nullptr;
-		UCanvas* C = nullptr;
-		float S = 1.0f;
-		int32 OldX = 0, OldY = 0;
-		float OldClipX = 0.0f, OldClipY = 0.0f;
-		explicit FUiScaleScope(ADCCHUD* InHud) : Hud(InHud)
-		{
-			C = Hud ? Hud->GetUiCanvas() : nullptr;
-			if (!C || !C->Canvas || Hud->UiScale != 1.0f)
-			{
-				C = nullptr;
-				return;
-			}
-			S = Hud->MenuUiScale();
-			if (FMath::IsNearlyEqual(S, 1.0f, 0.01f))
-			{
-				C = nullptr;
-				return;
-			}
-			C->Canvas->PushRelativeTransform(FScaleMatrix(FVector(S, S, 1.0f)));
-			OldX = C->SizeX; OldY = C->SizeY; OldClipX = C->ClipX; OldClipY = C->ClipY;
-			C->SizeX = FMath::RoundToInt(OldX / S);
-			C->SizeY = FMath::RoundToInt(OldY / S);
-			C->ClipX = OldClipX / S;
-			C->ClipY = OldClipY / S;
-			Hud->UiScale = S;
-		}
-		~FUiScaleScope()
-		{
-			if (!C)
-			{
-				return;
-			}
-			C->Canvas->PopTransform();
-			C->SizeX = OldX; C->SizeY = OldY; C->ClipX = OldClipX; C->ClipY = OldClipY;
-			Hud->UiScale = 1.0f;
-		}
-	};
+	using FUiScaleScope = FDCCUiScaleScope;
 }
+static void DrawRangeRing(ADCCHUD* Hud, UCanvas* Canvas, ADCCCharacterBase* Crawler);
 
 float ADCCHUD::MenuUiScale() const
 {
@@ -766,6 +952,7 @@ float ADCCHUD::MenuUiScale() const
 
 void ADCCHUD::DrawHUD()
 {
+	ApplySavedVolume(GetWorld());
 	if (IsGearBenchOpen() && GetWorld())
 	{
 		GearBench->TickBench(GetWorld()->DeltaRealTimeSeconds);
@@ -779,15 +966,10 @@ void ADCCHUD::DrawHUD()
 	}
 
 	// The front door is a menu over a stage, and the bench tool is only the
-	// bench: no vitals, feed or prompts on either. The objectives card still
-	// sits on the empty side of the menu, so a new crawler can see where to start.
+	// bench: no vitals, feed, prompts, or the mission card.
 	if (CharacterSelect || bBenchTool)
 	{
 		Super::DrawHUD();
-		if (CharacterSelect && Canvas)
-		{
-			DrawQuestTracker();
-		}
 		return;
 	}
 	if (bTrailerMinimal)
@@ -827,6 +1009,17 @@ void ADCCHUD::DrawHUDContents()
 
 	ADCCCharacterBase* Crawler = GetOwningCrawler();
 	WatchForNewItems(Crawler);
+
+	// The mouse follows the panels: on when one that needs clicks opens, off when the last one closes.
+	if (WantsCursorNow() != bCursorWanted)
+	{
+		ApplyCursorForOpenPanels();
+	}
+
+	if (DrawMountainIntro())
+	{
+		return; // Hiss has the screen
+	}
 
 	// A true takeover, unlike the death screen - nothing plays on underneath
 	// it, because there is nowhere further for this crawler to go right now.
@@ -878,6 +1071,10 @@ void ADCCHUD::DrawHUDContents()
 	DrawQuestCompleteBanner();
 	DrawItemToasts();
 	DrawPrimetime();
+	DrawCenterFx();
+	DrawBossBattle();
+	DrawMineTalk();
+	DrawRiftKiosk();
 	DrawNPCSubtitle();
 	DrawArcadeStatus();
 	DrawXpStrip(Crawler);
@@ -895,6 +1092,7 @@ void ADCCHUD::DrawHUDContents()
 	DrawSpeedGauge();
 	DrawSkillProgress();
 	DrawCastingIndicator(Crawler);
+	DrawRangeRing(this, Canvas, Crawler);
 	DrawRangedCrosshair(Crawler);
 
 	// Being down is not being dead, and the overlay must not say otherwise - a
@@ -967,8 +1165,11 @@ void ADCCHUD::DrawHUDContents()
 	DrawOathgateMenu(Crawler);
 	DrawEmoteMenu(Crawler);
 	DrawInspectedGear(Crawler);
+	DrawFriendlyFirePrompt(Crawler);
+	DrawBenchPanel(Crawler);
 	{
 		FUiScaleScope Scale(this);
+		DrawFeatureVote(Crawler);
 		DrawAdminPanel(Crawler);
 		DrawLiveAudience();
 	}
@@ -1009,12 +1210,30 @@ void ADCCHUD::DrawHUDContents()
 		}
 	}
 
-	// CHARACTER is a Slate page now (2026-11-23); the Canvas one below is the fallback if it cannot be made.
-	ShowCharacterSheet(MenuTab == EDCCMenuTab::Character);
-	if (MenuTab == EDCCMenuTab::Character && CharacterSheet && CharacterSheet->IsInViewport())
+	// CHARACTER is a Slate page now (2026-11-23), and since 2026-11-28 so are SKILLS and INVENTORY: one full-screen
+	// shell (UI/DCCCharacterSheetWidget). The Canvas pages below are the fallback if it cannot be made.
+	// Since the same night ACHIEVEMENTS is Slate too, and SETTINGS and SOCIAL draw into a hole in the same window, so
+	// all six tabs share one frame and nav (Zoe: "it is so jarring going from the larger menu ... then the older menu").
+	const bool bSlatePage = MenuTab == EDCCMenuTab::Character || MenuTab == EDCCMenuTab::Skills || MenuTab == EDCCMenuTab::Inventory
+		|| MenuTab == EDCCMenuTab::Achievements;
+	const bool bShellCanvas = MenuTab == EDCCMenuTab::Settings || MenuTab == EDCCMenuTab::Social || MenuTab == EDCCMenuTab::Crawlers;
+	ShowCharacterSheet(bSlatePage || bShellCanvas);
+	const bool bShell = CharacterSheet && CharacterSheet->IsInViewport();
+	if (bShell)
+	{
+		CharacterSheet->SetPage(static_cast<int32>(MenuTab));
+		CharacterSheet->Pump(GetWorld() ? GetWorld()->GetDeltaSeconds() : 0.016f); // never trust the widget to tick itself
+	}
+	if (bSlatePage && bShell)
 	{
 		PreviousDrawnMenuTab = MenuTab;
 		return;
+	}
+	FVector2D HolePos = FVector2D::ZeroVector, HoleSize = FVector2D::ZeroVector;
+	const bool bInHole = bShellCanvas && bShell && CharacterSheet->GetCanvasHole(HolePos, HoleSize);
+	if (bShellCanvas && bShell && !bInHole)
+	{
+		return; // the shell has not been laid out yet; the page appears next frame
 	}
 
 	// The menu look (UI/DCCLook.h, the same three looks as the CHARACTER sheet). Colours are restored before this
@@ -1025,17 +1244,36 @@ void ADCCHUD::DrawHUDContents()
 	HeadingColour = Look.Accent;
 	BodyColour = Look.Ink;
 	DimColour = Look.Dim;
+	if (bInHole)
+	{
+		// The window under the Slate nav: the same fill, and the accent edge down both sides and along the bottom.
+		DrawRect(FLinearColor(Panel.R, Panel.G, Panel.B, FMath::Max(Panel.A, 0.96f)), HolePos.X, HolePos.Y, HoleSize.X, HoleSize.Y);
+		const FLinearColor Edge(Hairline.R, Hairline.G, Hairline.B, 0.35f);
+		DrawRect(Edge, HolePos.X, HolePos.Y, 1.0f, HoleSize.Y);
+		DrawRect(Edge, HolePos.X + HoleSize.X - 1.0f, HolePos.Y, 1.0f, HoleSize.Y);
+		DrawRect(Edge, HolePos.X, HolePos.Y + HoleSize.Y - 1.0f, HoleSize.X, 1.0f);
+	}
 	FUiScaleScope MenuScale(this); // the rest of this function draws the Tab menu, grown to the screen
-	DrawRect(Panel, 16.0f, 16.0f, 460.0f, Canvas->SizeY - 32.0f);
-	DrawRect(Hairline, 16.0f, 16.0f, 460.0f, 2.0f);
-
 	float Y = 28.0f;
-	const float X = 32.0f;
-
-	Y = DrawMenuTabs(X, Y);
-	DrawText(TEXT("Esc or Tab closes"), DimColour, X, Y);
-	Y += LineHeight;
-	Y += SectionGap;
+	float X = 32.0f;
+	MenuColumn2X = 0.0f;
+	if (bInHole)
+	{
+		const float S = FMath::Max(UiScale, 0.01f);
+		X = HolePos.X / S + 30.0f;
+		Y = HolePos.Y / S + 18.0f;
+		MenuColumnTopY = Y;
+		MenuColumn2X = X + FMath::Max(470.0f, (HoleSize.X / S - 60.0f) * 0.5f);
+	}
+	else
+	{
+		DrawRect(Panel, 16.0f, 16.0f, 460.0f, Canvas->SizeY - 32.0f);
+		DrawRect(Hairline, 16.0f, 16.0f, 460.0f, 2.0f);
+		Y = DrawMenuTabs(X, Y);
+		DrawText(TEXT("Esc or Tab closes"), DimColour, X, Y);
+		Y += LineHeight;
+		Y += SectionGap;
+	}
 
 	// Chatter: an opening burst on the transition INTO the tab, then a slow
 	// trickle for as long as it stays open, then nothing at all once it closes.
@@ -1048,7 +1286,8 @@ void ADCCHUD::DrawHUDContents()
 	//
 	// Compared against the tab drawn last frame rather than a "have I ever
 	// opened this" flag, so leaving and coming back re-bursts.
-	if (Crawler && MenuTab == EDCCMenuTab::Chatter)
+	const bool bChatterShown = MenuTab == EDCCMenuTab::Chatter || (MenuTab == EDCCMenuTab::Social && bSocialChatterOpen && SocialView == 0);
+	if (Crawler && bChatterShown)
 	{
 		const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
 
@@ -1078,7 +1317,7 @@ void ADCCHUD::DrawHUDContents()
 			? ChatterTrickleIntervalSeconds * ExcitingChatterSpeedupFactor
 			: ChatterTrickleIntervalSeconds;
 
-		if (PreviousDrawnMenuTab != EDCCMenuTab::Chatter)
+		if (!bChatterWasShown)
 		{
 			Crawler->Server_RequestChatterBatch(8);
 			NextChatterTrickleTime = Now + TrickleInterval;
@@ -1093,6 +1332,7 @@ void ADCCHUD::DrawHUDContents()
 				* FMath::FRandRange(0.6f, 1.6f);
 		}
 	}
+	bChatterWasShown = bChatterShown;
 	PreviousDrawnMenuTab = MenuTab;
 
 	// One page at a time. The old panel stacked all four sections into a single
@@ -1130,6 +1370,10 @@ void ADCCHUD::DrawHUDContents()
 		Y = DrawTalk(X, Y, Crawler);
 		break;
 
+	case EDCCMenuTab::Crawlers:
+		Y = DrawCrawlers(X, Y, Crawler);
+		break;
+
 	case EDCCMenuTab::Achievements:
 		Y = DrawAchievements(X, Y, Crawler);
 
@@ -1160,7 +1404,8 @@ void ADCCHUD::DrawHUDContents()
 	case EDCCMenuTab::Social:
 		Y = DrawSocial(X, Y, Crawler);
 		Y += SectionGap;
-		Y = DrawParty(X, Y, Crawler); // who is here (it had its own tab)
+		// Who is here (it had its own tab). In the Steel window it follows the friends list, in the second column.
+		Y = DrawParty(MenuColumn2X > 0.0f && SocialView == 0 ? MenuColumn2X : X, Y, Crawler);
 		break;
 
 	default:
@@ -1234,6 +1479,60 @@ void ADCCHUD::DrawCastingIndicator(ADCCCharacterBase* Crawler)
 	}
 }
 
+// The reach of what you have ready, as a dashed ring on the ground around you (2026-12-03, Zoe: "dashed range outline for
+// spells/abilities/items"): an armed skill's effective range, or a ranged weapon's while aiming. Each point is dropped onto
+// whatever is under it, so the ring lies over steps and slopes instead of cutting through them.
+static void DrawRangeRing(ADCCHUD* Hud, UCanvas* Canvas, ADCCCharacterBase* Crawler)
+{
+	// (Canvas is passed in: it is protected on AHUD.)
+	UWorld* World = Hud ? Hud->GetWorld() : nullptr;
+	if (!Canvas || !Crawler || !World || !Crawler->IsAlive())
+	{
+		return;
+	}
+	float Range = 0.0f;
+	FDCCSkillDef Def;
+	if (!Crawler->GetSelectedSkillId().IsNone() && Crawler->Skills && Crawler->Skills->FindSkill(Crawler->GetSelectedSkillId(), Def))
+	{
+		Range = Crawler->Skills->GetEffectiveRange(Def);
+	}
+	else if (Crawler->IsAiming() && Crawler->Equipment && Crawler->Equipment->GetAttackRangeOverride() > 0.0f)
+	{
+		Range = Crawler->Equipment->GetAttackRangeOverride();
+	}
+	if (Range < 50.0f || Range > 6000.0f)
+	{
+		return;
+	}
+	const FVector Feet = Crawler->GetActorLocation() - FVector(0, 0, Crawler->GetSimpleCollisionHalfHeight());
+	constexpr int32 N = 96; // an even count: every other segment is drawn
+	FCollisionQueryParams Q(TEXT("DCCRangeRing"), false, Crawler);
+	TArray<FVector, TInlineAllocator<N + 1>> Pts;
+	for (int32 i = 0; i <= N; ++i)
+	{
+		const float A = 2.0f * PI * i / N;
+		FVector P = Feet + FVector(FMath::Cos(A) * Range, FMath::Sin(A) * Range, 0.0f);
+		FHitResult Hit;
+		if (World->LineTraceSingleByChannel(Hit, P + FVector(0, 0, 200.0f), P - FVector(0, 0, 400.0f), ECC_Visibility, Q))
+		{
+			P.Z = Hit.ImpactPoint.Z;
+		}
+		Pts.Add(P + FVector(0, 0, 4.0f));
+	}
+	const float Pulse = 0.65f + 0.2f * FMath::Sin(World->GetTimeSeconds() * 3.0f);
+	const FLinearColor Col(0.55f, 0.85f, 1.0f, Pulse);
+	for (int32 i = 0; i < N; i += 2)
+	{
+		const FVector A = Hud->Project(Pts[i]);
+		const FVector B = Hud->Project(Pts[i + 1]);
+		if (A.Z <= 0.0f || B.Z <= 0.0f)
+		{
+			continue; // behind the camera
+		}
+		Hud->DrawLine(A.X, A.Y, B.X, B.Y, Col, 2.5f);
+	}
+}
+
 void ADCCHUD::DrawRangedCrosshair(ADCCCharacterBase* Crawler)
 {
 	if (!Canvas || !Crawler || !Crawler->Equipment || Crawler->Equipment->GetAttackRangeOverride() <= 0.0f)
@@ -1252,7 +1551,7 @@ void ADCCHUD::DrawRangedCrosshair(ADCCCharacterBase* Crawler)
 		DrawLine(CenterX, CenterY - 5.0f, CenterX, CenterY + 5.0f, Dim, 2.0f);
 		if (GEngine && GEngine->GetSmallFont())
 		{
-			const FString Hint = TEXT("Hold right mouse to aim");
+			const FString Hint = Crawler->GetSightTier() == 0 ? FString(TEXT("Hold right mouse to aim   (Perception 3: red-dot sight)")) : FString(TEXT("Hold right mouse to aim"));
 			float HintW = 0.0f;
 			float HintH = 0.0f;
 			GetTextSize(Hint, HintW, HintH, GEngine->GetSmallFont(), 1.0f);
@@ -1266,6 +1565,98 @@ void ADCCHUD::DrawRangedCrosshair(ADCCCharacterBase* Crawler)
 	// with "would this shot actually land" - a crosshair that lies about
 	// the reticle is worse than no crosshair at all.
 	const bool bOnTarget = Crawler->FindHostileUnderCrosshair(Crawler->GetEffectiveAttackRange()) != nullptr;
+
+	// Sights (2026-11-30): the scope, the red dot, or iron sights with a ring that closes as the aim settles.
+	const int32 Tier = Crawler->GetSightTier();
+	const float Settle = Crawler->GetAimSettle();
+	const double ShotAge = GetWorld() ? GetWorld()->GetRealTimeSeconds() - Crawler->LastShotTime : 100.0;
+	// The tracer: a bright line from the gun to where the shot went, for a tenth of a second.
+	if (ShotAge < 0.1 && Tier != 2)
+	{
+		FVector2D A, B;
+		if (PlayerOwner && PlayerOwner->ProjectWorldLocationToScreen(Crawler->LastShotFrom, A) && PlayerOwner->ProjectWorldLocationToScreen(Crawler->LastShotTo, B))
+		{
+			DrawLine(A.X, A.Y, B.X, B.Y, FLinearColor(1.0f, 0.85f, 0.45f, float(1.0 - ShotAge * 10.0)), 2.5f);
+		}
+	}
+	if (Tier == 2)
+	{
+		// Down the scope: black round the glass, fine crosshairs with range marks, a dot in the middle.
+		const float R = Canvas->SizeY * 0.42f;
+		const FLinearColor Black(0.0f, 0.0f, 0.0f, 1.0f);
+		DrawRect(Black, 0.0f, 0.0f, CenterX - R, Canvas->SizeY);
+		DrawRect(Black, CenterX + R, 0.0f, Canvas->SizeX - CenterX - R, Canvas->SizeY);
+		for (float Y = CenterY - R; Y < CenterY + R; Y += 3.0f)
+		{
+			const float Dy = FMath::Abs(Y + 1.5f - CenterY);
+			const float Half = FMath::Sqrt(FMath::Max(0.0f, R * R - Dy * Dy));
+			DrawRect(Black, CenterX - R, Y, R - Half, 3.0f);
+			DrawRect(Black, CenterX + Half, Y, R - Half, 3.0f);
+		}
+		DrawRect(Black, CenterX - R, 0.0f, 2.0f * R, CenterY - R);
+		DrawRect(Black, CenterX - R, CenterY + R, 2.0f * R, Canvas->SizeY - CenterY - R);
+		const FLinearColor Wire = bOnTarget ? FLinearColor(0.9f, 0.15f, 0.1f, 0.95f) : FLinearColor(0.05f, 0.05f, 0.05f, 0.9f);
+		DrawLine(CenterX - R, CenterY, CenterX - 14.0f, CenterY, Wire, 1.5f);
+		DrawLine(CenterX + 14.0f, CenterY, CenterX + R, CenterY, Wire, 1.5f);
+		DrawLine(CenterX, CenterY - R, CenterX, CenterY - 14.0f, Wire, 1.5f);
+		DrawLine(CenterX, CenterY + 14.0f, CenterX, CenterY + R, Wire, 1.5f);
+		for (int32 k = 1; k <= 5; ++k)
+		{
+			const float D = k * R * 0.12f;
+			DrawRect(Wire, CenterX - D - 1.5f, CenterY - 1.5f, 3.0f, 3.0f);
+			DrawRect(Wire, CenterX + D - 1.5f, CenterY - 1.5f, 3.0f, 3.0f);
+			DrawRect(Wire, CenterX - 1.5f, CenterY + D - 1.5f, 3.0f, 3.0f);
+			DrawLine(CenterX - 6.0f, CenterY + D, CenterX + 6.0f, CenterY + D, Wire, 1.0f);
+		}
+		DrawRect(FLinearColor(1.0f, 0.15f, 0.1f, 0.95f), CenterX - 2.0f, CenterY - 2.0f, 4.0f, 4.0f);
+		// The glass edge, and what you are doing with your breath.
+		for (int32 i = 0; i < 96; ++i)
+		{
+			const float Ang = 2.0f * PI * i / 96.0f;
+			DrawRect(FLinearColor(0.12f, 0.12f, 0.12f, 1.0f), CenterX + FMath::Cos(Ang) * R - 3.0f, CenterY + FMath::Sin(Ang) * R - 3.0f, 6.0f, 6.0f);
+		}
+		if (GEngine && GEngine->GetSmallFont())
+		{
+			const FString Breath = Crawler->IsHoldingBreath() ? FString::Printf(TEXT("HOLDING BREATH  %.1f s"), Crawler->GetBreathLeft())
+				: Settle >= 0.85f ? FString(TEXT("STEADY  -  [Shift] hold your breath")) : FString(TEXT("settling...  [Shift] hold your breath"));
+			DrawText(Breath, FLinearColor(0.85f, 0.85f, 0.85f), CenterX - R * 0.4f, CenterY + R * 0.8f, GEngine->GetSmallFont(), 1.0f);
+		}
+	}
+	else if (Tier == 1)
+	{
+		// A red dot in a thin housing ring.
+		for (int32 i = 0; i < 48; ++i)
+		{
+			const float Ang = 2.0f * PI * i / 48.0f;
+			DrawRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.6f), CenterX + FMath::Cos(Ang) * 70.0f - 2.0f, CenterY + FMath::Sin(Ang) * 70.0f - 2.0f, 4.0f, 4.0f);
+		}
+		const float Dot = 3.0f + (1.0f - Settle) * 3.0f;
+		DrawRect(bOnTarget ? FLinearColor(1.0f, 0.1f, 0.05f) : FLinearColor(1.0f, 0.3f, 0.25f, 0.85f), CenterX - Dot, CenterY - Dot, Dot * 2.0f, Dot * 2.0f);
+	}
+	if (Tier != 2)
+	{
+		// The settle ring: wide while the aim drifts, tight and gold when a shot would be steady.
+		const float Ring = 10.0f + (1.0f - Settle) * 26.0f;
+		const FLinearColor RingColour = Settle >= 0.85f ? FLinearColor(1.0f, 0.82f, 0.3f, 0.9f) : FLinearColor(1.0f, 1.0f, 1.0f, 0.35f);
+		for (int32 i = 0; i < 24; ++i)
+		{
+			const float Ang = 2.0f * PI * i / 24.0f;
+			DrawRect(RingColour, CenterX + FMath::Cos(Ang) * Ring - 1.0f, CenterY + FMath::Sin(Ang) * Ring - 1.0f, 2.0f, 2.0f);
+		}
+	}
+	// The hit marker: an X, red on a kill.
+	if (ShotAge < 0.3 && Crawler->bLastShotHit)
+	{
+		const FLinearColor Mark = Crawler->bLastShotKill ? FLinearColor(1.0f, 0.15f, 0.1f) : FLinearColor(1.0f, 1.0f, 1.0f, float(1.0 - ShotAge / 0.3));
+		DrawLine(CenterX - 16.0f, CenterY - 16.0f, CenterX - 7.0f, CenterY - 7.0f, Mark, 2.5f);
+		DrawLine(CenterX + 16.0f, CenterY - 16.0f, CenterX + 7.0f, CenterY - 7.0f, Mark, 2.5f);
+		DrawLine(CenterX - 16.0f, CenterY + 16.0f, CenterX - 7.0f, CenterY + 7.0f, Mark, 2.5f);
+		DrawLine(CenterX + 16.0f, CenterY + 16.0f, CenterX + 7.0f, CenterY + 7.0f, Mark, 2.5f);
+	}
+	if (Tier != 0)
+	{
+		return; // the scope and the red dot are the reticle
+	}
 
 	const FLinearColor Colour = bOnTarget
 		? FLinearColor(1.0f, 0.2f, 0.15f) : FLinearColor(1.0f, 1.0f, 1.0f, 0.8f);
@@ -1397,7 +1788,7 @@ void ADCCHUD::DrawNotice()
 	const ADCCArcadeArena* NoticeArena = GetArcadeArena();
 	const bool bRally = NoticeArena && NoticeArena->GetGameId() == TEXT("Kart");
 	// Above centre, clear of the crosshair and the hotbar.
-	const float Y = bRally ? 172.0f * US : Canvas->SizeY * 0.38f;
+	const float Y = bRally ? 172.0f * US : FMath::Max(Canvas->SizeY * 0.38f, bBossPanelUp ? BossPanelBottom + 26.0f * US : 0.0f); // below a boss panel
 	const float PX = 18.0f * US, PY = 9.0f * US;
 	const float Fade = FMath::Clamp(float(NoticeExpiryTime - GetWorld()->GetTimeSeconds()) / 0.4f, 0.0f, 1.0f);
 	DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.3f * Fade), X - PX + 4.0f, Y - PY + 5.0f, W + PX * 2.0f, H + PY * 2.0f);
@@ -1466,24 +1857,24 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 	Y += LineHeight + 6.0f;
 
 	{
-		static const TCHAR* TabNames[] = { TEXT("Self"), TEXT("Skills"), TEXT("Spawn") };
+		static const TCHAR* TabNames[] = { TEXT("Self"), TEXT("Skills"), TEXT("Spawn"), TEXT("Saves") };
 		float TabX = X;
 
 		for (int32 Index = 0; Index < static_cast<int32>(EDCCAdminTab::MAX); ++Index)
 		{
 			const bool bActive = static_cast<int32>(AdminTab) == Index;
 
-			AddUiHitBox(FVector2D(TabX, Y - 2.0f), FVector2D(86.0f, LineHeight + 4.0f),
+			AddUiHitBox(FVector2D(TabX, Y - 2.0f), FVector2D(70.0f, LineHeight + 4.0f),
 				FName(*FString::Printf(TEXT("Adm|tab%d"), Index)), true, 3);
 
 			if (bActive)
 			{
 				DrawRect(FLinearColor(0.16f, 0.18f, 0.26f, 0.9f),
-					TabX, Y - 2.0f, 86.0f, LineHeight + 4.0f);
+					TabX, Y - 2.0f, 70.0f, LineHeight + 4.0f);
 			}
 
 			DrawText(TabNames[Index], bActive ? HeadingColour : DimColour, TabX + 8.0f, Y);
-			TabX += 90.0f;
+			TabX += 74.0f;
 		}
 
 		Y += LineHeight + 10.0f;
@@ -1502,6 +1893,11 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Level up"), TEXT("levelup"));
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("+100 gold"), TEXT("gold100"));
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Clear all hostiles"), TEXT("clear"));
+		{
+			const ADCCGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADCCGameState>() : nullptr;
+			const bool bNoPvp = GS && GS->bNoPvp;
+			Y = DrawAdminButton(X, Y, ButtonW, bNoPvp ? TEXT("PvP: OFF (players can't hurt players)") : TEXT("PvP: on"), TEXT("nopvp"), bNoPvp);
+		}
 
 		// The audit (DCCIntegrity, 2026-11-22): reset a guest to level 1, every score 2, no gold, 10 tickets. Two clicks.
 		if (GetWorld() && GetWorld()->GetNetMode() != NM_Client)
@@ -1591,6 +1987,50 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		break;
 	}
 
+	case EDCCAdminTab::Saves:
+	{
+		// Reset progress (2026-12-03, Zoe: "a button to reset all progress or reset a specific character"). The host's
+		// files are the ones that count, so only the host gets these. Two clicks each, like the audit.
+		UWorld* World = GetWorld();
+		if (!World || World->GetNetMode() == NM_Client)
+		{
+			DrawText(TEXT("Only the host can reset saves."), DimColour, X, Y);
+			break;
+		}
+		const double Now = World->GetRealTimeSeconds();
+		if (Now - AdminSaveKeysAt > 3.0)
+		{
+			AdminSaveKeysAt = Now;
+			AdminSaveKeys = DCCProfile::KeysOnDisk();
+			for (const FName& Name : DCCSession::Roster())
+			{
+				AdminSaveKeys.AddUnique(Name.ToString());
+			}
+		}
+		DrawText(TEXT("Saves on this machine. Click twice."), DimColour, X, Y);
+		Y += LineHeight + 4.0f;
+		{
+			const bool bArmed = AuditArmed == TEXT("|all") && Now < AuditArmedUntil;
+			Y = DrawAdminButton(X, Y, ButtonW,
+				bArmed ? TEXT("Click again: EVERYONE starts over") : TEXT("Reset ALL progress"), TEXT("resetall"), bArmed);
+		}
+		Y += 8.0f;
+		DrawText(TEXT("Reset one crawler"), HeadingColour, X, Y);
+		Y += LineHeight;
+		for (const FString& Key : AdminSaveKeys)
+		{
+			const bool bArmed = AuditArmed == TEXT("|") + Key && Now < AuditArmedUntil;
+			Y = DrawAdminButton(X, Y, ButtonW,
+				bArmed ? FString::Printf(TEXT("Click again: %s starts over"), *Key) : FString::Printf(TEXT("Reset %s"), *Key),
+				FString(TEXT("reset:")) + Key, bArmed);
+		}
+		Y += 6.0f;
+		DrawText(TEXT("Level, gear, skills, achievements, tickets,"), DimColour, X, Y);
+		Y += LineHeight;
+		DrawText(TEXT("cosmetics, trophies and records. Not passwords."), DimColour, X, Y);
+		break;
+	}
+
 	case EDCCAdminTab::Spawn:
 	{
 		DrawText(TEXT("Spawns 3m ahead of you"), DimColour, X, Y);
@@ -1640,6 +2080,20 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Ally crawler"), TEXT("spawnally:HockeyWings"));
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Bystander (crowd)"), TEXT("spawn:Crowd"));
+
+		Y += 8.0f;
+		DrawText(TEXT("Hidden"), HeadingColour, X, Y);
+		Y += LineHeight;
+		if (GetWorld() && GetWorld()->GetNetMode() != NM_Client)
+		{
+			Y = DrawAdminButton(X, Y, ButtonW, TEXT("Zophie's lair (takes everyone)"), TEXT("travel:Zophie"));
+			Y = DrawAdminButton(X, Y, ButtonW, TEXT("Floor 2: lane duel (takes everyone)"), TEXT("travel:RiftDuel"));
+		}
+		else
+		{
+			DrawText(TEXT("The host opens Zophie's lair."), DimColour, X, Y);
+			Y += LineHeight;
+		}
 		break;
 	}
 
@@ -1698,6 +2152,52 @@ void ADCCHUD::HandleAdminAction(const FString& Action, ADCCCharacterBase* Crawle
 		return;
 	}
 
+	if (Action.StartsWith(TEXT("travel:")))
+	{
+		UWorld* World = GetWorld();
+		if (World && World->GetNetMode() != NM_Client)
+		{
+			DCCArcade::Travel(World, FName(*Action.RightChop(7)));
+		}
+		return;
+	}
+
+	if (Action == TEXT("resetall") || Action.StartsWith(TEXT("reset:")))
+	{
+		UWorld* World = GetWorld();
+		if (!World || World->GetNetMode() == NM_Client)
+		{
+			return;
+		}
+		const bool bAll = Action == TEXT("resetall");
+		const FString Key = bAll ? FString() : Action.RightChop(6);
+		const FString Arm = bAll ? FString(TEXT("|all")) : TEXT("|") + Key;
+		if (AuditArmed != Arm || World->GetRealTimeSeconds() >= AuditArmedUntil)
+		{
+			AuditArmed = Arm;
+			AuditArmedUntil = World->GetRealTimeSeconds() + 5.0;
+			return;
+		}
+		AuditArmed.Reset();
+		AdminSaveKeysAt = -100.0;
+		if (bAll)
+		{
+			const int32 Count = DCCSave::ResetAll(World);
+			ShowNotice(FText::FromString(FString::Printf(TEXT("All progress reset (%d crawlers). Everyone is going to the Den, fresh."), Count)));
+			return;
+		}
+		bool bInPlay = false;
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			bInPlay |= It->GetPlayerState() && It->GetPlayerState()->GetPlayerName() == Key;
+		}
+		DCCSave::ResetCrawler(World, Key);
+		ShowNotice(FText::FromString(bInPlay
+			? FString::Printf(TEXT("%s reset. They are playing now: they start over at the next game load."), *Key)
+			: FString::Printf(TEXT("%s reset. They start over next time they play."), *Key)));
+		return;
+	}
+
 	if (Action == TEXT("refill"))
 	{
 		Crawler->DCCRefill();
@@ -1734,6 +2234,15 @@ void ADCCHUD::HandleAdminAction(const FString& Action, ADCCCharacterBase* Crawle
 		// whichever client pressed the button and gauntlets are server-
 		// authoritative like every other encounter.
 		Crawler->Server_AdminGauntlet(Action == TEXT("gauntletreset"));
+		return;
+	}
+
+	if (Action == TEXT("nopvp"))
+	{
+		const ADCCGameState* GS = GetWorld() ? GetWorld()->GetGameState<ADCCGameState>() : nullptr;
+		const bool bOff = !(GS && GS->bNoPvp);
+		Crawler->Server_AdminSetNoPvp(bOff);
+		ShowNotice(bOff ? NSLOCTEXT("DCC", "AdmNoPvp", "PvP off: players can't hurt each other.") : NSLOCTEXT("DCC", "AdmPvp", "PvP back on."));
 		return;
 	}
 
@@ -1806,7 +2315,8 @@ namespace
 	// Five tabs (2026-11-21, Zoe: "make it a little less over-engineered"). The bag is on CHARACTER under your gear,
 	// the party list is on SOCIAL, and the feed's toggles are in SETTINGS. The other pages still exist and still draw
 	// if something opens them; they are just not on the bar.
-	const EDCCMenuTab ShownTabs[] = { EDCCMenuTab::Character, EDCCMenuTab::Skills, EDCCMenuTab::Social,
+	// INVENTORY is back (2026-11-28, Zoe: "after testing a bit more, inventory is needed"), as a full page of its own.
+	const EDCCMenuTab ShownTabs[] = { EDCCMenuTab::Character, EDCCMenuTab::Skills, EDCCMenuTab::Inventory, EDCCMenuTab::Social, EDCCMenuTab::Crawlers,
 		EDCCMenuTab::Achievements, EDCCMenuTab::Settings };
 }
 
@@ -1853,6 +2363,7 @@ namespace
 		case EDCCMenuTab::Whispers:     return TEXT("WHISPERS");
 		case EDCCMenuTab::Settings:     return TEXT("SETTINGS");
 		case EDCCMenuTab::Social:       return TEXT("SOCIAL");
+		case EDCCMenuTab::Crawlers:     return TEXT("CRAWLERS");
 		default:                        return TEXT("");
 		}
 	}
@@ -1925,21 +2436,9 @@ float ADCCHUD::DrawMenuTabs(float X, float Y)
 
 	// The rare things that used to have keys of their own (2026-11-16: O, F2, F3, K, L), as buttons.
 	{
-		const FString FeedLabel = FString::Printf(TEXT("FEED: %s"), FeedVisibility == EDCCFeedVisibility::Pinned ? TEXT("SHOWN")
-			: FeedVisibility == EDCCFeedVisibility::Minimized ? TEXT("SMALL") : TEXT("HIDDEN"));
-		const FString LogLabel = FString::Printf(TEXT("LOG: %s"), *GetFeedFilterLabel().ToUpper());
-		const bool bCanLeave = DCCArcade::CanLeaveForLobby(GetWorld());
-		const bool bArmed = bCanLeave && GetWorld() && GetWorld()->GetRealTimeSeconds() < BailArmedUntil;
 		TArray<TPair<FString, FString>> Buttons;
-		Buttons.Emplace(TEXT("LOOT BOXES"), TEXT("Loot"));
-		Buttons.Emplace(TEXT("PARTY"), TEXT("Party"));
-		Buttons.Emplace(TEXT("OPEN MIC WEEK"), TEXT("Event"));
-		(void)FeedLabel; // the pose bench and the feed/log toggles are in SETTINGS now
-		(void)LogLabel;
-		if (bCanLeave)
-		{
-			Buttons.Emplace(bArmed ? FString(TEXT("LEAVE NOW")) : FString(TEXT("SAFE ROOM")), TEXT("Bail"));
-		}
+		FString ArmedHint;
+		GetQuickActions(Buttons, ArmedHint);
 		float BX = X;
 		for (const TPair<FString, FString>& B : Buttons)
 		{
@@ -1958,14 +2457,43 @@ float ADCCHUD::DrawMenuTabs(float X, float Y)
 			BX += BW + 5.0f;
 		}
 		Y += LineHeight + 8.0f;
-		if (bArmed)
+		if (!ArmedHint.IsEmpty())
 		{
-			DrawText(TEXT("Click again. Everyone goes back to the Safe Room."), DimColour, X, Y);
+			DrawText(ArmedHint, DimColour, X, Y);
 			Y += LineHeight + 4.0f;
 		}
 	}
 
 	return Y + 6.0f;
+}
+
+void ADCCHUD::GetQuickActions(TArray<TPair<FString, FString>>& Buttons, FString& OutHint) const
+{
+	// The rare things that used to have keys of their own (2026-11-16: O, F2, F3, K, L), as buttons. Drawn on the
+	// Canvas menu's top row and, since 2026-11-28, under the Steel menu's tabs.
+	const bool bCanLeave = DCCArcade::CanLeaveForLobby(GetWorld());
+	const AGameStateBase* MenuState = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	const UClass* MenuMode = MenuState ? MenuState->GameModeClass.Get() : nullptr;
+	const FString MenuModeName = MenuMode ? MenuMode->GetName() : FString();
+	const bool bSafeRoom = !bCanLeave && MenuModeName.Contains(TEXT("Lobby"));
+	const bool bArmed = GetWorld() && GetWorld()->GetRealTimeSeconds() < BailArmedUntil;
+	Buttons.Reset();
+	Buttons.Emplace(TEXT("LOOT BOXES"), TEXT("Loot"));
+	Buttons.Emplace(TEXT("PARTY"), TEXT("Party"));
+	Buttons.Emplace(TEXT("CHAT"), TEXT("Chat"));
+	Buttons.Emplace(TEXT("POSE BENCH"), TEXT("Bench"));
+	Buttons.Emplace(TEXT("SEND ALLIES HOME"), TEXT("AlliesHome"));
+	Buttons.Emplace(TEXT("OPEN MIC WEEK"), TEXT("Event"));
+	if (bSafeRoom)
+	{
+		Buttons.Emplace(bArmed ? FString(TEXT("GO NOW")) : FString(TEXT("OLD LOBBY")), TEXT("OldLobby"));
+	}
+	if (bCanLeave)
+	{
+		Buttons.Emplace(bArmed ? FString(TEXT("LEAVE NOW")) : FString(TEXT("SAFE ROOM")), TEXT("Bail"));
+	}
+	OutHint = bArmed && bCanLeave ? FString(TEXT("Click again. Everyone goes back to the Safe Room."))
+		: bArmed && bSafeRoom ? FString(TEXT("Click again. Everyone goes to the old lobby.")) : FString();
 }
 
 float ADCCHUD::DrawEquipment(float X, float Y, ADCCCharacterBase* Crawler)
@@ -2664,7 +3192,7 @@ void ADCCHUD::DrawNearbyHealthBars(ADCCCharacterBase* Crawler)
 	for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
 	{
 		ADCCCharacterBase* Candidate = *It;
-		if (!Candidate || Candidate == Crawler || !Candidate->Stats || !Candidate->IsAlive())
+		if (!Candidate || Candidate == Crawler || !Candidate->Stats || !Candidate->IsAlive() || !Candidate->ShowsHealthBar())
 		{
 			continue;
 		}
@@ -2701,6 +3229,33 @@ void ADCCHUD::DrawNearbyHealthBars(ADCCCharacterBase* Crawler)
 
 		DrawSegmentedBar(Candidate->Stats, ScreenPos.X, ScreenPos.Y,
 			MiniBarWidth, MiniBarHeight, Tint, /*bShowRegenGhost=*/false);
+		DrawIntelFor(Crawler, Candidate, ScreenPos, MiniBarWidth); // HP and weaknesses, by Perception rank (UI/DCCHUD_Center.cpp)
+	}
+
+	// The raptors (2026-11-30, Zoe: "the raptors and birds need healthbars"): not characters, so a bar of pips, one per
+	// hit left, red, over each one in sight.
+	for (TActorIterator<ADCCMountainBird> It(World); It; ++It)
+	{
+		ADCCMountainBird* Bird = *It;
+		if (!Bird || Bird->GetState() == ADCCMountainBird::Dead || Bird->Health <= 0
+			|| FVector::Dist(Crawler->GetActorLocation(), Bird->GetActorLocation()) > 6000.0f)
+		{
+			continue;
+		}
+		FVector2D At;
+		if (!PlayerOwner->ProjectWorldLocationToScreen(Bird->GetActorLocation() + FVector(0, 0, 90.0f), At))
+		{
+			continue;
+		}
+		const int32 Max = FMath::Max<int32>(1, Bird->MaxHealth);
+		constexpr float Pip = 18.0f, Gap = 3.0f, PipH = 6.0f;
+		const float Total = Max * Pip + (Max - 1) * Gap;
+		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.6f), At.X - Total * 0.5f - 2.0f, At.Y - 2.0f, Total + 4.0f, PipH + 4.0f);
+		for (int32 i = 0; i < Max; ++i)
+		{
+			DrawRect(i < Bird->Health ? FLinearColor(0.95f, 0.25f, 0.2f, 0.95f) : FLinearColor(0.25f, 0.25f, 0.28f, 0.8f),
+				At.X - Total * 0.5f + i * (Pip + Gap), At.Y, Pip, PipH);
+		}
 	}
 }
 
@@ -2761,31 +3316,7 @@ void ADCCHUD::DrawBossBanner()
 		FMath::Clamp(Elapsed / FadeSeconds, 0.0f, 1.0f),
 		FMath::Clamp(TimeRemaining / FadeSeconds, 0.0f, 1.0f));
 
-	const FString TitleLine = TEXT("LEVEL BOSS");
-	const FString NameLine = BossBannerName.ToString();
-
-	float TitleW = 0.0f, TitleH = 0.0f;
-	GetTextSize(TitleLine, TitleW, TitleH, GEngine->GetLargeFont(), 1.0f);
-	float NameW = 0.0f, NameH = 0.0f;
-	GetTextSize(NameLine, NameW, NameH, GEngine->GetMediumFont(), 1.0f);
-
-	const float CardW = FMath::Max(TitleW, NameW) + 64.0f;
-	const float CardH = TitleH + NameH + 34.0f;
-	const float X = (Canvas->SizeX - CardW) * 0.5f;
-
-	// A quarter of the way down: high enough to read as an announcement
-	// rather than a targeting prompt, low enough to stay clear of the quest
-	// tracker in the top right.
-	const float Y = Canvas->SizeY * 0.16f;
-
-	DrawRect(FLinearColor(0.04f, 0.02f, 0.02f, 0.80f * Alpha), X, Y, CardW, CardH);
-	DrawRect(FLinearColor(0.55f, 0.12f, 0.10f, 0.9f * Alpha), X, Y, CardW, 3.0f);
-	DrawRect(FLinearColor(0.55f, 0.12f, 0.10f, 0.9f * Alpha), X, Y + CardH - 3.0f, CardW, 3.0f);
-
-	DrawText(TitleLine, FLinearColor(0.95f, 0.25f, 0.20f, Alpha),
-		(Canvas->SizeX - TitleW) * 0.5f, Y + 12.0f, GEngine->GetLargeFont(), 1.0f);
-	DrawText(NameLine, FLinearColor(1.0f, 1.0f, 1.0f, Alpha),
-		(Canvas->SizeX - NameW) * 0.5f, Y + TitleH + 20.0f, GEngine->GetMediumFont(), 1.0f);
+	DrawBossIntroCard(TEXT("LEVEL BOSS"), BossBannerName.ToString(), FString(), FLinearColor(0.95f, 0.3f, 0.25f), Alpha, FMath::Clamp(Elapsed / 0.9f, 0.0f, 1.0f));
 }
 
 void ADCCHUD::DrawRoverControlsOverlay()
@@ -2837,8 +3368,7 @@ void ADCCHUD::DrawRoverControlsOverlay()
 	const float X = Canvas->SizeX - PanelW - 32.0f;
 	float Y = Canvas->SizeY - PanelH - 32.0f;
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.45f), X - 10.0f, Y - 10.0f, PanelW + 20.0f, PanelH + 20.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.72f), X - 8.0f, Y - 8.0f, PanelW + 16.0f, PanelH + 16.0f);
+	DrawPolishedPanel(X - 8.0f, Y - 8.0f, PanelW + 16.0f, PanelH + 16.0f);
 
 	DrawText(Rover->IsFlying() ? TEXT("FLIGHT CONTROLS") : TEXT("ROVER CONTROLS"), HeadingColour, X, Y);
 	Y += LineHeight + 4.0f;
@@ -3357,8 +3887,7 @@ void ADCCHUD::DrawAchievementDetail(ADCCCharacterBase* Crawler)
 	if (Found->FavorReward != 0)     { ++Lines; }
 	if (Found->bSecret)              { ++Lines; }
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.5f), X - 14.0f, Y - 12.0f, PanelW + 28.0f, (Lines + 1) * LineHeight + 28.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.88f), X - 12.0f, Y - 10.0f, PanelW + 24.0f, (Lines + 1) * LineHeight + 24.0f);
+	DrawPolishedPanel(X - 12.0f, Y - 10.0f, PanelW + 24.0f, (Lines + 1) * LineHeight + 24.0f);
 
 	DrawText(Found->DisplayName.ToString(), HeadingColour, X, Y);
 	Y += LineHeight + 4.0f;
@@ -3547,7 +4076,29 @@ void ADCCHUD::DrawInteractionPrompt(ADCCCharacterBase* Crawler)
 	FString Prompt;
 	FLinearColor Colour = HeadingColour;
 
-	if (Crawler->IsClimbing())
+	const ADCCClimbPoint* RopeNear = nullptr;
+	if (!Crawler->IsClimbing())
+	{
+		for (TActorIterator<ADCCClimbPoint> It(GetWorld()); It; ++It)
+		{
+			if (It->bRope && It->IsWithinReach(Crawler))
+			{
+				RopeNear = *It;
+				break;
+			}
+		}
+	}
+	if (Crawler->IsOnRope())
+	{
+		Prompt = TEXT("On the rope:  [W] climb   [S] slide down   [E] let go");
+		Colour = BodyColour;
+	}
+	else if (RopeNear)
+	{
+		Prompt = TEXT("[E]  Climb the rope");
+		Colour = FLinearColor(1.0f, 0.86f, 0.55f);
+	}
+	else if (Crawler->IsClimbing())
 	{
 		Prompt = TEXT("Keep holding [LMB] to climb.  Let go to drop.  [RMB] climbs down.");
 		Colour = BodyColour;
@@ -3608,7 +4159,9 @@ void ADCCHUD::DrawStaminaBar(ADCCCharacterBase* Crawler)
 	// Hidden at full stamina unless it is actively being spent. A bar that is
 	// always there while nothing is draining it just teaches players to ignore it.
 	// (Once hunger has bitten off a visible piece, it stays up, so you can see it coming.)
-	if (Fraction >= 0.999f && !Crawler->IsSprinting() && !Crawler->IsClimbing() && Cap > 0.97f)
+	// Full means full up to what hunger allows (2026-11-30: it read as always in use once hunger took a bite). It stays
+	// up on its own only once you are properly hungry, as the warning.
+	if (Fraction >= Cap - 0.01f && !Crawler->IsSprinting() && !Crawler->IsClimbing() && Fed >= 0.45f)
 	{
 		return;
 	}
@@ -3755,6 +4308,19 @@ float ADCCHUD::DrawStats(float X, float Y, ADCCCharacterBase* Crawler)
 			DrawText(FString::Printf(TEXT("Next, at level %d: %s"), Next->Level, Next->Title), DimColour, X, Y);
 			Y += LineHeight;
 		}
+		const int32 HaveLevel = Crawler->Stats ? Crawler->Stats->Level : 1;
+		for (const DCCBasicClasses::FNode& Node : Class->Nodes)
+		{
+			if (Node.Level <= 0 || !Node.Title || !Node.Title[0])
+			{
+				continue;
+			}
+			const bool bKnow = HaveLevel >= Node.Level;
+			const FString Detail = (Node.Line && Node.Line[0]) ? FString::Printf(TEXT("  %s"), Node.Line) : FString();
+			DrawText(FString::Printf(TEXT("Lv %d  %s%s"), Node.Level, Node.Title, *Detail),
+				bKnow ? BodyColour : DimColour, X, Y, nullptr, 0.85f);
+			Y += LineHeight;
+		}
 	}
 	else
 	{
@@ -3762,14 +4328,87 @@ float ADCCHUD::DrawStats(float X, float Y, ADCCCharacterBase* Crawler)
 		Y += LineHeight + 4.0f;
 		const TArray<DCCBasicClasses::FClass>& Classes = DCCBasicClasses::All();
 		const float RowW = 400.0f;
+		auto JobScore = [Crawler](const DCCBasicClasses::FClass& Job)
+		{
+			int32 Score = 0;
+			if (!Crawler->Skills)
+			{
+				return 0;
+			}
+			for (const DCCBasicClasses::FNode& Node : Job.Nodes)
+			{
+				if (!Node.SkillId || !Node.SkillId[0])
+				{
+					continue;
+				}
+				for (const FDCCKnownSkill& Known : Crawler->Skills->KnownSkills)
+				{
+					if (Known.SkillId.ToString().Equals(Node.SkillId, ESearchCase::IgnoreCase))
+					{
+						Score += FMath::Max(1, Known.Rank);
+					}
+				}
+			}
+			return Score;
+		};
+		TArray<int32> Order;
+		Order.Reserve(Classes.Num());
 		for (int32 i = 0; i < Classes.Num(); ++i)
+		{
+			Order.Add(i);
+		}
+		Order.Sort([&](int32 A, int32 B) { return JobScore(Classes[A]) > JobScore(Classes[B]); });
+		TSet<int32> Featured;
+		for (int32 n = 0; n < Order.Num() && Featured.Num() < 2; ++n)
+		{
+			if (JobScore(Classes[Order[n]]) > 0)
+			{
+				Featured.Add(Order[n]);
+			}
+		}
+		const FString Who = Crawler->GetPlayerState() ? Crawler->GetPlayerState()->GetPlayerName() : Crawler->GetName();
+		FRandomStream Offer(GetTypeHash(Who) ^ 0x0DCC2026);
+		TArray<int32> Rest;
+		for (int32 i = 0; i < Classes.Num(); ++i)
+		{
+			if (!Featured.Contains(i))
+			{
+				Rest.Add(i);
+			}
+		}
+		for (int32 n = Rest.Num() - 1; n > 0; --n)
+		{
+			Rest.Swap(n, Offer.RandRange(0, n));
+		}
+		for (int32 n = 0; n < Rest.Num() && Featured.Num() < 4; ++n)
+		{
+			Featured.Add(Rest[n]);
+		}
+		auto DrawJob = [&](int32 i, const TCHAR* Tag)
 		{
 			AddUiHitBox(FVector2D(X, Y), FVector2D(RowW, LineHeight + 4.0f),
 				FName(*FString::Printf(TEXT("Class|%d"), i)), true, 2);
 			DrawRect(Classes[i].Colour * 0.28f, X, Y, RowW, LineHeight + 4.0f);
 			DrawText(Classes[i].Name, Classes[i].Colour, X + 8.0f, Y + 1.0f);
-			DrawText(Classes[i].Blurb, DimColour, X + 148.0f, Y + 1.0f);
+			DrawText(Tag ? FString::Printf(TEXT("%s  %s"), Tag, Classes[i].Blurb) : FString(Classes[i].Blurb), DimColour, X + 148.0f, Y + 1.0f, nullptr, 0.8f);
 			Y += LineHeight + 6.0f;
+		};
+		for (int32 i = 0; i < Classes.Num(); ++i)
+		{
+			if (!Featured.Contains(i))
+			{
+				continue;
+			}
+			const bool bFit = JobScore(Classes[i]) > 0;
+			DrawJob(i, bFit ? TEXT("FITS YOU") : TEXT("ALSO"));
+		}
+		for (int32 i = 0; i < Classes.Num(); ++i)
+		{
+			if (Featured.Contains(i))
+			{
+				continue;
+			}
+			DrawJob(i, nullptr);
 		}
 		DrawText(TEXT("A whole kind of action, not one trick."), DimColour, X, Y);
 		Y += LineHeight;
@@ -3964,6 +4603,27 @@ float ADCCHUD::DrawInventory(float X, float Y, ADCCCharacterBase* Crawler)
 		Y += LineHeight;
 	}
 
+	// KEY ITEMS (2026-12-04): the pet carrier. Zoe: "make sure I can put baby zophie in a carrier". Owning a pet comes with the
+	// carrier; one button puts her in (she stops following you into games) or lets her out again. Kept in the profile.
+	if (const UDCCWalletComponent* Wallet = Crawler->Wallet; Wallet && (Wallet->PetFlags & UDCCWalletComponent::PetHasZophie))
+	{
+		DrawText(TEXT("Key items"), HeadingColour, X, Y);
+		Y += LineHeight;
+		const bool bIn = (Wallet->PetFlags & UDCCWalletComponent::PetZophieCarried) != 0;
+		DrawText(bIn ? TEXT("  Pet Carrier: Lil' Zophie is napping inside.") : TEXT("  Pet Carrier: empty. Lil' Zophie is out with you."),
+			BodyColour, X, Y);
+		Y += LineHeight;
+		const FString Label = bIn ? TEXT("LET HER OUT") : TEXT("PUT HER IN THE CARRIER");
+		float TW = 0.0f, TH = 0.0f;
+		GetTextSize(Label, TW, TH, GEngine->GetSmallFont(), 1.1f);
+		const float BW = TW + 36.0f, BH = 32.0f, BX = X + 16.0f;
+		const FLinearColor Edge(1.0f, 0.75f, 0.85f);
+		DrawStyledRect(FLinearColor(0.16f, 0.1f, 0.13f, 0.95f), BX, Y, BW, BH, 8.0f, Edge);
+		DrawText(Label, Edge, BX + 18.0f, Y + (BH - TH) * 0.5f, GEngine->GetSmallFont(), 1.1f);
+		AddUiHitBox(FVector2D(BX, Y), FVector2D(BW, BH), FName(bIn ? TEXT("PetCarrier|0") : TEXT("PetCarrier|1")), true, 5);
+		Y += BH + 10.0f;
+	}
+
 	UDCCInventoryComponent* Inventory = Crawler->FindComponentByClass<UDCCInventoryComponent>();
 	if (!Inventory)
 	{
@@ -4008,7 +4668,7 @@ float ADCCHUD::DrawInventory(float X, float Y, ADCCCharacterBase* Crawler)
 	if (!Inventory->StowedRemains.IsEmpty())
 	{
 		Y += 4.0f;
-		DrawText(TEXT("  Stowed remains (click to empty)"), HeadingColour, X, Y);
+		DrawText(TEXT("  Stowed remains (click to dump in front of you)"), HeadingColour, X, Y);
 		Y += LineHeight;
 
 		for (int32 Index = 0; Index < Inventory->StowedRemains.Num(); ++Index)
@@ -4199,7 +4859,7 @@ void ADCCHUD::DrawHotbar(ADCCCharacterBase* Crawler)
 			Detail = FString::Printf(TEXT("%.0fs"), E.Cooldown);
 			DetailColour = FLinearColor(0.90f, 0.55f, 0.45f);
 		}
-		else if (E.Kind == EDCCBelt::Lamp || E.Kind == EDCCBelt::BodyCam)
+		else if (E.Kind == EDCCBelt::Lamp || E.Kind == EDCCBelt::BodyCam || E.Kind == EDCCBelt::Torch)
 		{
 			Detail = E.bOn ? (E.Kind == EDCCBelt::BodyCam ? TEXT("REC") : TEXT("on")) : TEXT("off");
 			DetailColour = E.bOn ? (E.Kind == EDCCBelt::BodyCam ? FLinearColor(1.0f, 0.35f, 0.3f) : FLinearColor(1.0f, 0.85f, 0.55f)) : DimColour;
@@ -4256,6 +4916,11 @@ void ADCCHUD::DrawInspectedGear(ADCCCharacterBase* Crawler)
 
 	// Left of the conversation menu, which sits on the right - the two are read
 	// together, so they must not overlap.
+	if (Crawler->IsTrading())
+	{
+		DrawTradePanel(Crawler, Subject, Canvas->SizeX - 380.0f - 520.0f - 40.0f, Canvas->SizeY * 0.5f - 200.0f);
+		return;
+	}
 	constexpr float PanelW = 330.0f;
 	const float X = Canvas->SizeX - 380.0f - PanelW - 40.0f;
 	float Y = Canvas->SizeY * 0.5f - 120.0f;
@@ -4270,8 +4935,7 @@ void ADCCHUD::DrawInspectedGear(ADCCCharacterBase* Crawler)
 
 	const float PanelH = Lines * LineHeight + 24.0f;
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.5f), X - 14.0f, Y - 14.0f, PanelW + 28.0f, PanelH + 12.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 12.0f, PanelW + 24.0f, PanelH + 8.0f);
+	DrawPolishedPanel(X - 12.0f, Y - 12.0f, PanelW + 24.0f, PanelH + 8.0f);
 
 	const FString Name = Subject->DisplayName.IsEmpty()
 		? Subject->GetActorNameOrLabel()
@@ -4346,9 +5010,10 @@ void ADCCHUD::DrawInteractionMenu(ADCCCharacterBase* Crawler)
 	{
 		if (const ADCCCharacterBase* Pending = Crawler->GetPendingTalkTarget())
 		{
-			const FString Name = Pending->DisplayName.IsEmpty()
+			FString Name = Pending->DisplayName.IsEmpty()
 				? Pending->GetActorNameOrLabel()
 				: Pending->DisplayName.ToString();
+			Name.Split(TEXT("\n"), &Name, nullptr); // a rival's tag is "Name / ROLE / job": the name alone here
 
 			const FString Prompt = FString::Printf(TEXT("Press E again to talk to %s"), *Name);
 
@@ -4380,16 +5045,27 @@ void ADCCHUD::DrawInteractionMenu(ADCCCharacterBase* Crawler)
 	const float X = Canvas->SizeX - PanelW - 40.0f;
 	float Y = Canvas->SizeY * 0.5f - (Options.Num() * LineHeight) * 0.5f;
 
-	const float PanelH = (Options.Num() + 3) * LineHeight + 16.0f;
-
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), X - 14.0f, Y - 34.0f, PanelW + 28.0f, PanelH + 12.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
-
-	const FString Name = Target->DisplayName.IsEmpty()
+	// A rival's tag is several lines ("Wren / LINE COACH / lowers a rope"): drawn as one, the extra lines ran down over
+	// the options (2026-11-30). The name on its own line, the rest dim on one line under it.
+	FString Name = Target->DisplayName.IsEmpty()
 		? Target->GetActorNameOrLabel()
 		: Target->DisplayName.ToString();
+	TArray<FString> NameLines;
+	Name.ParseIntoArrayLines(NameLines, /*CullEmpty=*/true);
+	Name = NameLines.Num() > 0 ? NameLines[0] : Name;
+	NameLines.RemoveAt(0, FMath::Min(1, NameLines.Num()));
+	const FString RoleLine = FString::Join(NameLines, TEXT("  ·  "));
+	const float RoleLineH = RoleLine.IsEmpty() ? 0.0f : LineHeight;
 
-	DrawText(Name, HeadingColour, X, Y - 26.0f);
+	const float PanelH = (Options.Num() + 3) * LineHeight + 16.0f + RoleLineH;
+
+	DrawPolishedPanel(X - 12.0f, Y - 32.0f - RoleLineH, PanelW + 24.0f, PanelH + 8.0f);
+
+	DrawText(Name, HeadingColour, X, Y - 26.0f - RoleLineH);
+	if (!RoleLine.IsEmpty())
+	{
+		DrawText(RoleLine, DimColour, X, Y - 26.0f, nullptr, 0.85f);
+	}
 	Y += 4.0f;
 
 	for (int32 Index = 0; Index < Options.Num(); ++Index)
@@ -4465,8 +5141,7 @@ void ADCCHUD::DrawNPCInteractionMenu(ADCCCharacterBase* Crawler)
 
 	const float PanelH = (RowCount + 3) * LineHeight + 16.0f;
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), X - 14.0f, Y - 34.0f, PanelW + 28.0f, PanelH + 12.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
+	DrawPolishedPanel(X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
 
 	const FString Name = Target->DisplayName.IsEmpty()
 		? Target->GetActorNameOrLabel()
@@ -4557,6 +5232,8 @@ void ADCCHUD::DrawNPCInteractionMenu(ADCCCharacterBase* Crawler)
 			case EDCCNPCInteractionOption::RaceBet: Label = TEXT("Bet and start the race"); break;
 			case EDCCNPCInteractionOption::PlayGame: Label = TEXT("Play game"); break;
 			case EDCCNPCInteractionOption::RequestRules: Label = TEXT("Request rules"); break;
+			case EDCCNPCInteractionOption::Pockets: Label = TEXT("Look at what they carry"); break;
+			case EDCCNPCInteractionOption::PickPocket: Label = TEXT("Pick their pocket"); break;
 			default: break;
 			}
 
@@ -4787,8 +5464,7 @@ void ADCCHUD::DrawLootMenu(ADCCCharacterBase* Crawler)
 
 	const float PanelH = (RowCount + 3) * LineHeight + 16.0f;
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), X - 14.0f, Y - 34.0f, PanelW + 28.0f, PanelH + 12.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
+	DrawPolishedPanel(X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
 
 	DrawText(Source->GetLootSourceName().ToString(), HeadingColour, X, Y - 26.0f);
 	Y += 4.0f;
@@ -4895,19 +5571,45 @@ void ADCCHUD::DrawReactions()
 	}
 }
 
+int32 ADCCHUD::EmoteWheelPick(const ADCCCharacterBase* Crawler) const
+{
+	if (!Crawler)
+	{
+		return -1;
+	}
+	const int32 Inner = DCCReactions::Count - 1;
+	const int32 Outer = ADCCCharacterBase::EmoteCameraRows + Crawler->EmoteAnimations.Num();
+	const float Dist = EmoteWheelCursor.Size();
+	if (Dist < 45.0f)
+	{
+		return -1;
+	}
+	// Clockwise from straight up (Y up is mouse up).
+	float Angle = FMath::RadiansToDegrees(FMath::Atan2(EmoteWheelCursor.X, EmoteWheelCursor.Y));
+	Angle = FMath::Fmod(Angle + 360.0f, 360.0f);
+	const bool bOuter = Dist >= 150.0f && Outer > 0;
+	const int32 Slices = bOuter ? Outer : Inner;
+	if (Slices <= 0)
+	{
+		return -1;
+	}
+	const int32 Slice = FMath::FloorToInt((Angle + 180.0f / Slices) / (360.0f / Slices)) % Slices;
+	return bOuter ? Inner + Slice : Slice;
+}
+
+// The emote wheel (2026-11-30): reactions round the inner ring, the two cameras and the moves round the outer one. Hold B,
+// flick toward one, let go. The gold dot shows where the flick has got to.
 void ADCCHUD::DrawEmoteMenu(ADCCCharacterBase* Crawler)
 {
-	if (!Crawler || !Canvas || !Crawler->IsEmoteMenuOpen())
+	if (!Crawler || !Canvas || !Crawler->IsEmoteMenuOpen() || !GEngine)
 	{
 		return;
 	}
-
-	// Reactions first (a bubble, sometimes a move), then the moves themselves (2026-11-16).
 	const TArray<TObjectPtr<UAnimationAsset>>& Emotes = Crawler->EmoteAnimations;
-	const int32 ReactionRows = DCCReactions::Count - 1;
+	const int32 Inner = DCCReactions::Count - 1;
+	const int32 Cameras = ADCCCharacterBase::EmoteCameraRows;
+	const int32 Outer = Cameras + Emotes.Num();
 	const int32 Selected = Crawler->GetEmoteMenuIndex();
-	const int32 CameraRows = ADCCCharacterBase::EmoteCameraRows;
-	const int32 RowCount = ReactionRows + CameraRows + Emotes.Num();
 	// "A_DCC_HW_BoomDance" reads as "Boom Dance".
 	auto MoveName = [](const UAnimationAsset* Asset) -> FString
 	{
@@ -4930,55 +5632,56 @@ void ADCCHUD::DrawEmoteMenu(ADCCCharacterBase* Crawler)
 		}
 		return Spaced;
 	};
+	const float Scale = FMath::Clamp(Canvas->SizeY / 1080.0f, 0.75f, 2.0f);
+	const FVector2D Mid(Canvas->SizeX * 0.5f, Canvas->SizeY * 0.5f);
+	UFont* Font = GEngine->GetSmallFont();
 
-	constexpr float PanelW = 340.0f;
-	const float X = (Canvas->SizeX - PanelW) * 0.5f;
-	float Y = Canvas->SizeY * 0.5f - (RowCount * LineHeight) * 0.5f;
-
-	const float PanelH = (RowCount + 3) * LineHeight + 16.0f;
-
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), X - 14.0f, Y - 34.0f, PanelW + 28.0f, PanelH + 12.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
-
-	DrawText(TEXT("Play to the crowd"), HeadingColour, X, Y - 26.0f);
-	Y += 4.0f;
-
-	for (int32 Index = 0; Index < RowCount; ++Index)
+	// Two faint rings, so the inner and outer choices read as rings.
+	auto Ring = [&](float Radius, const FLinearColor& Colour)
 	{
-		const bool bSelected = Index == Selected;
-		if (bSelected)
+		for (int32 i = 0; i < 64; ++i)
 		{
-			DrawRect(FLinearColor(0.16f, 0.18f, 0.26f, 0.9f), X - 6.0f, Y - 1.0f, PanelW + 4.0f, LineHeight);
+			const float A = 2.0f * PI * i / 64.0f;
+			DrawRect(Colour, Mid.X + FMath::Sin(A) * Radius * Scale - 2.0f, Mid.Y - FMath::Cos(A) * Radius * Scale - 2.0f, 4.0f, 4.0f);
 		}
+	};
+	Ring(45.0f, FLinearColor(1, 1, 1, 0.3f));
+	Ring(150.0f, FLinearColor(1, 1, 1, 0.3f));
 
-		if (Index < ReactionRows)
+	auto Tile = [&](int32 Index, int32 Count, int32 k, float Radius, const FString& Label, UTexture2D* Icon)
+	{
+		const float A = 2.0f * PI * k / FMath::Max(1, Count);
+		const FVector2D At(Mid.X + FMath::Sin(A) * Radius * Scale, Mid.Y - FMath::Cos(A) * Radius * Scale);
+		const bool bSel = Index == Selected;
+		float W = 0.0f, H = 0.0f;
+		GetTextSize(Label, W, H, Font, 1.0f);
+		const float IconSize = Icon ? 30.0f * Scale : 0.0f;
+		const float BoxW = FMath::Max(W, IconSize) + 16.0f, BoxH = H + IconSize + 10.0f;
+		DrawRect(bSel ? FLinearColor(0.85f, 0.62f, 0.2f, 0.95f) : FLinearColor(0.03f, 0.04f, 0.08f, 0.85f), At.X - BoxW * 0.5f, At.Y - BoxH * 0.5f, BoxW, BoxH);
+		if (Icon)
 		{
-			// A reaction: its bubble, then its name.
-			if (UTexture2D* Icon = DCCReactions::Icon(uint8(Index + 1)))
-			{
-				DrawTexture(Icon, X + 14.0f, Y - 3.0f, LineHeight + 4.0f, LineHeight + 4.0f, 0.0f, 0.0f, 1.0f, 1.0f, FLinearColor::White, BLEND_Translucent);
-			}
-			DrawText(FString::Printf(TEXT("%s"), bSelected ? TEXT(">") : TEXT(" ")), FLinearColor(1.0f, 0.92f, 0.70f), X, Y);
-			DrawText(DCCReactions::Info(uint8(Index + 1)).Name, bSelected ? FLinearColor(1.0f, 0.92f, 0.70f) : BodyColour, X + 44.0f, Y);
+			DrawTexture(Icon, At.X - IconSize * 0.5f, At.Y - BoxH * 0.5f + 4.0f, IconSize, IconSize, 0.0f, 0.0f, 1.0f, 1.0f, FLinearColor::White, BLEND_Translucent);
 		}
-		else if (Index < ReactionRows + CameraRows)
-		{
-			// The cameras (they had their own keys, C and X, until 2026-11-16).
-			const FString Label = Index == ReactionRows ? FString(TEXT("Photo pose (take a selfie)"))
-				: FString::Printf(TEXT("Selfie camera: %s"), Crawler->IsFacingCamera() ? TEXT("on") : TEXT("off"));
-			DrawText(FString::Printf(TEXT("%s %s"), bSelected ? TEXT(">") : TEXT(" "), *Label),
-				bSelected ? FLinearColor(1.0f, 0.92f, 0.70f) : FLinearColor(0.75f, 0.9f, 1.0f), X + 44.0f, Y);
-		}
-		else
-		{
-			DrawText(FString::Printf(TEXT("%s %s"), bSelected ? TEXT(">") : TEXT(" "), *MoveName(Emotes[Index - ReactionRows - CameraRows])),
-				bSelected ? FLinearColor(1.0f, 0.92f, 0.70f) : BodyColour, X + 44.0f, Y);
-		}
-		Y += LineHeight;
+		DrawText(Label, bSel ? FLinearColor(0.05f, 0.04f, 0.03f) : BodyColour, At.X - W * 0.5f, At.Y - BoxH * 0.5f + IconSize + 5.0f, Font, 1.0f);
+	};
+	for (int32 k = 0; k < Inner; ++k)
+	{
+		Tile(k, Inner, k, 95.0f, DCCReactions::Info(uint8(k + 1)).Name, DCCReactions::Icon(uint8(k + 1)));
 	}
-
-	Y += 6.0f;
-	DrawText(TEXT("Wheel to choose  ·  E to perform  ·  Esc / B to leave"), DimColour, X, Y);
+	for (int32 k = 0; k < Outer; ++k)
+	{
+		const FString Label = k == 0 ? FString(TEXT("Selfie"))
+			: k == 1 ? FString::Printf(TEXT("Face cam %s"), Crawler->IsFacingCamera() ? TEXT("off") : TEXT("on"))
+			: MoveName(Emotes[k - Cameras]);
+		Tile(Inner + k, Outer, k, 225.0f, Label, nullptr);
+	}
+	// Where the flick has got to.
+	DrawRect(FLinearColor(1.0f, 0.92f, 0.70f), Mid.X + EmoteWheelCursor.X * Scale - 5.0f, Mid.Y - EmoteWheelCursor.Y * Scale - 5.0f, 10.0f, 10.0f);
+	const FString Hint = bEmoteWheelHeld ? FString(TEXT("Flick toward one and let go of B.  Let go in the middle to cancel."))
+		: FString(TEXT("Wheel to choose  -  E to perform  -  Esc to leave"));
+	float HW = 0.0f, HH = 0.0f;
+	GetTextSize(Hint, HW, HH, Font, 1.0f);
+	DrawText(Hint, DimColour, Mid.X - HW * 0.5f, Mid.Y + 280.0f * Scale, Font, 1.0f);
 }
 
 void ADCCHUD::DrawOathgateMenu(ADCCCharacterBase* Crawler)
@@ -5003,8 +5706,7 @@ void ADCCHUD::DrawOathgateMenu(ADCCCharacterBase* Crawler)
 
 	const float PanelH = (RowCount + 3) * LineHeight + 16.0f;
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), X - 14.0f, Y - 34.0f, PanelW + 28.0f, PanelH + 12.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
+	DrawPolishedPanel(X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
 
 	DrawText(TEXT("Enter the gate?"), HeadingColour, X, Y - 26.0f);
 	Y += 4.0f;
@@ -5062,8 +5764,7 @@ void ADCCHUD::DrawVendorMenu(ADCCCharacterBase* Crawler)
 		float Y = Canvas->SizeY * 0.5f - (RowCount * LineHeight) * 0.5f;
 		const float PanelH = (RowCount + 3) * LineHeight + 16.0f;
 
-		DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), X - 14.0f, Y - 34.0f, PanelW + 28.0f, PanelH + 12.0f);
-		DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
+		DrawPolishedPanel(X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
 
 		DrawText(bResolved ? *Def.DisplayName.ToString() : TEXT("Drink"), HeadingColour, X, Y - 26.0f);
 		Y += 4.0f;
@@ -5096,8 +5797,7 @@ void ADCCHUD::DrawVendorMenu(ADCCCharacterBase* Crawler)
 	float Y = Canvas->SizeY * 0.5f - (RowCount * LineHeight) * 0.5f;
 	const float PanelH = (RowCount + 3) * LineHeight + 16.0f;
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), X - 14.0f, Y - 34.0f, PanelW + 28.0f, PanelH + 12.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.90f), X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
+	DrawPolishedPanel(X - 12.0f, Y - 32.0f, PanelW + 24.0f, PanelH + 8.0f);
 
 	DrawText(FString::Printf(TEXT("%s (%dg)"), *Vendor->DisplayName.ToString(), Gold), HeadingColour, X, Y - 26.0f);
 	Y += 4.0f;
@@ -5258,8 +5958,7 @@ float ADCCHUD::DrawFeed(float X, float Y)
 	// background elsewhere in this file doesn't have.
 	const float PanelWidth = 460.0f;
 	const float PanelHeight = (FeedLineCount + 1) * LineHeight + 6.0f;
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.5f), X - 10.0f, Y - 10.0f, PanelWidth + 20.0f, PanelHeight + 20.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.78f), X - 8.0f, Y - 8.0f, PanelWidth + 16.0f, PanelHeight + 16.0f);
+	DrawPolishedPanel(X - 8.0f, Y - 8.0f, PanelWidth + 16.0f, PanelHeight + 16.0f);
 
 	DrawText(FString::Printf(TEXT("Log: %s   [L] cycle   [K] minimize"), *GetFeedFilterLabel()), DimColour, X, Y);
 	Y += LineHeight;
@@ -5333,8 +6032,7 @@ void ADCCHUD::DrawRollBreakdown(ADCCCharacterBase* LocalCrawler)
 	const float PanelX = Canvas->SizeX - PanelW - 40.0f;
 	const float PanelY = 120.0f;
 
-	DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.5f), PanelX - 10.0f, PanelY - 10.0f, PanelW + 20.0f, PanelH + 20.0f);
-	DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.92f), PanelX - 8.0f, PanelY - 8.0f, PanelW + 16.0f, PanelH + 16.0f);
+	DrawPolishedPanel(PanelX - 8.0f, PanelY - 8.0f, PanelW + 16.0f, PanelH + 16.0f);
 
 	float Y = PanelY;
 	DrawText(FString::Printf(TEXT("%s  -  click the roll again to close"), AbilityNames[AbilityIndex]), HeadingColour, PanelX, Y);
@@ -5645,8 +6343,10 @@ float ADCCHUD::DrawSocial(float X, float Y, ADCCCharacterBase* Crawler)
 	auto Button = [this](float BX, float BY, float W, const FString& Label, const FString& Command)
 	{
 		AddUiHitBox(FVector2D(BX, BY), FVector2D(W, 18.0f), FName(*Command), true, 3);
-		DrawRect(FLinearColor(0.10f, 0.12f, 0.16f, 0.9f), BX, BY, W, 18.0f);
-		DrawText(Label, HeadingColour, BX + 4.0f, BY);
+		const DCCLook::FLook& K = DCCLook::Get();
+		DrawRect(FLinearColor(K.Accent.R, K.Accent.G, K.Accent.B, 0.35f), BX - 1.0f, BY - 1.0f, W + 2.0f, 20.0f);
+		DrawRect(K.Card, BX, BY, W, 18.0f);
+		DrawText(Label, HeadingColour, BX + 6.0f, BY);
 	};
 
 	const FString Key = Crawler && Crawler->GetPlayerState()
@@ -5792,7 +6492,24 @@ float ADCCHUD::DrawSocial(float X, float Y, ADCCCharacterBase* Crawler)
 		++Rows;
 	}
 
-	Y += 4.0f;
+	if (MenuColumn2X > 0.0f)
+	{
+		X = MenuColumn2X; // inside the Steel window: friends and the chatter in the second column
+		Y = MenuColumnTopY;
+	}
+	else
+	{
+		Y += 4.0f;
+	}
+	// The audience's chat, as a dropdown (2026-11-28, Zoe: "a dropdown button to let you view the chatter messages as
+	// they scroll past"). While it is open the chatter keeps arriving (see bChatterShown in DrawHUDContents).
+	Button(X, Y, 150.0f, bSocialChatterOpen ? TEXT("CHATTER  (hide)") : TEXT("CHATTER  (show)"), TEXT("Soc|Chatter"));
+	Y += LineHeight + 6.0f;
+	if (bSocialChatterOpen)
+	{
+		Y = DrawChannelMessages(X, Y, EDCCChatChannel::Chatter, nullptr, 12);
+		Y += 8.0f;
+	}
 	DrawText(TEXT("FRIENDS"), HeadingColour, X, Y);
 	Y += LineHeight;
 	static const TCHAR* Roster[] = { TEXT("Zoe"), TEXT("Scott"), TEXT("CJ"), TEXT("Marcel"), TEXT("Vaughn"), TEXT("Kyle") };
@@ -5973,6 +6690,7 @@ bool ADCCHUD::IsMenuTabUnlocked(EDCCMenuTab Tab) const
 	case EDCCMenuTab::Whispers:     return false;
 	case EDCCMenuTab::Settings:     return true; // your own keys are always yours to change
 	case EDCCMenuTab::Social:       return true;
+	case EDCCMenuTab::Crawlers:     return true;
 	default:                        return IsHudFeatureUnlocked(EDCCHudFeature::MenuSocial);
 	}
 }
@@ -6309,6 +7027,34 @@ void ADCCHUD::ShowCharacterSheet(bool bShow)
 				WeakHud->ToggleMenu();
 			}
 		};
+		CharacterSheet->OnHudCommand = [WeakHud](FName Command)
+		{
+			if (WeakHud.IsValid())
+			{
+				WeakHud->NotifyHitBoxClick(Command);
+			}
+		};
+		CharacterSheet->OnQuickActions = [WeakHud](TArray<TPair<FString, FString>>& Out, FString& Hint)
+		{
+			if (WeakHud.IsValid())
+			{
+				WeakHud->GetQuickActions(Out, Hint);
+			}
+		};
+		CharacterSheet->OnOpenLootBoxes = [WeakHud]()
+		{
+			if (WeakHud.IsValid())
+			{
+				if (WeakHud->IsMenuVisible())
+				{
+					WeakHud->ToggleMenu();
+				}
+				if (!WeakHud->IsLootBoxScreenOpen())
+				{
+					WeakHud->ToggleLootBoxScreen();
+				}
+			}
+		};
 	}
 	CharacterSheet->AddToViewport(40);
 }
@@ -6576,9 +7322,8 @@ void ADCCHUD::ApplyCursorForOpenPanels()
 	}
 
 	const bool bParty = IsSessionMenuOpen();
-	const bool bVoting = (RoundOver && RoundOver->IsInViewport()) || (CageVote && CageVote->IsInViewport()) || (StarterKit && StarterKit->IsInViewport());
-	const bool bWantsCursor = bParty || bShowMenu || bShowAdminPanel || bLootScreenOpen || bVoting || SummonTube >= 0 || bCursorForDowned
-		|| bScratchOpen || bTenOpen;
+	const bool bWantsCursor = WantsCursorNow();
+	bCursorWanted = bWantsCursor;
 
 	PlayerOwner->bShowMouseCursor = bWantsCursor;
 	PlayerOwner->bEnableClickEvents = bWantsCursor;
@@ -6902,13 +7647,38 @@ void ADCCHUD::DrawLiveAudience()
 		const float Age = Now - Message->TimeSeconds;
 		const float A = FMath::Clamp((30.0f - Age) / 6.0f, 0.0f, 1.0f) * 0.92f;
 		const FString Handle = Message->SenderName.Left(16);
-		FString Body = Message->bModerated ? FString(TEXT("[removed by a moderator]")) : Message->Text.ToString();
-		if (Body.Len() > 40) { Body = Body.Left(38) + TEXT(".."); }
 		DrawRect(FLinearColor(0.03f, 0.02f, 0.06f, 0.55f * A), X, Y - 1.0f, W, 20.0f);
 		float HW = 0.0f, HH = 0.0f;
 		GetTextSize(Handle + TEXT(":"), HW, HH, Small, 0.8f);
 		DrawText(Handle + TEXT(":"), FLinearColor(0.6f, 0.85f, 1.0f, A), X + 6.0f, Y + 2.0f, Small, 0.8f);
-		DrawText(Body, FLinearColor(0.95f, 0.95f, 1.0f, A), X + 10.0f + HW, Y + 2.0f, Small, 0.8f);
+		// Word by word, so ":BORANT_W:" and the other chat emotes show as their picture, not their name (2026-11-28).
+		{
+			TArray<FString> Words;
+			Message->Text.ToString().ParseIntoArray(Words, TEXT(" "), true);
+			float CX = X + 10.0f + HW;
+			for (const FString& Word : Words)
+			{
+				if (CX > X + W - 12.0f)
+				{
+					break;
+				}
+				if (UTexture2D* Emote = DCCChatter::FindEmoteIcon(Word))
+				{
+					DrawTexture(Emote, CX, Y, 18.0f, 18.0f, 0.0f, 0.0f, 1.0f, 1.0f, FLinearColor(1.0f, 1.0f, 1.0f, A), BLEND_Translucent);
+					CX += 21.0f;
+					continue;
+				}
+				float WW = 0.0f, WH = 0.0f;
+				GetTextSize(Word, WW, WH, Small, 0.8f);
+				if (CX + WW > X + W - 6.0f)
+				{
+					DrawText(TEXT(".."), FLinearColor(0.95f, 0.95f, 1.0f, A), CX, Y + 2.0f, Small, 0.8f);
+					break;
+				}
+				DrawText(Word, FLinearColor(0.95f, 0.95f, 1.0f, A), CX, Y + 2.0f, Small, 0.8f);
+				CX += WW + 4.0f;
+			}
+		}
 	}
 }
 
@@ -7627,24 +8397,7 @@ void ADCCHUD::DrawArcadeStatus()
 	{
 		return;
 	}
-	// The boss bar: a long segmented bar low in the middle of the screen, the boss's name over it.
-	if (!Arena->BossName.IsEmpty() && Arena->BossHealth >= 0.0f)
-	{
-		const float BarW = FMath::Min(720.0f, Canvas->SizeX * 0.5f), BarH = 16.0f;
-		const float BX = (Canvas->SizeX - BarW) * 0.5f, BY = Canvas->SizeY * 0.86f - 78.0f;
-		const float Fill = FMath::Clamp(Arena->BossHealth, 0.0f, 1.0f);
-		DrawRect(FLinearColor(0.0f, 0.0f, 0.0f, 0.7f), BX - 3.0f, BY - 3.0f, BarW + 6.0f, BarH + 6.0f);
-		DrawRect(FLinearColor(0.25f, 0.08f, 0.35f, 0.9f), BX, BY, BarW, BarH);
-		DrawRect(FMath::Lerp(FLinearColor(1.0f, 0.25f, 0.35f), FLinearColor(0.7f, 0.35f, 1.0f), Fill), BX, BY, BarW * Fill, BarH);
-		for (const float Mark : { 0.33f, 0.66f })
-		{
-			DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.55f), BX + BarW * Mark - 1.0f, BY - 3.0f, 2.0f, BarH + 6.0f);
-		}
-		float NW = 0.0f, NH = 0.0f;
-		UFont* Medium = GEngine->GetMediumFont();
-		GetTextSize(Arena->BossName, NW, NH, Medium, 1.0f);
-		DrawText(Arena->BossName, FLinearColor(0.92f, 0.82f, 1.0f), (Canvas->SizeX - NW) * 0.5f, BY - NH - 6.0f, Medium, 1.0f);
-	}
+	// The boss bar is the boss battle HUD now (UI/DCCHUD_Boss.cpp), fed by ADCCArcadeArena::GetBossPanel.
 	DrawSeriesQuestBanner(Arena->GetGameId());
 	// Gate Run's contracts (2026-11-22): three side goals for XP and tickets, top right, ticked off as they land.
 	if (const ADCCArcadeGate* Gate = Cast<ADCCArcadeGate>(Arena))
@@ -7694,6 +8447,11 @@ void ADCCHUD::DrawArcadeStatus()
 		return;
 	}
 
+	if (bBossPanelUp)
+	{
+		DrawArcadeTip(Arena); // the boss panel has the strip's slot
+		return;
+	}
 	UFont* Large = GEngine->GetLargeFont();
 	UFont* Small = GEngine->GetSmallFont();
 
@@ -8339,9 +9097,39 @@ void ADCCHUD::PollRemappableKeys()
 	{
 		return;
 	}
-	if (Pressed(DCCControls::Reactions))
+	// The emote wheel (2026-11-30, Zoe: "hold b and drag a direction on the wheel"): hold the key, flick the mouse toward a
+	// slice, let go to play it. Letting go in the middle plays nothing. The camera does not turn while the wheel is up.
 	{
-		Crawler->ToggleEmoteMenu();
+		const FKey WheelKey = DCCControls::Get(DCCControls::Reactions);
+		const bool bDown = WheelKey.IsValid() && PlayerOwner->IsInputKeyDown(WheelKey);
+		if (bDown && !bEmoteWheelHeld)
+		{
+			bEmoteWheelHeld = true;
+			EmoteWheelCursor = FVector2D::ZeroVector;
+			Crawler->OpenEmoteWheel();
+			PlayerOwner->SetIgnoreLookInput(true);
+		}
+		else if (bDown && bEmoteWheelHeld)
+		{
+			float DX = 0.0f, DY = 0.0f;
+			PlayerOwner->GetInputMouseDelta(DX, DY);
+			EmoteWheelCursor += FVector2D(DX, DY) * 7.0f;
+			if (EmoteWheelCursor.Size() > 250.0f)
+			{
+				EmoteWheelCursor = EmoteWheelCursor.GetSafeNormal() * 250.0f;
+			}
+			Crawler->SetEmoteMenuIndex(EmoteWheelPick(Crawler));
+		}
+		else if (!bDown && bEmoteWheelHeld)
+		{
+			bEmoteWheelHeld = false;
+			PlayerOwner->ResetIgnoreLookInput();
+			if (Crawler->IsEmoteMenuOpen())
+			{
+				Crawler->SetEmoteMenuIndex(EmoteWheelPick(Crawler));
+				Crawler->ConfirmEmote();
+			}
+		}
 	}
 	for (uint8 n = 0; n < 8; ++n)
 	{
@@ -8363,19 +9151,33 @@ float ADCCHUD::DrawSettingsTab(float X, float Y, ADCCCharacterBase* Crawler)
 	auto Button = [this, Row](float BX, float BY, float W, const FString& Label, const FString& Command, bool bHot)
 	{
 		AddUiHitBox(FVector2D(BX, BY), FVector2D(W, Row - 4.0f), FName(*(FString(TEXT("Set|")) + Command)), true, 3);
-		DrawRect(bHot ? FLinearColor(0.85f, 0.70f, 0.20f, 0.95f) : FLinearColor(0.42f, 0.44f, 0.52f, 0.6f), BX - 1.0f, BY - 1.0f, W + 2.0f, Row - 2.0f);
-		DrawRect(bHot ? FLinearColor(0.22f, 0.18f, 0.06f, 0.95f) : FLinearColor(0.08f, 0.10f, 0.14f, 0.95f), BX, BY, W, Row - 4.0f);
-		DrawText(Label, bHot ? FLinearColor(1.0f, 0.92f, 0.70f) : BodyColour, BX + 6.0f, BY + 1.0f);
+		// The look's own colours (Steel since 2026-11-28): an accent edge, the accent filled when it is the pick.
+		const DCCLook::FLook& K = DCCLook::Get();
+		DrawRect(bHot ? K.Accent : FLinearColor(K.Accent.R, K.Accent.G, K.Accent.B, 0.35f), BX - 1.0f, BY - 1.0f, W + 2.0f, Row - 2.0f);
+		DrawRect(bHot ? K.Accent : K.Card, BX, BY, W, Row - 4.0f);
+		DrawText(Label, bHot ? FLinearColor(0.05f, 0.04f, 0.03f) : BodyColour, BX + 6.0f, BY + 1.0f);
 	};
+
+	DrawText(TEXT("VOLUME"), HeadingColour, X, Y);
+	Y += LineHeight;
+	{
+		const int32 Volume = VolumeIndex();
+		const TCHAR* Names[] = { TEXT("OFF"), TEXT("LOW"), TEXT("MED"), TEXT("HIGH"), TEXT("FULL") };
+		for (int32 i = 0; i < 5; ++i)
+		{
+			Button(X + i * 88.0f, Y, 80.0f, Names[i], FString::Printf(TEXT("Vol|%d"), i), Volume == i);
+		}
+	}
+	Y += Row + 4.0f;
 
 	DrawText(TEXT("LOOK"), HeadingColour, X, Y);
 	Y += LineHeight;
 	{
 		const int32 Style = UiStyle();
-		const TCHAR* Names[] = { TEXT("GLASS"), TEXT("NEON"), TEXT("BROADCAST") };
-		for (int32 i = 0; i < 3; ++i)
+		const TCHAR* Names[] = { TEXT("GLASS"), TEXT("NEON"), TEXT("BROADCAST"), TEXT("STEEL") };
+		for (int32 i = 0; i < 4; ++i)
 		{
-			Button(X + i * 112.0f, Y, 104.0f, Names[i], FString::Printf(TEXT("Style|%d"), i), Style == i);
+			Button(X + i * 100.0f, Y, 94.0f, Names[i], FString::Printf(TEXT("Style|%d"), i), Style == i);
 		}
 	}
 	Y += Row + 4.0f;
@@ -8423,7 +9225,15 @@ float ADCCHUD::DrawSettingsTab(float X, float Y, ADCCCharacterBase* Crawler)
 	Button(X, Y, 220.0f, bShowAllQuickKeys ? FString(TEXT("Hide unused quick reactions")) : FString(TEXT("Set keys for quick reactions")), TEXT("QuickAll|0"), false);
 	Y += Row;
 
-	Y += SectionGap;
+	if (MenuColumn2X > 0.0f)
+	{
+		X = MenuColumn2X; // inside the Steel window: reactions and the rest in the second column
+		Y = MenuColumnTopY;
+	}
+	else
+	{
+		Y += SectionGap;
+	}
 	DrawText(TEXT("REACTIONS"), HeadingColour, X, Y);
 	Y += LineHeight;
 	DrawText(TEXT("What pops over your head, and what you do, when..."), DimColour, X, Y);
@@ -8523,6 +9333,11 @@ void ADCCHUD::HandleSettingsClick(const FString& Command)
 		SetMenuSize(Index);
 		return;
 	}
+	if (Kind == TEXT("Vol"))
+	{
+		SetVolume(Index, GetWorld());
+		return;
+	}
 	if (Kind == TEXT("QuickAll"))
 	{
 		bShowAllQuickKeys = !bShowAllQuickKeys;
@@ -8567,6 +9382,8 @@ void ADCCHUD::HandleSettingsClick(const FString& Command)
 			? NSLOCTEXT("DCC", "UiNeon", "Neon Arcade.")
 			: Index == 2
 			? NSLOCTEXT("DCC", "UiBroadcast", "Broadcast.")
+			: Index == 3
+			? NSLOCTEXT("DCC", "UiSteel", "Steel.")
 			: NSLOCTEXT("DCC", "UiCrystal", "System glass."));
 	}
 	else if (Kind == TEXT("Reset"))
@@ -8904,6 +9721,8 @@ void ADCCHUD::DrawSummon(const ADCCArcadeLobby* Lobby)
 	UFont* Medium = GEngine->GetMediumFont();
 	UFont* Large = GEngine->GetLargeFont();
 	const int32 Podium = Lobby->PodiumNear(Me->GetActorLocation());
+	const int32 Tickets = Me->Wallet ? Me->Wallet->Tickets : 0;
+	const int32 FreePulls = Me->Wallet ? Me->Wallet->FreePulls : 0;
 	if (SummonTube >= 0 && Podium != SummonTube)
 	{
 		ToggleSummonPanel(SummonTube); // walked away
@@ -8914,7 +9733,9 @@ void ADCCHUD::DrawSummon(const ADCCArcadeLobby* Lobby)
 	// Standing at a podium with the panel closed: say how.
 	if (Podium >= 0 && SummonTube < 0)
 	{
-		const FString Prompt = FString::Printf(TEXT("E: SUMMON A FRIEND   (%d tickets)"), DCCSummons::Price);
+		const FString Prompt = FreePulls > 0
+			? FString::Printf(TEXT("E: SUMMON A FRIEND   (%d FREE)"), FreePulls)
+			: FString::Printf(TEXT("E: SUMMON A FRIEND   (%d tickets)"), DCCSummons::Price);
 		float PW = 0.0f, PH = 0.0f;
 		GetTextSize(Prompt, PW, PH, Medium, 1.0f);
 		const float PX = (Canvas->SizeX - PW) * 0.5f, PY = Canvas->SizeY * 0.62f;
@@ -8935,7 +9756,6 @@ void ADCCHUD::DrawSummon(const ADCCArcadeLobby* Lobby)
 	{
 		MyAllies += It->SummonerName == MyName && It->IsAlive() ? 1 : 0;
 	}
-	const int32 Tickets = Me->Wallet ? Me->Wallet->Tickets : 0;
 	const float W = 520.0f, Row = 22.0f;
 	const float H = 302.0f + Friends.Num() * Row;
 	const float X = (Canvas->SizeX - W) * 0.5f, Y0 = (Canvas->SizeY - H) * 0.5f;
@@ -8944,7 +9764,9 @@ void ADCCHUD::DrawSummon(const ADCCArcadeLobby* Lobby)
 	float Y = Y0 + 14.0f;
 	DrawText(FString::Printf(TEXT("F.I.A.T.  -  FRIEND IN A TUBE  -  TUBE %d"), SummonTube + 1), FLinearColor(1.0f, 0.8f, 0.4f), X + 18.0f, Y, Medium, 1.0f);
 	Y += 30.0f;
-	DrawText(FString::Printf(TEXT("%d tickets a pull.  You have %d."), DCCSummons::Price, Tickets), BodyColour, X + 18.0f, Y, Small, 1.0f);
+	DrawText(FreePulls > 0
+		? FString::Printf(TEXT("%d free pulls.  %d tickets a pull.  You have %d."), FreePulls, DCCSummons::Price, Tickets)
+		: FString::Printf(TEXT("%d tickets a pull.  You have %d."), DCCSummons::Price, Tickets), BodyColour, X + 18.0f, Y, Small, 1.0f);
 	Y += Row;
 	DrawText(FString::Printf(TEXT("Allies with you: %d of %d. They follow you into every game, until they go down."),
 		MyAllies, DCCSummons::MaxAllies), DimColour, X + 18.0f, Y, Small, 1.0f);
@@ -8970,9 +9792,10 @@ void ADCCHUD::DrawSummon(const ADCCArcadeLobby* Lobby)
 
 	// The buttons.
 	const double Real = GetWorld()->GetRealTimeSeconds();
-	const bool bCan = Tickets >= DCCSummons::Price && MyAllies < DCCSummons::MaxAllies && !Lobby->IsTubeBusy(SummonTube);
+	const bool bCan = (FreePulls > 0 || Tickets >= DCCSummons::Price) && MyAllies < DCCSummons::MaxAllies && !Lobby->IsTubeBusy(SummonTube);
 	const FString Go = MyAllies >= DCCSummons::MaxAllies ? FString(TEXT("YOUR PARTY IS FULL"))
 		: Lobby->IsTubeBusy(SummonTube) ? FString(TEXT("THE TUBE IS BUSY"))
+		: FreePulls > 0 ? FString::Printf(TEXT("SUMMON  -  FREE  (%d LEFT)"), FreePulls)
 		: Tickets < DCCSummons::Price ? FString::Printf(TEXT("NEED %d TICKETS"), DCCSummons::Price)
 		: FString::Printf(TEXT("SUMMON  -  %d TICKETS"), DCCSummons::Price);
 	const float BW = 300.0f, BH = 40.0f;
@@ -8997,8 +9820,9 @@ void ADCCHUD::DrawSummon(const ADCCArcadeLobby* Lobby)
 
 	// The ten-pull (2026-11-22): ten for the price of nine, one Rare or better guaranteed, keep what you like.
 	Y += BH + 12.0f;
-	const bool bCanTen = Tickets >= DCCSummons::TenPrice && MyAllies < DCCSummons::MaxAllies;
+	const bool bCanTen = (FreePulls >= 10 || Tickets >= DCCSummons::TenPrice) && MyAllies < DCCSummons::MaxAllies;
 	const FString Ten = MyAllies >= DCCSummons::MaxAllies ? FString(TEXT("TEN-PULL  (party full)"))
+		: FreePulls >= 10 ? FString(TEXT("TEN-PULL  -  FREE  -  1 RARE+ GUARANTEED"))
 		: Tickets < DCCSummons::TenPrice ? FString::Printf(TEXT("TEN-PULL  -  NEED %d TICKETS"), DCCSummons::TenPrice)
 		: FString::Printf(TEXT("TEN-PULL  -  %d TICKETS  -  1 RARE+ GUARANTEED"), DCCSummons::TenPrice);
 	const float TW = W - 36.0f;
@@ -9011,6 +9835,14 @@ void ADCCHUD::DrawSummon(const ADCCArcadeLobby* Lobby)
 	if (bCanTen)
 	{
 		AddUiHitBox(FVector2D(BX, Y), FVector2D(TW, BH), TEXT("Summon|Ten"), true, 4);
+	}
+	if (MyAllies > 0)
+	{
+		Y += BH + 8.0f;
+		DrawRect(FLinearColor(0.45f, 0.28f, 0.28f, 0.9f), BX, Y, TW, 32.0f);
+		DrawRect(FLinearColor(0.12f, 0.05f, 0.06f, 1.0f), BX + 2.0f, Y + 2.0f, TW - 4.0f, 28.0f);
+		DrawText(TEXT("SEND ALLIES HOME"), FLinearColor(1.0f, 0.75f, 0.7f), BX + 12.0f, Y + 6.0f, Small, 1.0f);
+		AddUiHitBox(FVector2D(BX, Y), FVector2D(TW, 32.0f), TEXT("Summon|Dismiss"), true, 4);
 	}
 }
 
@@ -9435,4 +10267,573 @@ void ADCCHUD::DrawTexture(UTexture* Texture, float ScreenX, float ScreenY, float
 	C.Brush.ImageSize = FVector2D(ScreenW, ScreenH);
 	C.Brush.DrawAs = ESlateBrushDrawType::Image;
 	C.Brush.SetUVRegion(FBox2f(FVector2f(TextureU, TextureV), FVector2f(TextureU + TextureUWidth, TextureV + TextureVHeight)));
+}
+
+// ---- The Mountain's cage stops: talking a rival crew out of the cage (2026-11-29) --------------------------------
+// E at a stop a crew holds opens this (ADCCArcadeClimb::Use -> Client_OpenMineTalk). The roll and its result come back
+// as a notice to everyone at the stop. The panel closes itself when you walk off or the crew stops holding the cage.
+void ADCCHUD::DrawMineTalk()
+{
+	ADCCCharacterBase* Me = GetOwningCrawler();
+	// The cage's seats (2026-12-03, Zoe): SEATS n/6 at the top of the screen whenever you are in the cage or at the shaft
+	// beside it, green when it is empty through amber to red when it is full.
+	if (Me && Canvas && GetWorld())
+	{
+		for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It; ++It)
+		{
+			if (It->NearCage(Me))
+			{
+				const int32 Cap = ADCCArcadeClimb::MineCageCapacity;
+				const int32 Taken = FMath::Clamp(It->CageSeatsTaken(), 0, Cap);
+				const float K = float(Taken) / float(Cap);
+				const FLinearColor Col = K < 0.5f ? FMath::Lerp(FLinearColor(0.3f, 1.0f, 0.35f), FLinearColor(1.0f, 0.8f, 0.2f), K * 2.0f)
+					: FMath::Lerp(FLinearColor(1.0f, 0.8f, 0.2f), FLinearColor(1.0f, 0.22f, 0.18f), (K - 0.5f) * 2.0f);
+				FUiScaleScope Scale(this);
+				UFont* Large = GEngine->GetLargeFont();
+				const FString Line = FString::Printf(TEXT("CAGE SEATS  %d / %d%s"), Taken, Cap, Taken >= Cap ? TEXT("  FULL") : TEXT(""));
+				float TW = 0.0f, TH = 0.0f;
+				GetTextSize(Line, TW, TH, Large, 1.6f);
+				const float X = Canvas->SizeX * 0.5f - TW * 0.5f, Y = Canvas->SizeY * 0.16f;
+				DrawRect(FLinearColor(0.02f, 0.02f, 0.03f, 0.75f), X - 18.0f, Y - 8.0f, TW + 36.0f, TH + 16.0f);
+				// The six pips under it.
+				const float Pip = 18.0f, Gap = 8.0f, PX = Canvas->SizeX * 0.5f - (Cap * Pip + (Cap - 1) * Gap) * 0.5f;
+				for (int32 i = 0; i < Cap; ++i)
+				{
+					DrawRect(i < Taken ? Col : FLinearColor(0.25f, 0.25f, 0.28f, 0.8f), PX + i * (Pip + Gap), Y + TH + 14.0f, Pip, Pip * 0.6f);
+				}
+				DrawText(Line, Col, X, Y, Large, 1.6f);
+			}
+			break;
+		}
+	}
+	UDCCWalletComponent* Wallet = Me ? Me->Wallet : nullptr;
+	const ADCCArcadeClimb* Climb = nullptr;
+	if (Wallet && Wallet->MineTalkGate >= 0 && GetWorld())
+	{
+		for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It; ++It)
+		{
+			Climb = *It;
+			break;
+		}
+	}
+	const int32 Gate = Wallet ? Wallet->MineTalkGate : -1;
+	const bool bOpen = Climb && Canvas && Gate >= 0 && Climb->MineGateAtStop(Me) == Gate && Climb->MineCrewHolds(Gate);
+	if (!bOpen)
+	{
+		if (Wallet)
+		{
+			Wallet->MineTalkGate = -1;
+		}
+		if (bMineCursor)
+		{
+			bMineCursor = false;
+			ApplyCursorForOpenPanels();
+		}
+		return;
+	}
+
+	FUiScaleScope Scale(this);
+	const float W = Canvas->SizeX, H = Canvas->SizeY;
+	UFont* Large = GEngine->GetLargeFont();
+	UFont* Small = GEngine->GetSmallFont();
+	const FLinearColor Panel(0.03f, 0.02f, 0.015f, 0.92f);
+	const FLinearColor Amber(1.0f, 0.68f, 0.25f);
+	const FLinearColor Dim(0.82f, 0.78f, 0.72f);
+	auto Centred = [this](const FString& Text, UFont* Font, const FLinearColor& Colour, float CX, float Y)
+	{
+		float TW = 0.0f, TH = 0.0f;
+		GetTextSize(Text, TW, TH, Font, 1.0f);
+		DrawText(Text, Colour, CX - TW * 0.5f, Y, Font, 1.0f);
+	};
+
+	// PERSUADE, three ways (2026-11-29, Zoe: "persuade -> bribe, charm, intimidate"), each with your own bonus on it.
+	// Choice is what ADCCArcadeClimb::MineTalk takes: 0 intimidate, 1 charm, 2 bribe.
+	struct FChoice { int32 Choice; FString Name; FString Line1; FString Line2; FLinearColor Colour; };
+	const int32 DC = ADCCArcadeClimb::MineTalkDC(Gate);
+	auto Signed = [](int32 V) { return V >= 0 ? FString::Printf(TEXT("+%d"), V) : FString::FromInt(V); };
+	const int32 ChaMod = Me->Stats ? Me->Stats->GetAbilityModifier(EDCCAbility::Charisma) : 0;
+	const int32 StrMod = Me->Stats ? Me->Stats->GetAbilityModifier(EDCCAbility::Strength) : 0;
+	// Intimidation counts the crawlers standing with you, as the server does.
+	int32 Backup = 0;
+	for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
+	{
+		Backup += *It != Me && It->IsPlayerControlled() && It->IsAlive() && FVector::Dist(It->GetActorLocation(), Me->GetActorLocation()) < 900.0f ? 1 : 0;
+	}
+	const FChoice Choices[] = {
+		{ 2, TEXT("BRIBE"), FString::Printf(TEXT("%d points"), ADCCArcadeClimb::MineBribe(Gate)), TEXT("Always works"), FLinearColor(1.0f, 0.82f, 0.3f) },
+		{ 1, FString::Printf(TEXT("CHARM  %s"), *Signed(ChaMod)), FString::Printf(TEXT("d20 %s (Charisma) vs %d"), *Signed(ChaMod), DC),
+			TEXT("They get in after you"), FLinearColor(0.45f, 0.85f, 1.0f) },
+		{ 0, FString::Printf(TEXT("INTIMIDATE  %s"), *Signed(StrMod + Backup)),
+			Backup > 0 ? FString::Printf(TEXT("d20 %s (Strength) %s (crew) vs %d"), *Signed(StrMod), *Signed(Backup), DC)
+				: FString::Printf(TEXT("d20 %s (Strength) vs %d"), *Signed(StrMod), DC),
+			TEXT("Fail and they fight"), FLinearColor(1.0f, 0.38f, 0.32f) },
+	};
+	float BW = 280.0f;
+	for (const FChoice& Choice : Choices)
+	{
+		float TW = 0.0f, TH = 0.0f;
+		GetTextSize(Choice.Line1, TW, TH, Small, 1.0f);
+		BW = FMath::Max(BW, TW + 32.0f);
+	}
+	const float BH = 96.0f, Gap = 16.0f;
+	const float TotalW = BW * 3.0f + Gap * 2.0f;
+	const float X0 = (W - TotalW) * 0.5f, Y0 = H * 0.30f; // above Hiss's lower third and the tip line
+	DrawStyledRect(Panel, X0 - 24.0f, Y0 - 70.0f, TotalW + 48.0f, BH + 136.0f, 12.0f, Amber);
+	Centred(FString::Printf(TEXT("PERSUADE %s'S CREW"), *Climb->MineCrewName(Gate).ToUpper()), Large, Amber, W * 0.5f, Y0 - 58.0f);
+	Centred(FString::Printf(TEXT("They want the cage first. Six to a cage. One try each at Charm and Intimidate.")), Small, Dim, W * 0.5f, Y0 - 26.0f);
+	for (int32 i = 0; i < 3; ++i)
+	{
+		const float BX = X0 + i * (BW + Gap);
+		const FLinearColor& C = Choices[i].Colour;
+		DrawStyledRect(FLinearColor(C.R * 0.2f, C.G * 0.2f, C.B * 0.2f, 0.95f), BX, Y0, BW, BH, 10.0f, C);
+		Centred(Choices[i].Name, Large, C, BX + BW * 0.5f, Y0 + 12.0f);
+		Centred(Choices[i].Line1, Small, Dim, BX + BW * 0.5f, Y0 + 50.0f);
+		Centred(Choices[i].Line2, Small, Dim, BX + BW * 0.5f, Y0 + 70.0f);
+		AddUiHitBox(FVector2D(BX, Y0), FVector2D(BW, BH), FName(*FString::Printf(TEXT("Mine|%d"), Choices[i].Choice)), true, 200);
+	}
+	const float LW = 260.0f, LH = 34.0f, LX = (W - LW) * 0.5f, LY = Y0 + BH + 14.0f;
+	DrawStyledRect(FLinearColor(0.1f, 0.1f, 0.1f, 0.9f), LX, LY, LW, LH, 8.0f, Dim);
+	Centred(TEXT("WALK AWAY (fight them or wait)"), Small, Dim, W * 0.5f, LY + 9.0f);
+	AddUiHitBox(FVector2D(LX, LY), FVector2D(LW, LH), FName(TEXT("Mine|9")), true, 200);
+
+	if (!bMineCursor && PlayerOwner)
+	{
+		bMineCursor = true;
+		PlayerOwner->bShowMouseCursor = true;
+		PlayerOwner->bEnableClickEvents = true;
+		PlayerOwner->bEnableMouseOverEvents = true;
+	}
+}
+
+
+// The trade screen (2026-11-30, Zoe: "like a trade screen in fallout ... you can get a better rate, or see more of
+// their items when you're closer"). Their goods on the left with a price and a BUY button, yours on the right with what
+// they would pay and a SELL button. Closer shows more (their pack only at arm's length) and prices better.
+void ADCCHUD::DrawTradePanel(ADCCCharacterBase* Crawler, ADCCCharacterBase* Subject, float X, float Y)
+{
+	constexpr float PanelW = 520.0f;
+	const float Close = Crawler->TradeCloseness(Subject);
+	const int32 Warm = Crawler->WarmthOf(Subject);
+	UDCCEquipmentComponent* Theirs = Subject->Equipment;
+	UDCCInventoryComponent* TheirPack = Subject->Inventory;
+	UDCCInventoryComponent* MyPack = Crawler->Inventory;
+
+	struct FLine { FName Id; FString Label; int32 Price; };
+	TArray<FLine> Buy, Sell;
+	static const TCHAR* SlotNames[] = { TEXT("Main"), TEXT("Off"), TEXT("Head"), TEXT("Body"), TEXT("Trinket") };
+	int32 Hidden = 0;
+	if (Theirs)
+	{
+		for (int32 Index = 0; Index < static_cast<int32>(EDCCEquipmentSlot::MAX); ++Index)
+		{
+			const FName Id = Theirs->GetEquippedId(static_cast<EDCCEquipmentSlot>(Index));
+			FDCCEquipmentDef Def;
+			if (Id.IsNone() || !Theirs->FindItem(Id, Def))
+			{
+				continue;
+			}
+			// Hands you can see from across the room; clothes and trinkets only from nearer.
+			if (Close < 0.25f && Index > 1)
+			{
+				++Hidden;
+				continue;
+			}
+			Buy.Add({ Id, FString::Printf(TEXT("%s (%s)"), *Def.DisplayName.ToString(), SlotNames[Index]), ADCCCharacterBase::TradeBuyPrice(Def.GoldValue, Close, Warm) });
+		}
+	}
+	if (TheirPack)
+	{
+		for (const FDCCInventoryItem& Item : TheirPack->Items)
+		{
+			FDCCEquipmentDef Def;
+			if (Item.EquipmentItemId.IsNone() || !Theirs || !Theirs->FindItem(Item.EquipmentItemId, Def))
+			{
+				continue;
+			}
+			if (Close < 0.6f)
+			{
+				++Hidden;
+				continue;
+			}
+			Buy.Add({ Item.EquipmentItemId, FString::Printf(TEXT("%s (pack)"), *Def.DisplayName.ToString()), ADCCCharacterBase::TradeBuyPrice(Def.GoldValue, Close, Warm) });
+		}
+	}
+	if (MyPack && Theirs)
+	{
+		for (const FDCCInventoryItem& Item : MyPack->Items)
+		{
+			FDCCEquipmentDef Def;
+			if (!Item.EquipmentItemId.IsNone() && Theirs->FindItem(Item.EquipmentItemId, Def))
+			{
+				Sell.Add({ Item.EquipmentItemId, Def.DisplayName.ToString(), ADCCCharacterBase::TradeSellPrice(Def.GoldValue, Close, Warm) });
+			}
+		}
+	}
+	const int32 Rows = FMath::Max(Buy.Num(), Sell.Num());
+	const float PanelH = (Rows + 6) * LineHeight + 58.0f;
+	DrawPolishedPanel(X - 12.0f, Y - 12.0f, PanelW + 24.0f, PanelH + 8.0f);
+
+	const FString Name = Subject->DisplayName.IsEmpty() ? Subject->GetActorNameOrLabel() : Subject->DisplayName.ToString();
+	const FLinearColor Gold(1.0f, 0.78f, 0.22f);
+	DrawText(TEXT("[ TRADE ]"), Gold, X, Y, GEngine->GetSmallFont(), 1.0f);
+	Y += 18.0f;
+	DrawText(Name.Left(Name.Find(TEXT("\n")) > 0 ? Name.Find(TEXT("\n")) : Name.Len()).ToUpper(), FLinearColor::White, X, Y, GEngine->GetMediumFont(), 1.1f);
+	Y += 30.0f;
+	DrawText(FString::Printf(TEXT("Your gold: %d     Closeness: %d%%     They think you're: %s"),
+		Crawler->Stats ? Crawler->Stats->Gold : 0, FMath::RoundToInt(Close * 100.0f), *DCCDossier::StanceName(Warm)), DCCDossier::StanceColour(Warm), X, Y);
+	Y += LineHeight + 6.0f;
+	DrawText(TEXT("THEY HAVE"), Gold, X, Y, GEngine->GetSmallFont(), 1.0f);
+	DrawText(TEXT("YOU HAVE"), Gold, X + PanelW * 0.5f + 10.0f, Y, GEngine->GetSmallFont(), 1.0f);
+	DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, 0.45f), X, Y + 17.0f, PanelW, 1.0f);
+	Y += LineHeight + 4.0f;
+
+	auto Draw = [this, Gold](const FLine& Line, float RowX, float RowY, float W, bool bBuy)
+	{
+		// A row: the item on the left, its buttons on the right (BUY or SELL with the price, and STEAL on theirs).
+		DrawRect(FLinearColor(0.07f, 0.09f, 0.15f, 0.9f), RowX - 3.0f, RowY - 1.0f, W, LineHeight - 2.0f);
+		DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, 0.6f), RowX - 3.0f, RowY - 1.0f, 2.0f, LineHeight - 2.0f);
+		DrawText(Line.Label.Left(bBuy ? 15 : 24), BodyColour, RowX + 2.0f, RowY);
+		const FString Deal = FString::Printf(TEXT("%s %dg"), bBuy ? TEXT("BUY") : TEXT("SELL"), Line.Price);
+		AddUiHitBox(FVector2D(RowX + W - 94.0f, RowY), FVector2D(90.0f, LineHeight - 3.0f), FName(*FString::Printf(TEXT("Trade|%s|%s"), bBuy ? TEXT("B") : TEXT("S"), *Line.Id.ToString())), true, 2);
+		DrawPolishedButton(RowX + W - 94.0f, RowY, 90.0f, LineHeight - 3.0f, Deal, Gold, true);
+		if (bBuy)
+		{
+			// Or just take it: a coin flip, and whoever sees it remembers (DCCRivalDeeds).
+			AddUiHitBox(FVector2D(RowX + W - 160.0f, RowY), FVector2D(62.0f, LineHeight - 3.0f), FName(*FString::Printf(TEXT("Trade|T|%s"), *Line.Id.ToString())), true, 3);
+			DrawPolishedButton(RowX + W - 160.0f, RowY, 62.0f, LineHeight - 3.0f, TEXT("STEAL"), FLinearColor(1.0f, 0.45f, 0.35f), false);
+		}
+	};
+	const float ColW = PanelW * 0.5f - 6.0f;
+	for (int32 i = 0; i < Rows; ++i)
+	{
+		if (Buy.IsValidIndex(i)) { Draw(Buy[i], X, Y + i * LineHeight, ColW, true); }
+		if (Sell.IsValidIndex(i)) { Draw(Sell[i], X + PanelW * 0.5f + 10.0f, Y + i * LineHeight, ColW, false); }
+	}
+	Y += FMath::Max(Rows, 1) * LineHeight;
+	if (Buy.IsEmpty()) { DrawText(TEXT("(nothing you can see)"), DimColour, X, Y - LineHeight); }
+	if (Hidden > 0)
+	{
+		DrawText(FString::Printf(TEXT("%d more you can't make out from here. Step closer."), Hidden), DimColour, X, Y + 4.0f);
+		Y += LineHeight;
+	}
+	DrawText(TEXT("Esc closes. The Crawlers tab keeps what you learn."), DimColour, X, Y + 8.0f);
+}
+
+#include "UI/DCCHUD_Crawlers.inl"
+
+
+// "Allies in range. Cast anyway?" (2026-11-30). Centre of the screen, small, three click targets.
+void ADCCHUD::DrawFriendlyFirePrompt(ADCCCharacterBase* Crawler)
+{
+	if (!Crawler || !Canvas || !Crawler->IsFriendlyFirePromptOpen())
+	{
+		return;
+	}
+	constexpr float W = 460.0f, H = 168.0f;
+	const float X = (Canvas->SizeX - W) * 0.5f;
+	const float Y = Canvas->SizeY * 0.30f;
+	DrawRect(FLinearColor(1.0f, 0.6f, 0.25f, 0.65f), X - 3.0f, Y - 3.0f, W + 6.0f, H + 6.0f);
+	DrawRect(FLinearColor(0.03f, 0.04f, 0.07f, 0.96f), X, Y, W, H);
+	DrawText(TEXT("ALLIES IN RANGE"), FLinearColor(1.0f, 0.75f, 0.35f), X + 16.0f, Y + 12.0f, GEngine->GetMediumFont(), 1.0f);
+	DrawText(FString::Printf(TEXT("This will hurt: %s"), *Crawler->GetFriendlyFireNames().Left(60)), BodyColour, X + 16.0f, Y + 42.0f);
+	DrawText(TEXT("Cast anyway?"), BodyColour, X + 16.0f, Y + 62.0f);
+
+	// The box: stop asking for a while.
+	AddUiHitBox(FVector2D(X + 14.0f, Y + 92.0f), FVector2D(W - 28.0f, 22.0f), FName(TEXT("FF|Mute")), true, 5);
+	DrawRect(FLinearColor(0.5f, 0.55f, 0.7f, 1.0f), X + 16.0f, Y + 94.0f, 16.0f, 16.0f);
+	DrawRect(FLinearColor(0.03f, 0.04f, 0.07f, 1.0f), X + 18.0f, Y + 96.0f, 12.0f, 12.0f);
+	if (Crawler->IsFriendlyFireMuteChecked())
+	{
+		DrawRect(FLinearColor(0.55f, 1.0f, 0.6f, 1.0f), X + 20.0f, Y + 98.0f, 8.0f, 8.0f);
+	}
+	DrawText(TEXT("Don't ask again for 3 minutes"), DimColour, X + 40.0f, Y + 94.0f);
+
+	// YES / NO.
+	for (int32 i = 0; i < 2; ++i)
+	{
+		const bool bYes = i == 0;
+		const float BX = X + 16.0f + i * 220.0f;
+		AddUiHitBox(FVector2D(BX, Y + 124.0f), FVector2D(204.0f, 30.0f), FName(bYes ? TEXT("FF|Yes") : TEXT("FF|No")), true, 5);
+		DrawRect(bYes ? FLinearColor(0.55f, 0.2f, 0.15f, 0.95f) : FLinearColor(0.15f, 0.3f, 0.2f, 0.95f), BX, Y + 124.0f, 204.0f, 30.0f);
+		DrawText(bYes ? TEXT("YES, HURT THEM") : TEXT("NO, CANCEL"), FLinearColor::White, BX + 14.0f, Y + 130.0f);
+	}
+	DrawText(TEXT("Esc cancels"), DimColour, X + W - 90.0f, Y + 14.0f);
+}
+
+
+// A built workbench's recipe list (2026-11-30): name, what it makes, what it costs in salvage, and a MAKE button.
+void ADCCHUD::DrawFeatureVote(ADCCCharacterBase* Crawler)
+{
+	// THE SUGGESTION BOX (2026-12-03). One vote per account; the host checks it and pays a Silver box and tickets.
+	const ADCCArcadeLobby* Lobby = nullptr;
+	for (TActorIterator<ADCCArcadeLobby> It(GetWorld()); It; ++It)
+	{
+		Lobby = *It;
+	}
+	if (!bFeatureVoteOpen || !Crawler || !Canvas || !Crawler->Wallet || !Lobby || !GEngine)
+	{
+		bFeatureVoteOpen = false;
+		return;
+	}
+	// Walking away from the board closes it.
+	if (FVector::Dist2D(Crawler->GetActorLocation(), Lobby->FeatureSignSpot()) > 650.0f)
+	{
+		bFeatureVoteOpen = false;
+		return;
+	}
+	const TArray<DCCFeatureVote::FOption>& Options = DCCFeatureVote::Options();
+	const int32 Mine = Crawler->Wallet->FeatureVote;
+	int32 Total = 0;
+	for (const int32 N : Lobby->FeatureVoteCounts) { Total += N; }
+	constexpr float W = 980.0f;
+	const float RowH = 80.0f;
+	const float H = 122.0f + Options.Num() * RowH;
+	const float X = (Canvas->SizeX - W) * 0.5f;
+	const float Y = FMath::Max(20.0f, Canvas->SizeY * 0.5f - H * 0.5f);
+	const FLinearColor Violet(0.65f, 0.45f, 1.0f);
+	DrawRect(Violet * 0.8f, X - 3.0f, Y - 3.0f, W + 6.0f, H + 6.0f);
+	DrawRect(FLinearColor(0.03f, 0.03f, 0.07f, 0.96f), X, Y, W, H);
+	DrawText(TEXT("SUGGESTION BOX"), Violet, X + 18.0f, Y + 10.0f, GEngine->GetMediumFont(), 1.0f);
+	DrawText(Mine > 0 && Options.IsValidIndex(Mine - 1)
+			? FString::Printf(TEXT("You voted for %s. That vote is yours forever. The System has noted your preference."), Options[Mine - 1].Title)
+			: FString::Printf(TEXT("What should we build next? One vote per account, and it is final: a Silver loot box + %d tickets."), DCCFeatureVote::RewardTickets),
+		DimColour, X + 18.0f, Y + 40.0f);
+	DrawText(FString::Printf(TEXT("%d vote%s so far"), Total, Total == 1 ? TEXT("") : TEXT("s")), DimColour, X + 18.0f, Y + 62.0f, nullptr, 0.85f);
+	AddUiHitBox(FVector2D(X + W - 92.0f, Y + 10.0f), FVector2D(78.0f, 28.0f), FName(TEXT("FVote|Close")), true, 5);
+	DrawRect(FLinearColor(0.2f, 0.2f, 0.3f, 0.95f), X + W - 92.0f, Y + 10.0f, 78.0f, 28.0f);
+	DrawText(TEXT("CLOSE"), FLinearColor::White, X + W - 77.0f, Y + 16.0f);
+	float RowY = Y + 92.0f;
+	for (int32 i = 0; i < Options.Num(); ++i)
+	{
+		const DCCFeatureVote::FOption& Option = Options[i];
+		const int32 Votes = Lobby->FeatureVoteCounts.IsValidIndex(i) ? Lobby->FeatureVoteCounts[i] : 0;
+		const bool bMine = Mine == i + 1;
+		DrawRect(bMine ? FLinearColor(0.16f, 0.1f, 0.22f, 0.97f) : FLinearColor(0.07f, 0.07f, 0.12f, 0.95f), X + 12.0f, RowY, W - 24.0f, RowH - 6.0f);
+		DrawRect(Option.Colour, X + 12.0f, RowY, 5.0f, RowH - 6.0f);
+		// How the vote is going: a thin bar under each row, its share of all votes.
+		if (Total > 0)
+		{
+			DrawRect(Option.Colour * FLinearColor(1, 1, 1, 0.55f), X + 22.0f, RowY + RowH - 12.0f, (W - 210.0f) * float(Votes) / float(Total), 3.0f);
+		}
+		DrawText(Option.Title, Option.Colour, X + 26.0f, RowY + 6.0f);
+		DrawText(FString::Printf(TEXT("%d"), Votes), FLinearColor::White, X + W - 186.0f - 30.0f, RowY + 6.0f);
+		float LW = 0.0f, LH = 0.0f;
+		FString Pitch = Option.Pitch;
+		GetTextSize(Pitch, LW, LH, nullptr, 0.8f);
+		// Too long for the row: drop words until it fits, and say so.
+		while (LW > W - 230.0f)
+		{
+			int32 Cut = INDEX_NONE;
+			const FString Body = Pitch.EndsWith(TEXT("...")) ? Pitch.LeftChop(3) : Pitch;
+			if (!Body.FindLastChar(TEXT(' '), Cut) || Cut <= 0)
+			{
+				break;
+			}
+			Pitch = Body.Left(Cut).TrimEnd() + TEXT("...");
+			GetTextSize(Pitch, LW, LH, nullptr, 0.8f);
+		}
+		DrawText(Pitch, DimColour, X + 26.0f, RowY + 28.0f, nullptr, 0.8f);
+		// Who voted for it, out loud.
+		const FString Voters = Lobby->FeatureVoters.IsValidIndex(i) ? Lobby->FeatureVoters[i] : FString();
+		DrawText(Voters.IsEmpty() ? FString(TEXT("No votes yet")) : TEXT("Voted: ") + Voters,
+			Voters.IsEmpty() ? DimColour * FLinearColor(1, 1, 1, 0.6f) : Option.Colour, X + 26.0f, RowY + 47.0f, nullptr, 0.75f);
+		const float BX = X + W - 170.0f, BY = RowY + 10.0f;
+		if (Mine == 0)
+		{
+			AddUiHitBox(FVector2D(BX, BY), FVector2D(146.0f, 34.0f), FName(*FString::Printf(TEXT("FVote|%d"), i + 1)), true, 5);
+			DrawRect(FLinearColor(0.32f, 0.2f, 0.5f, 0.97f), BX, BY, 146.0f, 34.0f);
+			DrawText(TEXT("VOTE"), FLinearColor::White, BX + 52.0f, BY + 8.0f);
+		}
+		else if (bMine)
+		{
+			DrawText(TEXT("YOUR VOTE"), Violet, BX + 30.0f, BY + 8.0f);
+		}
+		RowY += RowH;
+	}
+}
+
+void ADCCHUD::DrawBenchPanel(ADCCCharacterBase* Crawler)
+{
+	if (!Crawler || !Canvas || !Crawler->Wallet || Crawler->Wallet->OpenBench < 0)
+	{
+		return;
+	}
+	const int32 Bench = Crawler->Wallet->OpenBench;
+	const FLinearColor Colour = DCCCrafting::BenchColour(Bench);
+	TArray<const DCCCrafting::FRecipe*> Rows;
+	for (const DCCCrafting::FRecipe& Recipe : DCCCrafting::All())
+	{
+		if (int32(Recipe.Bench) == Bench) { Rows.Add(&Recipe); }
+	}
+	const int32 Salvage = Crawler->GetPlayerState() ? FMath::RoundToInt(DCCProfile::Get(Crawler->GetPlayerState(), TEXT("Siege"), TEXT("Salvage"))) : 0;
+	constexpr float W = 640.0f;
+	const float H = 96.0f + Rows.Num() * 54.0f;
+	const float X = (Canvas->SizeX - W) * 0.5f;
+	const float Y = Canvas->SizeY * 0.5f - H * 0.5f;
+	DrawRect(Colour * 0.8f, X - 3.0f, Y - 3.0f, W + 6.0f, H + 6.0f);
+	DrawRect(FLinearColor(0.03f, 0.04f, 0.07f, 0.96f), X, Y, W, H);
+	DrawText(DCCCrafting::BenchName(Bench), Colour, X + 16.0f, Y + 10.0f, GEngine->GetMediumFont(), 1.0f);
+	DrawText(FString::Printf(TEXT("Salvage: %d     %s"), Salvage, DCCCrafting::BenchLine(Bench)), DimColour, X + 16.0f, Y + 38.0f);
+	AddUiHitBox(FVector2D(X + W - 86.0f, Y + 8.0f), FVector2D(74.0f, 26.0f), FName(TEXT("Craft|Close")), true, 5);
+	DrawRect(FLinearColor(0.2f, 0.22f, 0.3f, 0.95f), X + W - 86.0f, Y + 8.0f, 74.0f, 26.0f);
+	DrawText(TEXT("CLOSE"), FLinearColor::White, X + W - 72.0f, Y + 13.0f);
+	float RowY = Y + 70.0f;
+	for (const DCCCrafting::FRecipe* Recipe : Rows)
+	{
+		const bool bAfford = Salvage >= Recipe->Salvage;
+		DrawRect(FLinearColor(0.08f, 0.1f, 0.15f, 0.95f), X + 12.0f, RowY, W - 24.0f, 48.0f);
+		DrawText(Recipe->Name, bAfford ? FLinearColor::White : DimColour, X + 22.0f, RowY + 5.0f);
+		DrawText(Recipe->Line, DimColour, X + 22.0f, RowY + 26.0f, nullptr, 0.85f);
+		AddUiHitBox(FVector2D(X + W - 170.0f, RowY + 8.0f), FVector2D(148.0f, 32.0f), FName(*(TEXT("Craft|") + Recipe->Id.ToString())), true, 5);
+		DrawRect(bAfford ? FLinearColor(0.2f, 0.45f, 0.25f, 0.95f) : FLinearColor(0.25f, 0.2f, 0.2f, 0.95f), X + W - 170.0f, RowY + 8.0f, 148.0f, 32.0f);
+		DrawText(FString::Printf(TEXT("MAKE  %d salvage"), Recipe->Salvage), bAfford ? FLinearColor::White : DimColour, X + W - 160.0f, RowY + 15.0f);
+		RowY += 54.0f;
+	}
+}
+
+
+bool ADCCHUD::DrawMountainIntro()
+{
+	ADCCArcadeClimb* Climb = nullptr;
+	for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It; ++It)
+	{
+		Climb = *It;
+		break;
+	}
+	if (!Climb || !Canvas || !Climb->IsIntroRunning() || !GEngine)
+	{
+		return false;
+	}
+	const float W = Canvas->SizeX, H = Canvas->SizeY;
+	const float Bar = H * 0.11f * Climb->IntroBars;
+	DrawRect(FLinearColor::Black, 0.0f, 0.0f, W, Bar);
+	DrawRect(FLinearColor::Black, 0.0f, H - Bar, W, Bar);
+	// Who is talking, and what he is saying, in the bottom bar.
+	if (!Climb->IntroSubtitle.IsEmpty() && Climb->IntroBars > 0.5f)
+	{
+		UFont* Font = GEngine->GetMediumFont();
+		TArray<FString> Lines;
+		FString Current;
+		TArray<FString> Words;
+		Climb->IntroSubtitle.ParseIntoArray(Words, TEXT(" "));
+		for (const FString& Word : Words)
+		{
+			float LW = 0.0f, LH = 0.0f;
+			GetTextSize(Current + TEXT(" ") + Word, LW, LH, Font, 1.0f);
+			if (!Current.IsEmpty() && LW > W * 0.7f)
+			{
+				Lines.Add(Current);
+				Current.Reset();
+			}
+			Current += Current.IsEmpty() ? Word : TEXT(" ") + Word;
+		}
+		Lines.Add(Current);
+		float Y = H - Bar + 12.0f;
+		DrawText(TEXT("HISS CRANSON"), FLinearColor(1.0f, 0.75f, 0.3f), W * 0.15f, Y, GEngine->GetSmallFont(), 1.0f);
+		Y += 20.0f;
+		for (const FString& Line : Lines)
+		{
+			float LW = 0.0f, LH = 0.0f;
+			GetTextSize(Line, LW, LH, Font, 1.0f);
+			DrawText(Line, FLinearColor::White, (W - LW) * 0.5f, Y, Font, 1.0f);
+			Y += LH + 2.0f;
+		}
+	}
+	// Skipping: hold SPACE (a bar fills), then, in a party, how many more have to.
+	{
+		UFont* Small = GEngine->GetSmallFont();
+		FString Prompt;
+		float Fill = 0.0f;
+		if (Climb->bIntroSkipSent)
+		{
+			const int32 Left = FMath::Max(0, Climb->IntroSkipNeeded - Climb->IntroSkipVotes);
+			Prompt = Left > 0 ? FString::Printf(TEXT("SKIPPING ONCE EVERYONE HOLDS SPACE  (%d MORE)"), Left) : FString(TEXT("SKIPPING"));
+			Fill = 1.0f;
+		}
+		else
+		{
+			Prompt = TEXT("HOLD SPACE TO SKIP");
+			Fill = FMath::Clamp(Climb->IntroSkipHold / ADCCArcadeClimb::IntroSkipHoldSeconds, 0.0f, 1.0f);
+		}
+		float PW = 0.0f, PH = 0.0f;
+		GetTextSize(Prompt, PW, PH, Small, 1.0f);
+		const float PX = W - PW - 40.0f, PY = FMath::Max(14.0f, Bar - PH - 18.0f);
+		DrawText(Prompt, FLinearColor(1.0f, 1.0f, 1.0f, 0.75f), PX, PY, Small, 1.0f);
+		DrawRect(FLinearColor(1.0f, 1.0f, 1.0f, 0.18f), PX, PY + PH + 3.0f, PW, 3.0f);
+		DrawRect(FLinearColor(1.0f, 0.75f, 0.3f, 0.95f), PX, PY + PH + 3.0f, PW * Fill, 3.0f);
+	}
+	// FLOOR ONE, in the last shot: big, gold, with the floor's name under it (the same window follows when it ends).
+	if (Climb->IntroCardAlpha > 0.01f)
+	{
+		const float A = Climb->IntroCardAlpha;
+		UFont* Big = GEngine->GetLargeFont();
+		const FString Head = TEXT("FLOOR ONE");
+		const FString Sub = TEXT("THE MOUNTAIN");
+		float HW = 0.0f, HH = 0.0f, SW = 0.0f, SH = 0.0f;
+		GetTextSize(Head, HW, HH, Big, 3.2f);
+		GetTextSize(Sub, SW, SH, GEngine->GetMediumFont(), 2.0f);
+		const float CY = H * 0.36f;
+		DrawRect(FLinearColor(0.02f, 0.02f, 0.05f, 0.88f * A), W * 0.5f - HW * 0.5f - 60.0f, CY - 24.0f, HW + 120.0f, HH + SH + 64.0f);
+		DrawRect(FLinearColor(1.0f, 0.75f, 0.25f, A), W * 0.5f - HW * 0.5f - 60.0f, CY - 24.0f, HW + 120.0f, 4.0f);
+		DrawText(Head, FLinearColor(1.0f, 0.82f, 0.35f, A), (W - HW) * 0.5f, CY, Big, 3.2f);
+		DrawText(Sub, FLinearColor(1.0f, 1.0f, 1.0f, A), (W - SW) * 0.5f, CY + HH + 14.0f, GEngine->GetMediumFont(), 2.0f);
+	}
+	return true;
+}
+
+
+// The polished panel (2026-11-30, Zoe: "occasionally they resort to this gray, less polished version"). The System
+// window's look (the level-up and FLOOR ONE windows): a soft glow, dark glass, faint scanlines, a hard gold frame and
+// corner brackets. Every Canvas panel draws its frame with this; a new one should too.
+void ADCCHUD::DrawPolishedPanel(float X, float Y, float W, float H, const FLinearColor& Accent)
+{
+	for (int32 Ring = 3; Ring >= 1; --Ring)
+	{
+		const float Grow = Ring * 3.0f;
+		DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.08f), X - Grow, Y - Grow, W + Grow * 2.0f, H + Grow * 2.0f);
+	}
+	DrawRect(FLinearColor(0.01f, 0.03f, 0.09f, 0.94f), X, Y, W, H);
+	for (float LineY = Y + 3.0f; LineY < Y + H; LineY += 5.0f)
+	{
+		DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.03f), X, LineY, W, 1.0f);
+	}
+	const float T = 2.0f;
+	DrawRect(Accent, X, Y, W, T);
+	DrawRect(Accent, X, Y + H - T, W, T);
+	DrawRect(Accent, X, Y, T, H);
+	DrawRect(Accent, X + W - T, Y, T, H);
+	const float Bracket = FMath::Min(20.0f, FMath::Min(W, H) * 0.25f), BT = 4.0f;
+	DrawRect(Accent, X - 4.0f, Y - 4.0f, Bracket, BT);
+	DrawRect(Accent, X - 4.0f, Y - 4.0f, BT, Bracket);
+	DrawRect(Accent, X + W + 4.0f - Bracket, Y - 4.0f, Bracket, BT);
+	DrawRect(Accent, X + W + 4.0f - BT, Y - 4.0f, BT, Bracket);
+	DrawRect(Accent, X - 4.0f, Y + H + 4.0f - BT, Bracket, BT);
+	DrawRect(Accent, X - 4.0f, Y + H + 4.0f - Bracket, BT, Bracket);
+	DrawRect(Accent, X + W + 4.0f - Bracket, Y + H + 4.0f - BT, Bracket, BT);
+	DrawRect(Accent, X + W + 4.0f - BT, Y + H + 4.0f - Bracket, BT, Bracket);
+}
+
+// A button in that style: a dark pill with an accent edge, its label centred. Returns nothing; the caller registers the
+// hit box (AddUiHitBox) with the same rectangle.
+void ADCCHUD::DrawPolishedButton(float X, float Y, float W, float H, const FString& Label, const FLinearColor& Accent, bool bLit)
+{
+	DrawRect(bLit ? FLinearColor(Accent.R * 0.55f, Accent.G * 0.55f, Accent.B * 0.55f, 0.95f) : FLinearColor(0.06f, 0.08f, 0.13f, 0.95f), X, Y, W, H);
+	DrawRect(Accent, X, Y, W, 1.5f);
+	DrawRect(FLinearColor(Accent.R, Accent.G, Accent.B, 0.5f), X, Y + H - 1.5f, W, 1.5f);
+	float LW = 0.0f, LH = 0.0f;
+	GetTextSize(Label, LW, LH, GEngine ? GEngine->GetSmallFont() : nullptr, 1.0f);
+	DrawText(Label, bLit ? FLinearColor(0.05f, 0.04f, 0.03f) : Accent, X + (W - LW) * 0.5f, Y + (H - LH) * 0.5f, GEngine ? GEngine->GetSmallFont() : nullptr, 1.0f);
+}
+
+
+// Does any open panel need the mouse? Asked every frame (DrawHUDContents), so a panel that opens from a server reply or a
+// key the HUD never sees still gets the cursor (2026-11-30: the trade screen wanted clicks and never got a cursor). A new
+// clickable panel adds its "is open" here, and nothing else.
+bool ADCCHUD::WantsCursorNow() const
+{
+	const ADCCCharacterBase* Me = GetOwningCrawler();
+	const bool bVoting = (RoundOver && RoundOver->IsInViewport()) || (CageVote && CageVote->IsInViewport()) || (StarterKit && StarterKit->IsInViewport());
+	const bool bTrading = Me && (Me->IsTrading() || Me->IsFriendlyFirePromptOpen() || (Me->Wallet && Me->Wallet->OpenBench >= 0));
+	return bTrading || IsSessionMenuOpen() || bShowMenu || bShowAdminPanel || bLootScreenOpen || bVoting || SummonTube >= 0 || bCursorForDowned
+		|| bScratchOpen || bTenOpen || bMineCursor;
 }

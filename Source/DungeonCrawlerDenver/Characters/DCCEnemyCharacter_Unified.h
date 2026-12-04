@@ -42,3 +42,30 @@ class DUNGEONCRAWLERDENVER_API ADCCEnemy_DemonBull : public ADCCEnemyCharacter_U
 public:
 	ADCCEnemy_DemonBull();
 };
+
+/**
+ * The grunts of Floor 2 (2026-11-30): the League minions Zoe supplied (Content/Characters/League Minion*.glb), shrunk to
+ * 14k triangles and skinned rigidly to one bone (Tools/decimate_glb.py, rigid_skin.py), so the crawler clips waddle them.
+ * Red and blue are the two teams' colours. About 1.15 m tall.
+ */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCEnemy_RiftMinion : public ADCCEnemyCharacter_Unified
+{
+	GENERATED_BODY()
+
+public:
+	ADCCEnemy_RiftMinion();
+
+protected:
+	/** For the blue subclass: which mesh. */
+	void UseMinionMesh(const TCHAR* MeshPath);
+};
+
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCEnemy_RiftMinionBlue : public ADCCEnemy_RiftMinion
+{
+	GENERATED_BODY()
+
+public:
+	ADCCEnemy_RiftMinionBlue();
+};

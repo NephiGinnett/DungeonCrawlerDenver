@@ -1,6 +1,8 @@
 #include "Arcade/DCCArcade.h"
+#include "Session/DCCContinue.h"
 
 #include "Session/DCCSaveSystem.h"
+#include "Session/DCCSession.h"
 #include "Session/DCCProfile.h"
 #include "Arcade/DCCArcadeGameModes.h"
 #include "Arcade/DCCWalletComponent.h"
@@ -496,15 +498,60 @@ namespace DCCArcade
 			return false;
 		}
 
+		// 2026-11-28: the old voting Den still has a "Dungeon Crawler Denver" pad. Its map (Lvl_ThirdPerson) hands
+		// out the first bedroom, so a party that wandered onto it arrived as CJ. The World Dungeon is The Mountain
+		// now; every way into "Crawler" goes there. DCC.EnterTale still opens the old generated floor for testing.
+		if (GameId == TEXT("Crawler"))
+		{
+			GameId = TEXT("Mountain");
+		}
+		// CONTINUE THE CRAWL (2026-11-30): back to the saved game, with everyone put where they stood.
+		bool bResume = false;
+		if (GameId == TEXT("Continue"))
+		{
+			DCCContinue::FState Saved;
+			if (!DCCContinue::Load(Saved))
+			{
+				return false;
+			}
+			GameId = Saved.GameId;
+			bResume = true;
+		}
+		else if (GameId == TEXT("Mountain"))
+		{
+			DCCContinue::Clear(); // a fresh crawl replaces any saved one
+		}
+
 		FString Map = TEXT("/Engine/Maps/Entry");
 		FString Mode = TEXT("/Script/DungeonCrawlerDenver.DCCLobbyGameMode");
 		if (GameId == FName(FrontDoorId))
 		{
 			Mode = TEXT("/Script/DungeonCrawlerDenver.DCCFrontDoorGameMode");
 		}
+		else if (GameId == TEXT("FiveOne"))
+		{
+			// BOYTHROB (2026-12-03): Hiss's snap sends the party to the stage; the show sends them back to the Den.
+			Mode = TEXT("/Script/DungeonCrawlerDenver.DCCBoythrobGameMode");
+		}
+		else if (GameId == TEXT("RiftDuel"))
+		{
+			// Floor 2's lane duel (2026-12-04). Not on a vote pad: the DM panel's Spawn tab goes here until the stairs do.
+			Mode = TEXT("/Script/DungeonCrawlerDenver.DCCRiftDuelGameMode");
+		}
+		else if (GameId == TEXT("Zophie"))
+		{
+			// The hidden boss (2026-12-03). Not connected to any floor yet: the DM panel's Spawn tab goes here.
+			Mode = TEXT("/Script/DungeonCrawlerDenver.DCCZophieGameMode");
+		}
 		else if (GameId == TEXT("VotingDen"))
 		{
 			Mode = TEXT("/Script/DungeonCrawlerDenver.DCCVotingDenGameMode");
+		}
+		else if (GameId == TEXT("Mountain"))
+		{
+			// Floor 1 of the World Dungeon. Same empty map as the other arcade games, so seamless
+			// travel keeps the crawler. The old crawler map hands out the first bedroom (CJ).
+			Mode = TEXT("/Script/DungeonCrawlerDenver.DCCClimbGameMode");
 		}
 		else if (const FGame* Game = Find(GameId))
 		{
@@ -515,9 +562,26 @@ namespace DCCArcade
 		// Everyone's progress is on disk before the level goes away.
 		DCCSave::SaveAll(World, TEXT("Travelling"));
 
-		const FString Url = FString::Printf(TEXT("%s?game=%s%s"), *Map, *Mode,
+		FString Extra;
+		if (GameId == TEXT("Mountain"))
+		{
+			Extra = TEXT("?Mountain=1");
+			if (bResume)
+			{
+				Extra += TEXT("?Resume=1");
+			}
+			if (const APlayerController* Host = World->GetFirstPlayerController())
+			{
+				if (const APlayerState* State = Host->PlayerState)
+				{
+					Extra += FString::Printf(TEXT("?Crawler=%s"), *State->GetPlayerName());
+				}
+			}
+		}
+		const FString Url = FString::Printf(TEXT("%s?game=%s%s%s"), *Map, *Mode, *Extra,
 			World->GetNetMode() == NM_ListenServer ? TEXT("?listen") : TEXT(""));
 		UE_LOG(LogTemp, Warning, TEXT("[DCC Arcade] Travelling to %s"), *Url);
+		DCCSession::Note(FString::Printf(TEXT("travel %s  %s"), *GameId.ToString(), *Url));
 		return World->ServerTravel(Url, /*bAbsolute=*/true);
 	}
 }

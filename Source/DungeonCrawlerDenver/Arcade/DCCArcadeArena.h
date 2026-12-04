@@ -1,7 +1,9 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Session/DCCContinue.h"
 #include "GameFramework/Actor.h"
+#include "Arcade/DCCBossPanel.h"
 #include "DCCArcadeArena.generated.h"
 
 class APlayerController;
@@ -60,6 +62,13 @@ public:
 	/** The end-of-round choice is up. The HUD shows the vote buttons while this is true. */
 	UPROPERTY(Replicated)
 	bool bRoundOver = false;
+	/** Resume state: read once from the continue slot when this level opened with ?Resume=1. */
+	DCCContinue::FState ResumeState;
+	bool bResumeChecked = false;
+	bool bResuming = false;
+	double ResumeStartedAt = -1.0;
+	TSet<FString> ResumePlaced;
+	void TickResume();
 
 	UPROPERTY(Replicated)
 	int32 SecondsToDecide = 0;
@@ -113,13 +122,42 @@ public:
 
 	/** This game's id in DCCArcade::Games() ("Climb"...), for PLAY AGAIN. None for the lobby and the front door. */
 	virtual FName GetGameId() const { return NAME_None; }
+	/**
+	 * Server. Which place this crawler is in, for Perception (UDCCSkillComponent::NoticePlace): a stable id, and a short
+	 * name to show the first time. The default is "this game"; an arena with real places in it overrides this.
+	 */
+	virtual FName PlaceFor(const class ADCCCharacterBase* Who, FString& OutLabel) const;
 	/** How to play, in one line, shown once per session as the game starts (the HUD's DrawArcadeTip). */
 	virtual FString GetTip() const { return FString(); }
+	/**
+	 * The boss battle HUD's feed (Arcade/DCCBossPanel.h, drawn by UI/DCCHUD_Boss.cpp): fill Out and return true while a boss
+	 * fight is on for this viewer. The default turns BossName and BossHealth (Siege's wall) into a plain panel, so every game
+	 * that already had a boss bar gets the new look; a game with a real fight overrides this.
+	 */
+	virtual bool GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const;
 
 	/** Client and server. True when E should talk to this arena instead of the room. */
 	virtual bool CanUse(const class ADCCCharacterBase* Who) const { return false; }
 	/** Server. The player pressed E on something this arena owns. */
 	virtual void Use(class ADCCCharacterBase* Who) {}
+	/** The Safe Room (the Den) and the front door: nothing in them can be damaged, by anyone, by anything (2026-11-30). */
+	virtual bool IsHarmless() const { return false; }
+	/** The same, for one spot: a room inside a game (the mine's Safe Room). Defaults to the whole arena's answer. */
+	virtual bool IsHarmlessAt(const FVector& World) const { return IsHarmless(); }
+	/** Server: an NPC crawler joined somebody's party (2026-12-03). Drop them from every list this game steers them by. */
+	virtual void ReleaseFollower(class ADCCCharacterBase* Who) {}
+
+	// ---- Continue the crawl (Session/DCCContinue) ----------------------------------------------------------------------
+	/** True while this game's round can be left for the Safe Room and picked up again. */
+	virtual bool CanContinueLater() const { return false; }
+	virtual FName ContinueGameId() const { return NAME_None; }
+	/** Seconds the round has run, saved so the clock carries on. */
+	virtual double ContinueElapsed() const { return 0.0; }
+	/** Server. Writes the continue slot if this game can be continued. */
+	bool SaveContinue();
+	/** True when this level was opened by CONTINUE THE CRAWL; the saved state is read once and kept. */
+	bool IsResuming();
+	double ResumeElapsed() const { return ResumeState.Elapsed; }
 	/** True only while these two players are the live pair in an arena duel. */
 	virtual bool PlayersMayFight(const class ADCCCharacterBase* A, const class ADCCCharacterBase* B) const { return false; }
 	/** The rooms' walking grid, for characters that cannot use a navmesh here (Gate Run, Dead Air). */
@@ -196,6 +234,19 @@ protected:
 	 *  amateurish); pass false only for text that is painted onto a surface the caller places it flush against. */
 	class ATextRenderActor* Sign(const FVector& Location, float Yaw, const FString& Text, const FColor& Colour, float Size, bool bBoard = true);
 	void Light(const FVector& Location, const FLinearColor& Colour, float Intensity, float Radius);
+	/** Local: a box where the camera's exposure drops by ExposureBias stops (negative: darker) and bloom rises, so lamps and
+	 *  glowing things carry the light. For caverns and tunnels under an open sky (2026-11-30, the Center and the mine). */
+	void Gloom(const FBox& Box, float ExposureBias, float Bloom, float Vignette, float Priority = 1.0f);
+	/** The same, with the exposure pinned to an EV100 read from a console variable (Kind 0 DCC.CenterExposure, 1 DCC.MineExposure),
+	 *  so a dark place stays dark instead of auto exposure brightening it back up. Changing the variable updates it live. */
+	/** How many local actors have been built so far (a mark for CastShadowsSince). */
+	int32 LocalMark() const { return BlockSink ? BlockSink->Num() : LocalActors.Num(); }
+	/** Turn shadows on for every block built since Mark. Blocks cast none by default (cheap, and fine in the open); a roof or
+	 *  the rock round a tunnel must, or the sun shines straight through it (2026-11-30, the Center was lit like noon). */
+	void CastShadowsSince(int32 Mark);
+	void GloomPinned(const FBox& Box, int32 Kind, float Bloom, float Vignette, float Priority = 1.0f);
+	/** Local: a fog volume (an ellipsoid with these radii) of this colour and density, glowing faintly with Emissive. */
+	void Haze(const FVector& Center, const FVector& Radii, const FLinearColor& Albedo, float Density, const FLinearColor& Emissive);
 	void DestroyLocal(TArray<TObjectPtr<AActor>>& Actors);
 
 	/** Every connected player controller (server). */
@@ -217,6 +268,7 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<class UMaterialInstanceDynamic> CharacterShade;
 	float NextShadeCheck = 0.0f;
+	double NextPlaceCheck = 0.0;
 	void ApplyCharacterShade();
 
 	/** Blocks spawned by Block() land here unless redirected (Neon streams its own). */

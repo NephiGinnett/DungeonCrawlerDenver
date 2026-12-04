@@ -220,6 +220,26 @@
   "bIsPassive": false
  },
  {
+  "Name": "Staff",
+  "SkillId": "Staff",
+  "DisplayName": "Staff",
+  "FlavorText": "A long stick that something magical agreed to live in. Hit with the stick; the something does the rest.",
+  "Archetype": "Check",
+  "Targeting": "Self",
+  "CastingAbility": "Intelligence",
+  "ManaCost": 0,
+  "CooldownSeconds": 0.0,
+  "CastTimeSeconds": 0.0,
+  "Range": 0.0,
+  "Radius": 0.0,
+  "ConeHalfAngleDegrees": 0.0,
+  "DifficultyClass": 0,
+  "PowerDie": 0,
+  "EffectDuration": 0.0,
+  "bCanAttemptUntrained": true,
+  "bIsPassive": false
+ },
+ {
   "Name": "FirstAid",
   "SkillId": "FirstAid",
   "DisplayName": "First Aid",

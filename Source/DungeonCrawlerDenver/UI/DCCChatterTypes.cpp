@@ -1,6 +1,9 @@
 #include "UI/DCCChatterTypes.h"
 
 #include "Engine/Texture2D.h"
+#include "Characters/DCCReactions.h"
+#include "ImageUtils.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -35,6 +38,52 @@ namespace
 
 UTexture2D* DCCChatter::FindEmoteIcon(const FString& Token)
 {
+	// Drawn emotes first (2026-11-28, Zoe: "I'd like if we generated the emotes"): Content/DCC/UI/Emotes/<NAME>.png,
+	// the token without its colons (BORANT_W.png), loaded from disk like the item icons, so new art needs no import.
+	// The list Grok draws from is Docs/emote-list-for-grok.md.
+	{
+		static TMap<FString, TWeakObjectPtr<UTexture2D>> Drawn;
+		if (const TWeakObjectPtr<UTexture2D>* Found = Drawn.Find(Token))
+		{
+			if (Found->IsValid())
+			{
+				return Found->Get();
+			}
+		}
+		else if (Token.Len() > 2 && Token.StartsWith(TEXT(":")) && Token.EndsWith(TEXT(":")))
+		{
+			const FString Png = FPaths::ProjectContentDir() / TEXT("DCC/UI/Emotes") / (Token.Mid(1, Token.Len() - 2) + TEXT(".png"));
+			UTexture2D* Texture = FPaths::FileExists(Png) ? FImageUtils::ImportFileAsTexture2D(Png) : nullptr;
+			if (Texture)
+			{
+				Texture->AddToRoot(); // chat lines come and go all session
+			}
+			Drawn.Add(Token, Texture);
+			if (Texture)
+			{
+				return Texture;
+			}
+		}
+	}
+	// Until an emote is drawn: the game's own reaction bubbles (Characters/DCCReactions), which read as emotes where
+	// the class-ability icons below read as spell buttons. 1 Cheer, 2 Alert, 3 Confused, 4 Love, 5 Tired, 6 Down,
+	// 7 Party, 8 Cold.
+	static const TMap<FString, uint8> Bubbles = {
+		{ TEXT(":BORANT_W:"), 1 }, { TEXT(":GG_CRAWLER:"), 1 }, { TEXT(":TIER_UP:"), 1 }, { TEXT(":RING_W:"), 1 }, { TEXT(":CLEAN_PASS:"), 1 },
+		{ TEXT(":RATIO:"), 2 }, { TEXT(":SYNDICATE_POG:"), 2 },
+		{ TEXT(":REPO_SMUG:"), 3 },
+		{ TEXT(":SPONSOR_HEART:"), 4 },
+		{ TEXT(":COLLAPSE_SOB:"), 6 }, { TEXT(":FORECLOSED_F:"), 6 },
+		{ TEXT(":FLOOR_KEKW:"), 7 }, { TEXT(":DEBT_STONKS:"), 7 }, { TEXT(":CAR_GO_ZOOM:"), 7 },
+		{ TEXT(":AUDIT_STARE:"), 8 },
+	};
+	if (const uint8* Bubble = Bubbles.Find(Token))
+	{
+		if (UTexture2D* Icon = DCCReactions::Icon(*Bubble))
+		{
+			return Icon;
+		}
+	}
 	const FSoftObjectPath* Found = GetEmoteIconMap().Find(Token);
 	return Found ? Cast<UTexture2D>(Found->TryLoad()) : nullptr;
 }

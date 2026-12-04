@@ -167,5 +167,44 @@
   ],
   "LinkedSkillId": "FirstAid",
   "HealPerSkillRank": 6
+ },
+ {
+  "Name": "HealthPotionCounter",
+  "ItemId": "HealthPotionCounter",
+  "DisplayName": "Health Potion, Prize Counter Red",
+  "Description": "Cherry flavoured, in the way a cough syrup is cherry flavoured. Cillinan swears by it. Cillinan has never been hurt.",
+  "GoldValue": 30,
+  "Tags": [
+   "Item.Consumable",
+   "Item.Liquid",
+   "Item.Medical"
+  ],
+  "Mesh": "/Game/Cave_Camp/Meshes/SM_bottle.SM_bottle",
+  "Effects": [
+   {
+    "InstantHealthChange": 30
+   }
+  ],
+  "LinkedSkillId": "",
+  "HealPerSkillRank": 0
+ },
+ {
+  "Name": "ManaPotionCounter",
+  "ItemId": "ManaPotionCounter",
+  "DisplayName": "Mana Potion, Prize Counter Blue",
+  "Description": "Tastes like a blue raspberry and a nine-volt battery had a disagreement. Your head clears. Your teeth hum.",
+  "GoldValue": 30,
+  "Tags": [
+   "Item.Consumable",
+   "Item.Liquid"
+  ],
+  "Mesh": "/Game/Modern_villa_kit/Meshes/Bottle/SM_bottle_02.SM_bottle_02",
+  "Effects": [
+   {
+    "InstantManaChange": 30
+   }
+  ],
+  "LinkedSkillId": "",
+  "HealPerSkillRank": 0
  }
 ]

@@ -102,6 +102,27 @@ enum class EDCCAchievementStat : uint8
 	/** Strikes from the Integrity Office (Session/DCCIntegrity). Yes, this is an achievement too. */
 	CheatsCaught        UMETA(DisplayName = "Cheats Caught"),
 
+	/** Floor bosses defeated while this crawler was on their feet and present (the Red Rock Resinator is the first). */
+	BossesDefeated      UMETA(DisplayName = "Bosses Defeated"),
+
+	// 2026-12-03, Zoe: "think out quite a few more achievements". Appended, never inserted: saves index by position.
+	LootBoxesOpened     UMETA(DisplayName = "Loot Boxes Opened"),
+	ExplosivesThrown    UMETA(DisplayName = "Explosives Thrown"),
+	DrinksDowned        UMETA(DisplayName = "Drinks Downed"),
+	RevivesGiven        UMETA(DisplayName = "Crawlers Revived"),
+	SpellsCast          UMETA(DisplayName = "Spells Cast"),
+	FallsSurvived       UMETA(DisplayName = "Falls Survived"),
+	BigFallsSurvived    UMETA(DisplayName = "Falls of 15 m Survived"),
+	LavaDips            UMETA(DisplayName = "Times Caught in Lava"),
+	RivalsKilled        UMETA(DisplayName = "Rival Crawlers Killed"),
+	CaveCreaturesKilled UMETA(DisplayName = "Cave Creatures Killed"),
+	UndeadKilled        UMETA(DisplayName = "Undead Put Down"),
+	GolemsKilled        UMETA(DisplayName = "Golems Broken"),
+	ChannelsBroken      UMETA(DisplayName = "Channels Broken"),
+	MinersNoteRead      UMETA(DisplayName = "Old Miner's Note Read"),
+	NpcsKilled          UMETA(DisplayName = "NPCs Killed"),          // 2026-12-03: NPCs are targetable now
+	PocketsPicked       UMETA(DisplayName = "Pockets Picked"),
+
 	MAX                 UMETA(Hidden)
 };
 

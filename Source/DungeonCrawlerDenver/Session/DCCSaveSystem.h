@@ -34,6 +34,15 @@ namespace DCCSave
 	/** Save every player crawler in the world. */
 	void SaveAll(UWorld* World, const TCHAR* Reason);
 
+	/**
+	 * Dev panel (2026-12-03): this crawler starts from nothing. Deletes their dungeon save and wipes their arcade records
+	 * (DCCProfile::ResetForKey), on this machine. A crawler in play now is not saved again this session: rejoining, or the
+	 * next game load, brings them back fresh.
+	 */
+	void ResetCrawler(UWorld* World, const FString& Key);
+	/** Every crawler with a save here, the five and Zoe, and the saved crawl. Then everyone goes to the Den, fresh. */
+	int32 ResetAll(UWorld* World);
+
 	/** "CJ", or the player's name when no crawler identity is set. Empty for non-players. */
 	FString SaveKeyFor(const ADCCCharacterBase* Crawler);
 }

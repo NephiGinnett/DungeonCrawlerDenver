@@ -1,5 +1,6 @@
 #include "Arcade/DCCMountainBird.h"
 
+#include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -76,6 +77,16 @@ ADCCMountainBird::ADCCMountainBird()
 	Body = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Body"));
 	Body->SetupAttachment(Root);
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	// The mesh is a picture. This sphere is what a shot can hit (2026-11-28). Big enough that a wing counts.
+	USphereComponent* Shot = CreateDefaultSubobject<USphereComponent>(TEXT("Shot"));
+	Shot->SetupAttachment(Root);
+	Shot->SetSphereRadius(340.0f);
+	Shot->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Shot->SetCollisionObjectType(ECC_WorldDynamic);
+	Shot->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Shot->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+	Shot->SetGenerateOverlapEvents(false);
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Bird(TEXT("/Game/Legendary_Forge/Meshes/SM_bird.SM_bird"));
 	if (Bird.Succeeded())
 	{
@@ -114,6 +125,8 @@ void ADCCMountainBird::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADCCMountainBird, State);
 	DOREPLIFETIME(ADCCMountainBird, DiveTarget);
+	DOREPLIFETIME(ADCCMountainBird, Health);
+	DOREPLIFETIME(ADCCMountainBird, MaxHealth);
 }
 
 void ADCCMountainBird::BeginPlay()
@@ -167,6 +180,12 @@ void ADCCMountainBird::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	Age += DeltaSeconds;
+	if (State == Dead)
+	{
+		// Tumbling out of the sky. The server moves the actor; this is the spin everyone sees.
+		Body->AddLocalRotation(FRotator(DeltaSeconds * 90.0f, DeltaSeconds * 40.0f, DeltaSeconds * 160.0f));
+		return;
+	}
 	if (GetNetMode() == NM_DedicatedServer)
 	{
 		return;

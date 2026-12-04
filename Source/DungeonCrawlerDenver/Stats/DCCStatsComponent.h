@@ -100,7 +100,7 @@ public:
 	 */
 	void RecalculateEnhancedScores(bool bRefillToFull = false);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Stats", meta = (ClampMin = "1"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Replicated, Category = "Stats", meta = (ClampMin = "1"))
 	int32 Level = 1;
 
 	UPROPERTY(BlueprintReadOnly, ReplicatedUsing = OnRep_CurrentHitPoints, Category = "Stats")
@@ -134,6 +134,12 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	float GetStaminaFraction() const { return MaxStamina > 0.0f ? CurrentStamina / MaxStamina : 0.0f; }
+
+	/**
+	 * Share of MaxStamina that recovery may fill (hunger lowers it on the Mountain). Server only. Recovery stops here
+	 * rather than overshooting and being cut back, which made the bar blip four times a second (2026-11-30).
+	 */
+	float StaminaCeiling = 1.0f;
 
 	/**
 	 * Clamped at both ends on purpose.
@@ -387,6 +393,10 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	void ApplyDamage(int32 Amount, EDCCDamageType DamageType = EDCCDamageType::Physical);
+
+	/** Server only, not saved: what this body is made of (a golem is Vulnerable to Bludgeoning, say). Merged with Equipment
+	 *  and Class by RecalculateDamageResistances; set it, then call that. Added for the Red Rock Resinator (2026-11-29). */
+	TArray<FDCCResistanceSource> InnateResistances;
 
 	/** This character's current reaction to DamageType, merged from Equipment
 	 *  and Class - see RecalculateDamageResistances. */

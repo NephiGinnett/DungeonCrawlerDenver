@@ -237,6 +237,105 @@ p("P_SIGNOFF", 1, "That's our show! Thank you to our crawlers, our sponsors, and
 p("P_SIGNOFF", 2, "And that's Primetime! The ratings are in, the mine is quiet, and I am fabulous. Goodnight!")
 p("P_SIGNOFF", 3, "We're out of time, folks. Stay safe, stay watching, and remember: the hiss is silent. Except when it isn't. Goodnight!")
 
+# ---- THE MOUNTAIN'S CAGE (2026-11-29) --------------------------------------------------------------------------------
+# One cage in the central shaft. It waits at the summit until somebody gets there, drops to the Junction with its doors
+# shut, then climbs with its doors open, stopping at every mine level. Hiss calls it like a sporting event. Tags start
+# with MC_. Read by Arcade/DCCMountainMine.cpp (ADCCArcadeClimb::CageHiss). No names: the subtitle says who.
+def mc(tag, n, text):
+    add(tag, f"MC_{tag[3:].title().replace('_', '')}_{n:02d}", text)
+
+mc("MC_START", 1, "We have a summit! Somebody actually climbed the whole thing, and that means the cage is LIVE. Doors shut, first stop, the very bottom!")
+mc("MC_START", 2, "Ladies and gentlemen, the cage is open for business! Our summit champion rides first class, all the way down, no stops, no refunds!")
+mc("MC_START", 3, "And the bell rings at the top of the mountain! The cage is running, Denver! Everybody else, start praying it stops on your floor!")
+mc("MC_RIVAL", 1, "Oh, that's embarrassing. A rival crew made the summit first. The cage is running, and none of you are in it.")
+mc("MC_RIVAL", 2, "The rivals took the top! They're riding the cage down while our crawlers watch. Somebody's sponsor is furious.")
+mc("MC_DROP", 1, "Doors are shut and we are FALLING! Two hundred and sixty metres of solid rock and one very old cable!")
+mc("MC_DROP", 2, "Down she goes! Hold onto something. Not the bars. The bars are for decoration.")
+mc("MC_DROP", 3, "The cage is dropping! If you hear a twang, that's normal. Mostly normal.")
+mc("MC_JUNCTION", 1, "Touchdown at the Junction! Out you get, champions. And now, the part I love. Going up, doors open!")
+mc("MC_JUNCTION", 2, "The cage has landed! Everybody off who wants off. Next stop, every floor of the mine, with the doors wide open!")
+mc("MC_UP", 1, "And the cage is climbing! Doors open the whole way, folks. Wave at the monsters!")
+mc("MC_UP", 2, "Going up! Remember, the bars are open on the way up. That's a feature. Legal says it's a feature.")
+mc("MC_DOORS", 1, "Doors are open! Get in, get eaten, or get out of the way!")
+mc("MC_DOORS", 2, "Ding ding! This floor has six seats and a lot of opinions!")
+mc("MC_DOORS", 3, "The cage is on your floor! Six to a cage. I don't make the rules. I just enforce them with a smile.")
+
+# The first floor's opening (2026-11-30, Zoe: "an intro from Hiss Cranson explaining what's happening with the mountain").
+# Read in order by Arcade/DCCMountainIntro.cpp, one line per shot, and each shot lasts as long as its recording: record
+# a new take and the intro re-times itself. 1 the orbit, 2 the summit, 3 Hiss at his desk, 4 the crowd at base camp,
+# 5 the send-off before the FLOOR ONE card.
+mc("MC_INTRO", 1, "Gooood evening, Denver! Feast your eyes on the Mountain. Two hundred and sixty metres of rock, three mines, one very old elevator, and a volcano our insurers have rated fine.")
+mc("MC_INTRO", 2, "Up top there's a big red button. Somebody is going to press it. When they do, the mountain blows, the lava comes down, and the cage starts running. Inside the rock, you live. Outside the rock, you're molten, you're dead, and you're the best content we've had all season.")
+mc("MC_INTRO", 3, "I'm Hiss Cranson, and this is DUNGEON CRAWLER DENVER! The show where your city gets repossessed and you get to keep whatever you can carry!")
+mc("MC_INTRO", 4, "And here they are! Twenty crawlers at base camp. Very nervous, mostly hungry. Climb it, run the mines, fight, bribe, beg. Only the ones who get off this floor see the next one.")
+mc("MC_INTRO", 5, "Floor One, Denver! The clock starts now!")
+# 6 plays between 4 and 5, back at the desk (2026-11-30, Zoe: "a bit more 'Crawlers, I hope you're ready!'").
+mc("MC_INTRO", 6, "Crawlers, I hope you're ready! Stretch those hamstrings, hug somebody you like, and sign the waiver you were never shown. The sponsors are watching. Denver is watching. And I am VERY watching!")
+
+# The boss fight in the Center (2026-11-30, Zoe: "We need some B-B-B-B-Boss battle announcements from Hiss too").
+# MC_BOSS_START when a fight begins, MC_BOSS_HALF at half health, MC_BOSS_LOW near the end. Read by DCCMountainCenter.cpp.
+mc("MC_BOSS_START", 1, "B-B-B-B-BOSS BATTLE! Ladies and gentlemen, in the red rock corner, weighing in at roughly one mountain, the Red Rock Resinator!")
+mc("MC_BOSS_START", 2, "It's a B-B-B-BOSS BATTLE, Denver! Two golems, one very large rock with feelings, and a floor that is about to become lava. Fight!")
+mc("MC_BOSS_START", 3, "Oh, we have a BOSS BATTLE! Somebody tell the Resinator he's on television. Actually, don't. He hums when he's nervous.")
+mc("MC_BOSS_HALF", 1, "Halfway! The Resinator is HALF the rock he used to be! Keep swinging, Denver!")
+mc("MC_BOSS_HALF", 2, "He's cracking! Fifty percent! Our sponsors are on their feet, and two of them are on fire!")
+mc("MC_BOSS_LOW", 1, "He's almost down! One more good hit and this rock is gravel! Somebody bring a broom!")
+mc("MC_BOSS_LOW", 2, "The Resinator is crumbling! This is it! Finish him, and try not to fall in the lava doing it!")
+# The boss splits the floor and geodes come up (MC_BOSS_GEODE, from the arena when the cracks start).
+mc("MC_BOSS_GEODE", 1, "Oh, the floor is CRACKING! Geodes, Denver! Very sharp, very purple, and absolutely not for sale!")
+mc("MC_BOSS_GEODE", 2, "Watch your feet! Something's coming up, and it is not a sponsor! Get off the cracks!")
+mc("MC_DOORS", 4, "Doors open! And look who's waiting. Oh, this is going to be good television.")
+mc("MC_LAVA", 1, "Oh no. Oh no no no. That floor is entirely lava, and the doors are opening anyway. Union rules!")
+mc("MC_LAVA", 2, "Wrong floor, wrong floor! The doors open, the lava comes in, and our ratings go through the roof!")
+mc("MC_LAVA", 3, "Somebody should have taken the stairs. There are no stairs. Somebody should have built stairs!")
+mc("MC_FULL", 1, "Six to a cage! Somebody's getting out, and it isn't the one with the bigger elbows.")
+mc("MC_FULL", 2, "Over capacity! Out you go. Better luck on the next lap, sweetheart.")
+mc("MC_SUMMIT", 1, "Last call at the summit! The next ride down leaves in ten seconds, doors shut, no stops!")
+mc("MC_SUMMIT", 2, "Back at the top! Anybody up here who wants the express, now is the moment!")
+mc("MC_CREW", 1, "A rival crew is waiting at the cage stop, and they are not in a sharing mood!")
+mc("MC_CREW", 2, "Uh oh. Somebody else wants that cage. Will our crawlers talk their way in, buy their way in, or punch their way in?")
+mc("MC_TALK_WIN", 1, "Oh, smooth! The rivals step aside! I'd have stepped aside too. Probably. Possibly.")
+mc("MC_TALK_WIN", 2, "Negotiations successful! The rival crew waits for the next lap. Diplomacy, Denver! It's back!")
+mc("MC_TALK_LOSE", 1, "And that went badly! The rivals are not convinced. The rivals are, in fact, offended.")
+mc("MC_TALK_LOSE", 2, "Ooh, no. That was not the right thing to say. Somebody's getting hit.")
+mc("MC_BRIBE", 1, "Cash on the barrelhead! The rivals take the money and step aside. Capitalism, folks. It works!")
+mc("MC_BRIBE", 2, "A bribe! In the cage! On my show! I am shocked and I am delighted.")
+mc("MC_CREW_BOARD", 1, "The rivals are in the cage! Who's riding with them? Anybody? Anybody brave?")
+mc("MC_CREW_BOARD", 2, "Rival crew boards the cage! That's fewer seats for our crawlers, and more drama for you at home!")
+
+# ---- THE CENTER: THE RED ROCK RESINATOR (2026-11-29) ----------------------------------------------------------------
+mc("MC_CENTER_DOWN", 1, "And down the stairs they go! The Center! A platinum mine, a lava cavern, and a rock that does not like you.")
+mc("MC_CENTER_DOWN", 2, "Crawlers on the stairs! Below them, the Red Rock Resinator. He's four hundred million years old, and he's sensitive about it.")
+mc("MC_CENTER_DOWN", 3, "We have a party in the Center, ladies and gentlemen! Mind the hum. Everybody who has not minded the hum has been very loud about it.")
+mc("MC_CENTER_CHANNEL", 1, "Oh, here comes the hum! Get out of the red rings, crawlers, or get a very close look at the inside of a vibration!")
+mc("MC_CENTER_CHANNEL", 2, "The Resinator is warming up! That's a channel, folks. The lava loves a channel. The lava is already on its way.")
+mc("MC_CENTER_CHANNEL", 3, "He's humming! Is it a lullaby? It's not a lullaby. Back up, back up, back up!")
+mc("MC_CENTER_BREAK", 1, "A channel breaks! Somebody hit something very hard! The audience is on its feet!")
+mc("MC_CENTER_BREAK", 2, "And the hum stops! That is a lot of rock with a lot of regret.")
+mc("MC_CENTER_BREAK", 3, "Cracked! The channel is cracked! I'd call that a team effort, and I never say that.")
+mc("MC_CENTER_WIN", 1, "The Resinator is down! The cavern is quiet! The lava has stopped and I think I'm crying. Is that allowed?")
+mc("MC_CENTER_WIN", 2, "That is the Center, folks! A whole mountain of rock, and our crawlers broke it. Somebody tell the System I'd like a raise.")
+mc("MC_CENTER_WIPE", 1, "And that is everyone in the Center. The Resinator hums on. He's very good at it. He's had practice.")
+mc("MC_CENTER_WIPE", 2, "No crawlers left standing. The lava finishes the job. That's the Center, ladies and gentlemen, and it never needs an encore.")
+mc("MC_CENTER_STAIRS", 1, "And look at that! The floor opens, and there are stairs! Real stairs, for real crawlers, and every one of you gets to use them!")
+mc("MC_CENTER_STAIRS", 2, "The hatch is open, folks! No seats, no tolls, no lottery. Everybody walk on down. I'm told it's a tradition.")
+mc("MC_CENTER_STAIRS", 3, "Stairs down to the next floor! That's the first honest staircase this show has ever had, and I'd like it noted.")
+mc("MC_CENTER_THROUGH", 1, "And the first crawler is through! The stairs are very, very good stairs.")
+mc("MC_CENTER_THROUGH", 2, "Down they go! The next floor is not ready yet, and neither is the audience, but down they go.")
+
+
+# ---- BOYTHROB (2026-12-03) ----------------------------------------------------------------------------------------------
+# In the Safe Room, once three of the six have cleared Floor One: he congratulates them, explains the sponsors' habit, and
+# snaps them into their Five One costumes and onto a stage. Then "can I keep the suit?". Read by Arcade/DCCTalkShowHost.cpp.
+add("FIVEONE", "TS_FiveOne_01", "Well, well, well. Look who crawled out of the Mountain! Congratulations, crawlers. You made it past Floor One, and the ratings are absolutely glowing.")
+add("FIVEONE", "TS_FiveOne_02", "Now, every so often a sponsor likes to see a little pizzazz before they take you on. A little song. A little dance. A little light emotional damage. Usually, I ask nicely.")
+add("FIVEONE", "TS_FiveOne_03", "This time? I'm not asking.")
+add("FIVEONE_SNAP", "TS_FiveOne_04", "Places, everyone! You're on in five... one!")
+add("SUIT_ASK", "TS_Suit_00", "Can I keep the suit?")
+add("SUIT", "TS_Suit_01", "Keep the suit? With those numbers? Sweetheart, that tracksuit has more fans than you do.")
+add("SUIT", "TS_Suit_02", "The suit belongs to the network. You want merch, you need a Fame level I can say out loud without laughing.")
+add("SUIT", "TS_Suit_03", "Ha! No. Come back when ten thousand people tune in to watch you tie your shoes.")
+
 
 def write_json(reset: bool) -> dict:
     data = {"speakers": [SPEAKER], "lines": L}

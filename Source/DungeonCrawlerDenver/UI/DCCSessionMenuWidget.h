@@ -57,6 +57,9 @@ private:
 	void JoinFromClipboard();
 	void StartRun();
 	void Leave();
+	/** First click asks. The second click quits the program. */
+	void QuitGame();
+	double QuitArmedUntil = 0.0;
 	/** Not the Safe Room, the front door, or the pose bench. */
 	bool CanBail() const;
 	/** First click asks. The second click takes the party back to the Safe Room. */

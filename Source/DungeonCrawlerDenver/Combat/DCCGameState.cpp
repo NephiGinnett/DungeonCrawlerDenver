@@ -446,11 +446,14 @@ void ADCCGameState::RollChatterBatch(int32 Count)
 	}
 }
 
+bool ADCCGameState::GNoPvpSticky = false;
+
 void ADCCGameState::BeginPlay()
 {
 	Super::BeginPlay();
 	if (HasAuthority())
 	{
+		bNoPvp = GNoPvpSticky;
 		GetWorldTimerManager().SetTimer(AudienceTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
 			DCCAudience::Tick(this, 0.5f);
@@ -465,6 +468,7 @@ void ADCCGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLif
 	DOREPLIFETIME(ADCCGameState, bCombatPaused);
 	DOREPLIFETIME(ADCCGameState, LiveViewers);
 	DOREPLIFETIME(ADCCGameState, Hype);
+	DOREPLIFETIME(ADCCGameState, bNoPvp);
 	DOREPLIFETIME(ADCCGameState, QueuedActions);
 	DOREPLIFETIME(ADCCGameState, EventLog);
 	DOREPLIFETIME(ADCCGameState, ChatMessages);

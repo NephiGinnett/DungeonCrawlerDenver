@@ -81,6 +81,15 @@ public:
 	/** 0 to 1: how hot the room is. At 1 a sponsor tips whoever set it off. */
 	UPROPERTY(Replicated, BlueprintReadOnly, Category = "DCC|Audience")
 	float Hype = 0.0f;
+	/** Server: hype does not cool until then (a boss kill holds the room, 2026-11-30, Zoe: "my views never really seemed to
+	 *  peak even when killing the boss": the spike was gone in seconds). */
+	double HypeHoldUntil = 0.0;
+
+	/** The DM's PvP switch (2026-12-03, Zoe: "admin PvP off toggle"): while on, no player can hurt another player, whatever
+	 *  the game (cheater open season and the Ring included). Survives travel through GNoPvpSticky on the host. */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "DCC|Admin")
+	bool bNoPvp = false;
+	static bool GNoPvpSticky;
 	/** Server: seconds until chat says something on its own. */
 	float NextAudienceChat = 3.0f;
 	FTimerHandle AudienceTimer;

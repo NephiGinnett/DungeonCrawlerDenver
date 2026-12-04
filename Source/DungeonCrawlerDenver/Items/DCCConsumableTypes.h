@@ -29,6 +29,10 @@ struct FDCCConsumableEffect
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Consumable")
 	int32 InstantHealthChange = 0;
 
+	/** Mana back, at once (2026-12-03, Cillinan's mana potion). Zero does nothing. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Consumable")
+	int32 InstantManaChange = 0;
+
 	/** Which score ModifierAmount nudges. Ignored if ModifierAmount is zero. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Consumable")
 	EDCCAbility ModifiedAbility = EDCCAbility::Strength;

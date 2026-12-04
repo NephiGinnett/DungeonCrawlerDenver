@@ -100,4 +100,7 @@ namespace DCCSession
 
 	/** Hooks the engine's network and travel failure events. Safe to call more than once. */
 	void EnsureFailureHandlers();
+
+	/** One line in Saved/Logs/DCCPlay.log, with the time. Joins, travel, and drops. */
+	void Note(const FString& Line);
 }

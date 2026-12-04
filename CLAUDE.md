@@ -78,6 +78,8 @@ The editor hosts the MCP server via the built-in `ModelContextProtocol` plugin a
   running editor does nothing until restart.
 - If tools are missing: check the editor is running, then check port 8000 is listening.
 - Console fallback inside the editor: `ModelContextProtocol.StartServer`.
+- **2026-12-03: the `bAutoStartServer` line had vanished from that ini** and port 8000 stayed down. When Claude opens the
+  editor itself, launch it with `"-ExecCmds=ModelContextProtocol.StartServer"`, which works regardless.
 
 **The server is only the transport — the tools come from separate plugins.** `ModelContextProtocol`
 being enabled and port 8000 answering proves nothing about what Claude can actually do. The tools
@@ -391,6 +393,17 @@ invents skills at the table.
   DM authors them in Blueprint. That split is deliberate: deterministic mechanics in C++,
   "anything is possible" in Zoe's hands.
 
+### NPCs are targets too (2026-12-03)
+Zoe's rule, from the books: it is wrong for the game to decide who is a valid target. `ADCCDialogueNPC` has health, pockets and
+death, and remembers who hurt them (`WaryOf`), but is still not an `ADCCCharacterBase`, so monsters and allies never pick one: only a
+crawler aiming at them does (`TryHitNpc`, spells, explosions). Nothing bleeds in a Safe Room. A new NPC class gets pockets in
+`ADCCDialogueNPC::DefaultPockets`. A new damage path that should reach people must also call `ADCCDialogueNPC::TakeHit`.
+**Party (2026-12-03):** a befriended NPC crawler can join you (`ADCCEnemyCharacter::JoinParty`, replicated `PartyLeader`, max 3). A new arena that keeps its own lists of NPC bodies must override `ADCCArcadeArena::ReleaseFollower` to drop a recruit from them, or its AI will keep driving them. Orders go through `ADCCCharacterBase::PartyOrder`. Save resets live in the DM panel's Saves tab (`DCCSave::ResetAll`/`ResetCrawler`).
+**Suggestion box, Zophie, pets (2026-12-03):** the Safe Room's feature vote is `Arcade/DCCFeatureVote` (add ballot options at the END; votes are stored by position). A vote is permanent: `DCCProfile::ResetForKey` keeps it, and any new reset path must too. The board is used with E (`ADCCArcadeLobby::NearFeatureSign`). Zophie is not a fight: players throw fish (`ADCCPickup_Fish`) and her bar is written from the fish eaten; a pickup that should do something other than damage overrides `ADCCPickup::HandleThrownHit`, and `IsPeaceful()` keeps a character out of every fight. She still stalks, bites (carries the crawler off, then tosses them) and scratches for small damage (`ADCCEnemyCharacter_Zophie::Pounce`); Zoe wants that, it is how her cat played. The Boythrob show's bounce is `DCCBoythrob::Groove` (112 BPM). Its moves are `ADCCBoythrobShow::Choreo` (a pure function of the song clock, so renders repeat); singers are lit in place, never walked to the front; CJ's dance features are `FCue::Featured`. Zophie's hidden lair is its own game id `Zophie` (`Arcade/DCCZophie`), reached from the DM panel's Spawn tab until Floor 2 has a secret door. Pets are profile stats `Pets/<Id>`, spawned by `DCCPets::TickArena`.
+**Gear skill bonuses (2026-12-03):** an item can add Ranks to one skill (`FDCCEquipmentDef::BonusSkillId`/`BonusSkillRanks`), read through `UDCCSkillComponent::GetSkillRank`; advancement reads the earned Rank, so never fold gear into `FDCCKnownSkill::Rank`. First user: the Ring tournament's Undisputed Title Belt.
+**Floor 2 lane duel (2026-12-04):** `Arcade/DCCRiftDuel`. Everyone plays a round at level 1 on loaner gear; `ADCCCharacterBase::bSaveHeld` makes `DCCSave::Save` refuse them until the real self is restored. Anything new that writes a crawler's save must go through `DCCSave::Save`, never around it. Details: `Docs/floor-02-rift.md` 3c.
+Floor-end superlative achievements: any stat recorded through the achievement component is counted per run in `Progression/DCCFloorTally`, and `GrantFloorOne` hands them out when the boss falls. Lucky Tuesday's first stope is the miners' canteen, a no-damage zone (`ADCCArcadeClimb::IsHarmlessAt`) until the lava arrives.
+
 ### `Source/DungeonCrawlerDenver/Puzzles/` — added 2026-09-01
 
 `ADCCPuzzleDoor` and its subclasses (`ADCCComplianceDoor`), plus `ADCCPressurePlate` and
@@ -687,7 +700,7 @@ The lobby ("The Den") is where players vote. Each game is a level load: `DCCArca
 builds everything at runtime (sky included) and sets the replicated `Title`/`StatusLines` that the HUD draws.
 To add a game: add a row to `DCCArcade::Games()`, a GameMode subclass, and an arena. Per-player records go
 through `DCCProfile` (`Profile_<Name>.sav`). **Never write a game's records into the DCD character save.**
-Build original games in a genre, never a recreation of a specific existing game.
+Build original games in a genre, never a recreation of a specific existing game. **Exception (Zoe, 2026-11-30): Floor 2 is built on League of Legends' Summoner's Rift. This is a for-fun game for her friends and copyright is not a concern; credit the inspiration everywhere it is natural (CREDITS.txt, credits.json, the floor's own signage). Floor 1 and the arcade stay original.**
 
 **The front door (character select).** A launched game starts on `/Engine/Maps/Entry` with `ADCCFrontDoorGameMode`, set by
 `GameDefaultMap` + `LocalMapOptions` in `DefaultEngine.ini` (the editor still opens `Lvl_ThirdPerson`). The player picks a crawler, and
@@ -1266,6 +1279,7 @@ when the controller is a PlayerController (an AIController is also "locally cont
 - Characters in arcade arenas get `M_CharacterShade` as an overlay (`ApplyCharacterShade`), graded from the arena's sky.
 
 ### The uniform bone maker: `Tools/unify_rig.py` + `Tools/import_unified.py` (2026-11-25)
+**Reference CJ's rig (`SourceArt/CJ_HockeyWings/fbx/SK_HockeyWings.fbx`), never `SK_BuffMinion.fbx`: BuffMinion's hips and spine are ~150 degrees off CJ's axes, and the clips are baked on CJ's (fixed in the tool 2026-11-29). For a human body run `Tools/rival_body_chain.sh` (unify, repose onto CJ's rest, then `Tools/preview_body_clips.py`) and look at the preview sheets before importing.**
 For a model that already has a rig (3ds Max Biped `Bip001-*`, Mixamo, UE Mannequin, Meshy): `unify_rig.py` (Blender, headless) maps its bones onto our 24-bone crawler skeleton, keeps its own skin weights (extra bones like fingers, FX and weapons fold into their nearest kept parent), scales it to `--height` metres, faces it -Y, and can render `--preview` frames of a crawler walk. The torso bones keep our rest orientation, so a hunched monster stays hunched; limbs point at their next joint, so clips swing them. Then `import_unified.py` (commandlet, editor closed, project-relative `--src`) imports it bound to `SK_DCCCrawler_Skeleton`, and a small `ADCCEnemyCharacter_Unified` subclass (mesh + height) gets the whole crawler animation set. `DCC.SpawnEnemy <Class> [count] [delay]` drops any enemy class in front of you. Unrigged meshes still go through `Tools/rig_to_shared_skeleton.py` (automatic weights).
 
 ### Building places: sets and kits (2026-11-25)
@@ -1284,3 +1298,16 @@ EOS net driver, with an IP fallback whenever EOS is not signed in, so invite cod
 `DefaultEngine.ini` `[OnlineServices.EOS]` (the repo is private; these ship in every build anyway). Two game copies on
 one PC share a device id, so test a real join across two PCs.
 
+
+### Control Rigs for posing: `Tools/make_control_rig.py` (2026-11-29)
+Builds a Sequencer posing rig (FK on every bone, IK legs and arms with 0-1 sliders, world-aligned hips and IK handles, and a backwards solve) for one body on the shared skeleton. Make one rig per body: it is built from that mesh's rest pose, and the bodies share bone names, not proportions. Hiss's rig is `CR_HissCranson`. Run it as a commandlet with the editor closed, then run `Tools/test_control_rig.py`. The Python API takes `add_control(name, parent, settings, value)` only; set offsets with `set_control_offset_transform` afterwards. Adding a Control Rig track to a Level Sequence needs the editor UI: it crashes a commandlet.
+
+### Boss fights: one HUD (2026-11-29)
+A boss fight draws nothing itself. Override `ADCCArcadeArena::GetBossPanel` and fill a `FDCCBossPanel` (`Arcade/DCCBossPanel.h`); `UI/DCCHUD_Boss.cpp` draws it in the current look (fonts, palette, the segmented health bar, the intro card). A new panel in its own file uses `FDCCUiScaleScope`, now in `DCCHUD.h`. Do not draw a boss bar by hand.
+
+### Crawler dossiers, the Crawlers tab, trading (2026-11-30)
+A rival is a seed; so is their history. `Characters/DCCCrawlerDossier` makes name/age/hometown/jobs/hobby/family/one-liner/the System's note from the look code, and the party's own pages are `Content/DCC/Data/CrawlerDossiers.json` (edit with the game closed). The CRAWLERS tab (`UI/DCCHUD_Crawlers.inl`, included at the end of `DCCHUD.cpp`) lists the party and everyone met (`MetBook` on the skill component). Rivals can be talked to via `CanParley()` although hostile. Prices and sight in the trade screen come from `TradeCloseness`. The next system, a relationship web, is designed in `Docs/relationship-web.md`; read it before adding anything that makes a crawler react to what you did.
+
+
+### Floor One's intro and Hiss's timed lines (2026-11-30)
+`Arcade/DCCMountainIntro.cpp`: a fresh Mountain run opens with Hiss's five-shot intro; each shot is as long as its WAV (`MC_Intro_01..05`), so a new take re-times it with no rebuild. Test runs on the Mountain: add `?NoIntro` to `DCC_TEST_URL` or wait ~46 s. Aiming (sights, settle, Perception practice) is `ADCCCharacterBase::TickAim`.

@@ -1,0 +1,57 @@
+{
+  "CJ": {
+    "age": 0,
+    "hometown": "Colorado, and he will tell you which part",
+    "title": "Crawler / Captain of nothing in particular",
+    "jobs": ["Hockey, in every form it is offered", "Whatever pays for the hockey"],
+    "hobby": "hockey, hockey adjacent, and hockey opinions",
+    "family": "A family that owns at least one jersey with his name on it, and has opinions on his penalty minutes.",
+    "funny": "\"It's not a fight if the other guy keeps his gloves on.\"",
+    "system": "Crawler CJ arrived on fire. Not literally. His jersey was. I have the footage and I've watched it eleven times. Chat has a nickname for him. I'm not allowed to say it on air.",
+    "arrival": "Was heading to a game. The game, as far as anyone can tell, is still on."
+  },
+  "Scott": {
+    "age": 0,
+    "hometown": "Colorado, in the part with the good parking",
+    "title": "Crawler / Paper pusher, now with stakes",
+    "jobs": ["Office work, the kind with a lanyard", "Meetings that could have been a hallway"],
+    "hobby": "folding things into aircraft that fly slightly further than they should",
+    "family": "People who think he can fix their printer, and are correct.",
+    "funny": "\"I have a spreadsheet for this. Don't ask what it says.\"",
+    "system": "Crawler Scott is the only person in the dungeon who looked at the safety briefing and asked a follow-up question. The follow-up was good. The System has no good answer. The System is annoyed.",
+    "arrival": "Was at his desk. Is, in a sense, still at his desk."
+  },
+  "Marcel": {
+    "age": 0,
+    "hometown": "Colorado, but a different one when he's telling it",
+    "title": "Crawler / Keeper of the dice",
+    "jobs": ["A day job he describes as 'fine'", "Dungeon Master at heart, a hobby long before it was a job description"],
+    "hobby": "dice, math rocks, and the sacred art of the rules lawyer",
+    "family": "A game group that has lasted longer than most marriages, and a bag of dice that has outlived two cars.",
+    "funny": "\"Technically, that's a critical, and I will be citing page numbers.\"",
+    "system": "Crawler Marcel has rolled a natural 1 on arrival, a natural 20 on the first fight, and a 'we do not speak of that' on the stairs. Chat loves him. The dice have a fan page. I resent that.",
+    "arrival": "Was mid-session. He insists it was a really good session."
+  },
+  "Kyle": {
+    "age": 0,
+    "hometown": "Colorado, with the windows down",
+    "title": "Crawler / Professional hugger of strangers",
+    "jobs": ["Something with people, and a lot of goodwill", "Free hugs, unlicensed"],
+    "hobby": "arms out, running full speed, for no reason, which is the whole reason",
+    "family": "A big loud crowd who will happily tell you he's the nice one.",
+    "funny": "\"Hold on, I'm just gonna run at it.\"",
+    "system": "Crawler Kyle runs at things with his arms out like a goose with a plan. It shouldn't work. It has worked. I've stopped trying to explain it to the sponsors.",
+    "arrival": "Was running. He will say he was running toward something. He was, in fact, running."
+  },
+  "Vaughn": {
+    "age": 0,
+    "hometown": "Colorado, further out than the rest",
+    "title": "Crawler / Calm in the wrong places",
+    "jobs": ["A job nobody else would have wanted, done well", "A side hustle with a better story"],
+    "hobby": "quietly being right, then letting everyone else find out",
+    "family": "Someone back home who's definitely going to say 'I told you so', fondly.",
+    "funny": "\"I'm fine. This is what fine looks like.\"",
+    "system": "Crawler Vaughn is a mystery wrapped in a quiet, tied up in a frankly suspicious amount of competence. The audience has a pool going. I'm in it.",
+    "arrival": "Was minding his own business, which turned out to be a mistake."
+  }
+}

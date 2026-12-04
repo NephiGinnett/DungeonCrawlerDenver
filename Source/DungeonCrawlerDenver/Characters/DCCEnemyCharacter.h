@@ -31,6 +31,37 @@ public:
 	virtual void Tick(float DeltaSeconds) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
+	/**
+	 * A procedural crawler look (Characters/DCCRivalLook.h): one number that rebuilds the same person on every machine.
+	 * 0 is "the Blueprint as it stands".
+	 */
+	UPROPERTY(ReplicatedUsing = OnRep_RivalLook)
+	int32 RivalLookCode = 0;
+
+	/** A rival crawler can be talked to and traded with even though the combat rule calls them hostile. */
+	virtual bool CanParley() const override { return RivalLookCode > 0 && IsAlive() && !bRivalHostile; }
+
+	/**
+	 * A rival crawler is NOT hostile by default (2026-11-30, Zoe: "only one or two start out hostile"). They fight you when
+	 * this is set: authored at the start for a couple of them, or earned by a bad reputation with them (Warmth at -30).
+	 * Replicated so the talk menu and the target rule agree on every machine. Rival to rival and rival to ally follow it too.
+	 */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Rival")
+	bool bRivalHostile = false;
+
+	virtual bool IsRivalCrawler() const override { return RivalLookCode > 0 && !bIsAlly; }
+	virtual bool IsHostileTo(const ADCCCharacterBase* Other) const override;
+
+	/** Server. Go and have a word with someone: walk up (calm) or run (loud), stand there a while, then carry on. */
+	void BeginConfront(ADCCCharacterBase* Who, bool bRun, float Seconds);
+	/** Server, called by whatever is driving this rival's movement. True while they are busy confronting (so skip the usual route). */
+	bool TickConfront(float DeltaSeconds);
+	bool IsConfronting() const { return ConfrontTarget.IsValid(); }
+
+	virtual void HandleDied(UDCCStatsComponent* InStats) override;
+	/** Server: dress this crawler from a seed and a class (0-6). */
+	void SetRivalLook(int32 Seed, int32 ClassIndex);
+
 	/** How far this enemy will notice a player from. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DCC|AI", meta = (ClampMin = "0.0"))
 	float AggroRadius = 1500.0f;
@@ -375,7 +406,7 @@ public:
 	 * Suppresses escorting only, never self-defence: a held ally still fights
 	 * what walks into it. An order to wait is not an order to die politely.
 	 */
-	UPROPERTY(BlueprintReadOnly, Category = "DCC|AI|Escort")
+	UPROPERTY(BlueprintReadOnly, Replicated, Category = "DCC|AI|Escort")
 	bool bHoldingPosition = false;
 
 	virtual void SetHoldingPosition(bool bHold) override;
@@ -404,8 +435,29 @@ public:
 
 	/** An ally that follows this one crawler rather than the nearest (a summoned friend, 2026-11-17). Server. */
 	TWeakObjectPtr<ADCCCharacterBase> FollowOwner;
+
+	/**
+	 * The party (2026-12-03, Zoe: "make sure that 'ask them to follow you' actually does something ... make a party system").
+	 * Whose party this NPC crawler is in: a summoned friend's summoner, or the crawler who asked a rival to join. Replicated,
+	 * so every machine's Crawlers tab and talk menu agree. Set through SetPartyLeader, which keeps FollowOwner in step.
+	 */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "DCC|AI|Escort")
+	TObjectPtr<ADCCCharacterBase> PartyLeader;
+	void SetPartyLeader(ADCCCharacterBase* Leader) { FollowOwner = Leader; PartyLeader = Leader; }
+	bool IsInPartyOf(const ADCCCharacterBase* Who) const { return Who && bIsAlly && PartyLeader == Who; }
+
+	/** Server: this crawler joins Leader's party and follows them (a rival talked round). The arena lets go of them. */
+	void JoinParty(ADCCCharacterBase* Leader);
+	/** Server: leaves the party. Stands where they are, friendly, and can be asked back. */
+	void LeaveParty();
+	/** How many recruited crawlers (not summoned friends) one crawler may have at once. */
+	static constexpr int32 MaxRecruits = 3;
+	static int32 CountRecruits(const ADCCCharacterBase* Leader);
 	/** Follow in a straight line, for places with no grid and no navmesh (a summoned friend in the Den). */
 	bool bFollowStraight = false;
+	/** Straight-line following, stuck behind rock (2026-12-03): where and when it last made headway. */
+	FVector FollowCheckPos = FVector::ZeroVector;
+	float FollowCheckAt = 0.0f;
 
 	/**
 	 * An errand from the game, in place of following (2026-11-21, companions playing the arcade games themselves):
@@ -472,6 +524,9 @@ protected:
 public:
 
 protected:
+	UFUNCTION()
+	void OnRep_RivalLook();
+
 	virtual void BeginPlay() override;
 
 	/**
@@ -587,6 +642,9 @@ protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 private:
+	TWeakObjectPtr<ADCCCharacterBase> ConfrontTarget;
+	double ConfrontUntil = 0.0;
+	bool bConfrontRun = false;
 	UPROPERTY(Transient)
 	TObjectPtr<ADCCCharacterBase> CurrentTarget;
 

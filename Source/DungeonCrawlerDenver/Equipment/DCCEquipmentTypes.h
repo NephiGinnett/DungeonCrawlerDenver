@@ -99,6 +99,15 @@ struct FDCCEquipmentDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Bonuses")
 	int32 BonusCharisma = 0;
 
+	/** Ranks added to one skill while worn (the Ring's title belt: Athletics). Counted by
+	 *  UDCCSkillComponent::GetSkillRank, never written into the skill itself, so advancement still rolls
+	 *  against the earned Rank and taking the item off removes the bonus cleanly. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Bonuses")
+	FName BonusSkillId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Bonuses")
+	int32 BonusSkillRanks = 0;
+
 	/**
 	 * Replaces the wielder's damage die while held. Zero leaves it alone, which
 	 * is what everything that is not a weapon wants.

@@ -37,15 +37,7 @@
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.15,
-    "MinGold": 0,
-    "MaxGold": 0,
-    "ScatterRadius": 120.0,
-    "EquipmentItemId": "UnsupervisedChisel"
-   },
-   {
-    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.15,
+    "Chance": 0.12,
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
@@ -133,7 +125,15 @@
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.1,
+    "Chance": 0.45,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "Torch"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.25,
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
@@ -141,11 +141,35 @@
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "MinersLampHelmet"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "UnionPipeWrench"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "TrailheadWalkingStaff"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
     "Chance": 0.1,
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
-    "EquipmentItemId": "FireworksSurplus"
+    "EquipmentItemId": "CanaryCageVacancy"
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
@@ -153,15 +177,7 @@
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
-    "EquipmentItemId": "MolotovWellSpirit"
-   },
-   {
-    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.08,
-    "MinGold": 0,
-    "MaxGold": 0,
-    "ScatterRadius": 120.0,
-    "EquipmentItemId": "TableLegLiberated"
+    "EquipmentItemId": "CampingSectionHatchet"
    }
   ],
   "BoonEntries": [
@@ -257,14 +273,6 @@
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
-    "EquipmentItemId": "CastIronSkillet"
-   },
-   {
-    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.12,
-    "MinGold": 0,
-    "MaxGold": 0,
-    "ScatterRadius": 120.0,
     "EquipmentItemId": "FireAxe"
    },
    {
@@ -293,22 +301,6 @@
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.12,
-    "MinGold": 0,
-    "MaxGold": 0,
-    "ScatterRadius": 120.0,
-    "EquipmentItemId": "ClipboardOfImpliedAuthority"
-   },
-   {
-    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.1,
-    "MinGold": 0,
-    "MaxGold": 0,
-    "ScatterRadius": 120.0,
-    "EquipmentItemId": "DecorativeHardHat"
-   },
-   {
-    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
     "Chance": 0.05,
     "MinGold": 0,
     "MaxGold": 0,
@@ -325,15 +317,31 @@
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.1,
+    "Chance": 0.35,
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
-    "EquipmentItemId": "PipeBombHardwareSpecial"
+    "EquipmentItemId": "Torch"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.25,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "DynamiteBundledSingle"
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
     "Chance": 0.1,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "MolotovWellSpirit"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.08,
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
@@ -349,11 +357,59 @@
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.08,
+    "Chance": 0.12,
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
-    "EquipmentItemId": "ConfiscatedSwitchblade"
+    "EquipmentItemId": "ThermostatStaffLockedAt62"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "JumperCableStaff"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "CommunityGardenStaff"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "ProspectorsLantern"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "ForemansLeatherApron"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.1,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "RattlerFangNecklace"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.06,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "TrailheadWalkingStaff"
    }
   ],
   "BoonEntries": [
@@ -481,14 +537,6 @@
    },
    {
     "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
-    "Chance": 0.12,
-    "MinGold": 0,
-    "MaxGold": 0,
-    "ScatterRadius": 120.0,
-    "EquipmentItemId": "ExecutiveLetterOpener"
-   },
-   {
-    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
     "Chance": 0.1,
     "MinGold": 0,
     "MaxGold": 0,
@@ -542,6 +590,46 @@
     "MaxGold": 0,
     "ScatterRadius": 120.0,
     "EquipmentItemId": "IronicallyBeardedAxe"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.14,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "StaffOfThePreviousShift"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.14,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "OpenOfficeHushfall"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.14,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "PlatinumDustRespirator"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.14,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "ClaimJumpersDuster"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.08,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "ProspectorsLantern"
    }
   ],
   "BoonEntries": [
@@ -702,6 +790,38 @@
     "MaxGold": 0,
     "ScatterRadius": 120.0,
     "EquipmentItemId": "DemolitionChargeUnion"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.14,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "CrystalConduitUnlicensed"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.14,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "GraveholdCompanyPension"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.08,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "ClaimJumpersDuster"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.04,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "NightShiftLunarStaff"
    }
   ],
   "BoonEntries": [
@@ -845,7 +965,71 @@
     "MinGold": 0,
     "MaxGold": 0,
     "ScatterRadius": 120.0,
+    "EquipmentItemId": "AntlerCrownOfTheSeason"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "MimicHelm"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "TrafficConeGreathelm"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.1,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "SponsorBillboardBreastplate"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
     "EquipmentItemId": "GoblinSatchelDoNotShake"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.14,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "NightShiftLunarStaff"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.1,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "ResinatorHeartstone"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.1,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "GraveholdCompanyPension"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.03,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "StaffOfMandatoryFun"
    }
   ],
   "BoonEntries": [
@@ -962,6 +1146,22 @@
     "MaxGold": 0,
     "ScatterRadius": 120.0,
     "EquipmentItemId": "NonTransferableSponsorSignet"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.22,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "StaffOfMandatoryFun"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.15,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "ResinatorHeartstone"
    }
   ],
   "BoonEntries": [

@@ -1,4 +1,12 @@
 #include "Skills/DCCSkillComponent.h"
+#include "Dialogue/DCCDialogueNPC.h"
+#include "Skills/DCCSkillMilestones.h"
+#include "Characters/DCCCrawlerDossier.h"
+#include "Characters/DCCFeedback.h"
+#include "GameFramework/PlayerState.h"
+#include "Session/DCCSession.h"
+#include "Characters/DCCAllyCharacters.h"
+#include "Arcade/DCCSummons.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "Skills/DCCSpellBook.h"
 #include "Skills/DCCSpellFx.h"
@@ -8,6 +16,7 @@
 #include "Arcade/DCCSiegeHooks.h"
 #include "Classes/DCCBasicClasses.h"
 #include "Stats/DCCStatsComponent.h"
+#include "Equipment/DCCEquipmentComponent.h"
 #include "Stats/DCCRuleset.h"
 #include "Engine/World.h"
 #include "Engine/DataTable.h"
@@ -92,6 +101,8 @@ void UDCCSkillComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 
 	DOREPLIFETIME(UDCCSkillComponent, KnownSkills);
+	DOREPLIFETIME_CONDITION(UDCCSkillComponent, MetBook, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UDCCSkillComponent, BeltPins, COND_OwnerOnly);
 }
 
 ADCCCharacterBase* UDCCSkillComponent::GetOwningCharacter() const
@@ -163,7 +174,17 @@ bool UDCCSkillComponent::IsSkillKnown(FName SkillId) const
 int32 UDCCSkillComponent::GetSkillRank(FName SkillId) const
 {
 	const FDCCKnownSkill* Known = FindKnownSkill(SkillId);
-	return Known ? Known->Rank : 0;
+	int32 Rank = Known ? Known->Rank : 0;
+	// Gear on top (the Ring's title belt). Advancement reads Known->Rank directly, so this never makes a skill
+	// harder to level.
+	if (const ADCCCharacterBase* Owner = Cast<ADCCCharacterBase>(GetOwner()))
+	{
+		if (Owner->Equipment)
+		{
+			Rank += Owner->Equipment->GetSkillRankBonus(SkillId);
+		}
+	}
+	return FMath::Max(0, Rank);
 }
 
 bool UDCCSkillComponent::HasAdvancementMark(FName SkillId) const
@@ -201,6 +222,207 @@ void UDCCSkillComponent::AddPractice(FDCCKnownSkill& Known)
 	}
 	Last = Now;
 
+	GainPractice(Known, 1.0f / FMath::Max(1.0f, PracticeTicksBase + PracticeTicksPerRank * Known.Rank));
+}
+
+bool UDCCSkillComponent::NoticePlace(FName PlaceId, const FString& Label)
+{
+	if (GetOwnerRole() != ROLE_Authority || PlaceId.IsNone() || SeenPlaces.Contains(PlaceId))
+	{
+		return false;
+	}
+	SeenPlaces.Add(PlaceId);
+
+	static const FName Perception(TEXT("Perception"));
+	if (!IsSkillKnown(Perception) && SeenPlaces.Num() >= PlacesToLearn)
+	{
+		GrantSkill(Perception, 1); // enough different places: you start to notice things
+		if (const ADCCCharacterBase* Who = Cast<ADCCCharacterBase>(GetOwner()))
+		{
+			if (Who->Wallet)
+			{
+				Who->Wallet->Tell(TEXT("You are starting to notice things. Seeing new places trains Perception."));
+			}
+		}
+	}
+	else if (FDCCKnownSkill* Known = FindKnownSkill(Perception))
+	{
+		GainPractice(*Known, 1.0f / FMath::Max(1.0f, PlacesPerRankBase + PlacesPerRankStep * Known->Rank));
+	}
+	if (!Label.IsEmpty())
+	{
+		if (const ADCCCharacterBase* Who = Cast<ADCCCharacterBase>(GetOwner()))
+		{
+			if (Who->Wallet)
+			{
+				Who->Wallet->Tell(FString::Printf(TEXT("Noticed: %s. (%d places seen)"), *Label, SeenPlaces.Num()));
+			}
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Perception] %s notices '%s' (%d places, rank %d)"), *GetNameSafe(GetOwner()), *PlaceId.ToString(),
+		SeenPlaces.Num(), GetSkillRank(Perception));
+	return true;
+}
+
+bool UDCCSkillComponent::MeetCrawler(int32 Code, const FString& Name, const FString& Place)
+{
+	if (GetOwnerRole() != ROLE_Authority || Code <= 0)
+	{
+		return false;
+	}
+	for (FString& Line : MetBook)
+	{
+		DCCDossier::FMet Met;
+		if (DCCDossier::Decode(Line, Met) && Met.Code == Code)
+		{
+			return false; // already in the book
+		}
+	}
+	DCCDossier::FMet Fresh;
+	Fresh.Code = Code;
+	Fresh.Name = Name;
+	Fresh.Place = Place;
+	MetBook.Add(DCCDossier::Encode(Fresh));
+	// A whole crowd comes into view at once at the foot of the rock: tell about the first, then stay quiet for a bit.
+	static double LastTold = -100.0;
+	const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	if (const ADCCCharacterBase* Who = Cast<ADCCCharacterBase>(GetOwner()))
+	{
+		if (Who->Wallet && Now - LastTold > 6.0)
+		{
+			LastTold = Now;
+			Who->Wallet->Tell(FString::Printf(TEXT("You've met %s, and more will follow. (Tab > Crawlers)"), *Name));
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Met] %s meets %s (%d) at %s"), *GetNameSafe(GetOwner()), *Name, Code, *Place);
+	return true;
+}
+
+int32 UDCCSkillComponent::GetBeltPin(FName SkillId) const
+{
+	for (const FString& Pin : BeltPins)
+	{
+		FString Id, Slot;
+		if (Pin.Split(TEXT("|"), &Id, &Slot) && FName(*Id) == SkillId)
+		{
+			return FCString::Atoi(*Slot);
+		}
+	}
+	return 0;
+}
+
+void UDCCSkillComponent::Server_SetBeltPin_Implementation(FName SkillId, int32 Slot)
+{
+	if (SkillId.IsNone() || !IsSkillKnown(SkillId))
+	{
+		return;
+	}
+	Slot = FMath::Clamp(Slot, 0, 9);
+	// Whoever held that slot, and this skill's old pin, let go.
+	BeltPins.RemoveAll([SkillId, Slot](const FString& Pin)
+	{
+		FString Id, S;
+		return Pin.Split(TEXT("|"), &Id, &S) && (FName(*Id) == SkillId || (Slot > 0 && FCString::Atoi(*S) == Slot));
+	});
+	if (Slot > 0)
+	{
+		BeltPins.Add(FString::Printf(TEXT("%s|%d"), *SkillId.ToString(), Slot));
+	}
+}
+
+int32 UDCCSkillComponent::GetWarmth(int32 Code) const
+{
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	for (const FString& Line : MetBook)
+	{
+		DCCDossier::FMet Met;
+		if (DCCDossier::Decode(Line, Met) && Met.Code == Code)
+		{
+			return DCCDossier::WarmthNow(Met, Now);
+		}
+	}
+	return 0;
+}
+
+int32 UDCCSkillComponent::AddWarmth(int32 Code, const FString& Name, int32 Delta, const FString& Why)
+{
+	if (GetOwnerRole() != ROLE_Authority || Code <= 0)
+	{
+		return 0;
+	}
+	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		for (FString& Line : MetBook)
+		{
+			DCCDossier::FMet Met;
+			if (DCCDossier::Decode(Line, Met) && Met.Code == Code)
+			{
+				// Bring the fading part up to date first, then add: small things fade, big ones are kept.
+				Met.Minor *= FMath::Pow(0.5f, FMath::Max(0.0f, Now - Met.Stamp) / DCCDossier::MinorHalfLifeSeconds);
+				Met.Stamp = Now;
+				if (FMath::Abs(Delta) >= DCCDossier::LastingDeed)
+				{
+					Met.Warmth = FMath::Clamp(Met.Warmth + Delta, -100, 100);
+				}
+				else
+				{
+					Met.Minor = FMath::Clamp(Met.Minor + Delta, -60.0f, 60.0f);
+				}
+				if (!Why.IsEmpty())
+				{
+					Met.Reason = Why;
+				}
+				Line = DCCDossier::Encode(Met);
+				return DCCDossier::WarmthNow(Met, Now);
+			}
+		}
+		MeetCrawler(Code, Name, TEXT("on the rock")); // someone who has seen you is someone you have met
+	}
+	return 0;
+}
+
+void UDCCSkillComponent::SetFate(int32 Code, const FString& Fate)
+{
+	if (GetOwnerRole() != ROLE_Authority || Code <= 0)
+	{
+		return;
+	}
+	for (FString& Line : MetBook)
+	{
+		DCCDossier::FMet Met;
+		if (DCCDossier::Decode(Line, Met) && Met.Code == Code)
+		{
+			Met.Fate = Fate;
+			Line = DCCDossier::Encode(Met);
+			return;
+		}
+	}
+}
+
+void UDCCSkillComponent::LearnAbout(int32 Code, int32 Flags)
+{
+	if (GetOwnerRole() != ROLE_Authority || Code <= 0)
+	{
+		return;
+	}
+	for (FString& Line : MetBook)
+	{
+		DCCDossier::FMet Met;
+		if (DCCDossier::Decode(Line, Met) && Met.Code == Code)
+		{
+			if ((Met.Flags & Flags) != Flags)
+			{
+				Met.Flags |= Flags;
+				Line = DCCDossier::Encode(Met);
+			}
+			return;
+		}
+	}
+}
+
+void UDCCSkillComponent::GainPractice(FDCCKnownSkill& Known, float Amount)
+{
 	const UDCCStatsComponent* Stats = GetOwnerStats();
 	const UDCCRuleset* Ruleset = Stats ? Stats->GetRuleset() : nullptr;
 	const int32 MaxRank = Ruleset ? Ruleset->GetMaxSkillRank() : 15;
@@ -210,7 +432,7 @@ void UDCCSkillComponent::AddPractice(FDCCKnownSkill& Known)
 		return;
 	}
 
-	Known.Practice += 1.0f / FMath::Max(1.0f, PracticeTicksBase + PracticeTicksPerRank * Known.Rank);
+	Known.Practice += Amount;
 	if (Known.Practice < 1.0f)
 	{
 		return;
@@ -541,11 +763,146 @@ TArray<FDCCSkillRecommendation> UDCCSkillComponent::GetRecommendedSkills(int32 C
 
 void UDCCSkillComponent::Multicast_SkillAdvanced_Implementation(FName SkillId, int32 NewRank)
 {
+	// A rank that unlocks an ability says so, on the crawler's own screen (Skills/DCCSkillMilestones.h).
+	if (const DCCSkillMilestones::FMilestone* New = DCCSkillMilestones::At(SkillId, NewRank))
+	{
+		const ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+		if (Crawler && Crawler->IsLocallyControlled() && NewRank > 1)
+		{
+			Crawler->ShowLocalNotice(FText::Format(NSLOCTEXT("DCC", "SkillMilestone", "{0} rank {1}: {2}. {3}"),
+				FText::FromName(SkillId), FText::AsNumber(NewRank), FText::FromString(New->Name), FText::FromString(New->Line)));
+		}
+	}
+
 	// The server already broadcast locally inside RunSkillAdvancement; re-firing
 	// there would double every announcement.
 	if (GetOwnerRole() != ROLE_Authority)
 	{
 		OnSkillAdvanced.Broadcast(this, SkillId, NewRank);
+	}
+}
+
+// ---- The skill handlers (2026-11-28) --------------------------------------------------------------------------------
+// Zoe: "please build the skill handlers too". Buff, Debuff, Utility and Summon skills used to spend their mana and call
+// BP_OnSkillEffect, which nothing implements, so 25 skills did nothing. One handler per kind now gives each of them a
+// real effect; the row's numbers set how strong and how long. BP_OnSkillEffect still fires after, for any flavour on
+// top. Skills with their own code elsewhere (Climbing, the social checks) are left alone.
+//   Buff     you and friends in range: + to attack rolls, and take less damage, for a while.
+//   Debuff   hostile targets: - to their attack rolls, and monsters slow down, for a while.
+//   Utility  Movement: a dash (Vault hops, Dive Roll stays low). Environment: a shove that knocks hostiles back.
+//   Summon   one or two friends from the tubes' roster, level 1, for a while, then they go.
+
+void UDCCSkillComponent::ApplyArchetypeEffect(const FDCCSkillDef& Skill, const TArray<ADCCCharacterBase*>& Targets, int32 Rank, int32 AbilityModifier)
+{
+	ADCCCharacterBase* Caster = GetOwningCharacter();
+	UWorld* World = GetWorld();
+	if (!Caster || !World || !Caster->HasAuthority())
+	{
+		return;
+	}
+	static const TSet<FName> HasOwnCode = { TEXT("Climbing"), TEXT("QuickWit") };
+	if (HasOwnCode.Contains(Skill.SkillId))
+	{
+		return;
+	}
+	const int32 R = FMath::Max(1, Rank);
+	switch (Skill.Archetype)
+	{
+	case EDCCSkillArchetype::Buff:
+	{
+		const float Seconds = Skill.EffectDuration > 0.0f ? Skill.EffectDuration : 10.0f;
+		const int32 Bonus = 1 + R / 4 + FMath::Max(0, AbilityModifier) / 2;
+		const float Keep = FMath::Max(0.6f, 0.9f - 0.01f * R);
+		TArray<ADCCCharacterBase*> Who = Targets;
+		Who.AddUnique(Caster);
+		// A self-targeted buff still lifts friends standing close (it is a pep talk, not a pill).
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			if (*It != Caster && It->IsAlive() && !Caster->IsHostileTo(*It)
+				&& FVector::Dist(It->GetActorLocation(), Caster->GetActorLocation()) <= FMath::Max(600.0f, Skill.Radius))
+			{
+				Who.AddUnique(*It);
+			}
+		}
+		for (ADCCCharacterBase* One : Who)
+		{
+			if (One && One->IsAlive() && (One == Caster || !Caster->IsHostileTo(One)))
+			{
+				One->ApplySkillBuff(Bonus, Keep, Seconds);
+			}
+		}
+		break;
+	}
+	case EDCCSkillArchetype::Debuff:
+	{
+		const float Seconds = Skill.EffectDuration > 0.0f ? Skill.EffectDuration : 8.0f;
+		const int32 Penalty = 2 + R / 4;
+		const float Slow = FMath::Max(0.35f, 0.7f - 0.02f * R);
+		for (ADCCCharacterBase* One : Targets)
+		{
+			if (One && One != Caster && One->IsAlive() && Caster->CanHarm(One))
+			{
+				One->ApplySkillDebuff(Penalty, Slow, Seconds);
+			}
+		}
+		break;
+	}
+	case EDCCSkillArchetype::UtilityMovement:
+	{
+		FVector Forward = Caster->GetActorForwardVector();
+		Forward.Z = 0.0f;
+		Forward = Forward.GetSafeNormal();
+		const bool bLow = Skill.SkillId == TEXT("DiveRoll");
+		const bool bHop = Skill.SkillId == TEXT("Vault");
+		const float Push = 800.0f + 40.0f * R;
+		Caster->LaunchCharacter(Forward * (bLow ? Push * 1.3f : Push) + FVector(0, 0, bHop ? 520.0f : bLow ? 120.0f : 300.0f), true, true);
+		Caster->ForgetFall(1.5);
+		break;
+	}
+	case EDCCSkillArchetype::UtilityEnvironment:
+	{
+		const float Reach = FMath::Max(450.0f, Skill.Radius);
+		const FVector From = Caster->GetActorLocation();
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			ADCCCharacterBase* One = *It;
+			if (One == Caster || !One->IsAlive() || !Caster->CanHarm(One) || FVector::Dist(One->GetActorLocation(), From) > Reach)
+			{
+				continue;
+			}
+			const FVector Away = (One->GetActorLocation() - From).GetSafeNormal2D();
+			One->LaunchCharacter(Away * (700.0f + 30.0f * R) + FVector(0, 0, 250.0f), true, true);
+			One->ApplySkillDebuff(2, 0.6f, 3.0f); // staggered
+		}
+		break;
+	}
+	case EDCCSkillArchetype::Summon:
+	{
+		const float Seconds = Skill.EffectDuration > 0.0f ? Skill.EffectDuration : 30.0f;
+		const int32 Count = R >= 5 ? 2 : 1;
+		const FString Me = Caster->GetPlayerState() ? Caster->GetPlayerState()->GetPlayerName() : FString();
+		TArray<FName> Friends;
+		for (const FName& Friend : DCCSession::Roster())
+		{
+			if (!Friend.ToString().Equals(Me, ESearchCase::IgnoreCase))
+			{
+				Friends.Add(Friend);
+			}
+		}
+		for (int32 i = 0; i < Count && Friends.Num(); ++i)
+		{
+			DCCSummons::FSummon Call;
+			Call.Friend = Friends[FMath::RandRange(0, Friends.Num() - 1)];
+			const FVector Where = Caster->GetActorLocation() + Caster->GetActorRightVector() * (i == 0 ? 180.0f : -180.0f);
+			if (ADCCSummonedAlly* Ally = DCCSummons::SpawnAlly(World, Call, Caster, Where, 0.0f))
+			{
+				Ally->SetLifeSpan(Seconds); // they came for this fight, not the whole run
+			}
+		}
+		break;
+	}
+	default:
+		break;
 	}
 }
 
@@ -620,8 +977,12 @@ EDCCSkillFailure UDCCSkillComponent::CanActivate(FName SkillId, AActor* Target) 
 			return EDCCSkillFailure::NoTarget;
 		}
 
-		if (FVector::Dist(Character->GetActorLocation(), Target->GetActorLocation())
-			> GetEffectiveRange(Skill))
+		// To the body, not its centre (2026-12-01, Zoe: "I can be standing right in front of him trying to cast a spell and it
+		// doesn't seem to land"): the Resinator's centre is metres inside him.
+		const ADCCCharacterBase* TargetBody = Cast<ADCCCharacterBase>(Target);
+		const float Distance = TargetBody ? TargetBody->DistanceToBody(Character->GetActorLocation())
+			: FVector::Dist(Character->GetActorLocation(), Target->GetActorLocation());
+		if (Distance > GetEffectiveRange(Skill))
 		{
 			return EDCCSkillFailure::OutOfRange;
 		}
@@ -700,6 +1061,10 @@ FDCCSkillResult UDCCSkillComponent::ActivateSkillInternal(const FDCCSkillDef& Sk
 	{
 		Result.Failure = EDCCSkillFailure::NotEnoughMana;
 		return Result;
+	}
+	if (Skill.ManaCost > 0)
+	{
+		UDCCAchievementComponent::RecordFor(GetOwner(), EDCCAchievementStat::SpellsCast);
 	}
 
 	Result.ManaSpent = Skill.ManaCost;
@@ -833,8 +1198,37 @@ FDCCSkillResult UDCCSkillComponent::ActivateSkillInternal(const FDCCSkillDef& Sk
 			}
 		}
 
+		// People who are not crawlers are targets too (2026-12-03). The aimed one, or everyone in the cone or area.
+		if (Skill.Archetype == EDCCSkillArchetype::Damage)
+		{
+			TArray<ADCCDialogueNPC*> Npcs;
+			if (Amped.Targeting == EDCCSkillTargeting::SingleTarget)
+			{
+				if (ADCCDialogueNPC* Aimed = Cast<ADCCDialogueNPC>(Target))
+				{
+					Npcs.Add(Aimed);
+				}
+			}
+			else if (Amped.Targeting != EDCCSkillTargeting::Self)
+			{
+				if (const ADCCCharacterBase* Caster = GetOwningCharacter())
+				{
+					ADCCDialogueNPC::FindInArea(GetWorld(), Caster->GetActorLocation(), Caster->GetActorForwardVector(), Amped.Radius,
+						Amped.Targeting == EDCCSkillTargeting::Cone ? Amped.ConeHalfAngleDegrees : 180.0f, Npcs);
+				}
+			}
+			for (ADCCDialogueNPC* Npc : Npcs)
+			{
+				const int32 Magnitude = FMath::Max(1, FMath::RoundToInt((FMath::RandRange(1, FMath::Max(1, Skill.PowerDie)) + AbilityModifier) * PowerScale));
+				Npc->TakeHit(GetOwningCharacter(), Magnitude);
+				Result.TotalMagnitude += Magnitude;
+				Result.AffectedActors.Add(Npc);
+			}
+		}
+
 		if (Skill.Archetype != EDCCSkillArchetype::Damage && Skill.Archetype != EDCCSkillArchetype::Heal)
 		{
+			ApplyArchetypeEffect(Skill, Targets, Result.SkillRank, AbilityModifier);
 			TArray<AActor*> AsActors;
 			AsActors.Reserve(Targets.Num());
 			for (ADCCCharacterBase* Affected : Targets)
@@ -860,6 +1254,15 @@ FDCCSkillResult UDCCSkillComponent::ActivateSkillInternal(const FDCCSkillDef& Sk
 			Line = FText::Format(
 				NSLOCTEXT("DCC", "LogSkillFail", "{0}'s {1} fizzles. {2} Mana, gone."),
 				CasterName, SkillName, FText::AsNumber(Result.ManaSpent));
+			// And to the caster, on screen, with the dice (2026-12-03, Zoe: "clearer failure feedback ... failed roll").
+			if (ADCCCharacterBase* Caster = Cast<ADCCCharacterBase>(GetOwner()))
+			{
+				Caster->NotifyClimber(Result.Check.DifficultyClass > 0
+					? FText::Format(NSLOCTEXT("DCC", "SkillFailRoll", "{0} failed: rolled {1} + {2} = {3}, needed {4}. The mana's spent."),
+						SkillName, FText::AsNumber(Result.Check.Roll), FText::AsNumber(Result.Check.Modifier),
+						FText::AsNumber(Result.Check.Total), FText::AsNumber(Result.Check.DifficultyClass))
+					: FText::Format(NSLOCTEXT("DCC", "SkillFailPlain", "{0} failed. The mana's spent."), SkillName));
+			}
 		}
 		else if (Result.TotalMagnitude > 0)
 		{
@@ -938,18 +1341,23 @@ void UDCCSkillComponent::GatherTargets(const FDCCSkillDef& Skill, AActor* Target
 				Skill.Archetype == EDCCSkillArchetype::Damage ||
 				Skill.Archetype == EDCCSkillArchetype::Debuff;
 
-			if (Caster->IsHostileTo(Candidate) != bWantsHostile)
+			// Harmful areas catch anyone who is not the caster (friendly fire; the Safe Room is the exception).
+			// Helpful ones keep to the caster's side.
+			if (bWantsHostile ? (Candidate == Caster || !Caster->CanHarm(Candidate)) : Caster->IsHostileTo(Candidate))
 			{
 				continue;
 			}
 
+			// Measured to the body (a big one is caught by its edge, not only its centre), and a body the caster is all but
+			// touching is in the cone whichever way its centre lies.
 			const FVector ToCandidate = Candidate->GetActorLocation() - Origin;
-			if (ToCandidate.SizeSquared() > RadiusSquared)
+			const float ToBody = Candidate->DistanceToBody(Origin);
+			if (FMath::Square(FMath::Max(0.0f, ToBody)) > RadiusSquared)
 			{
 				continue;
 			}
 
-			if (Skill.Targeting == EDCCSkillTargeting::Cone)
+			if (Skill.Targeting == EDCCSkillTargeting::Cone && ToBody > 250.0f)
 			{
 				const FVector Direction = ToCandidate.GetSafeNormal();
 				if (!Direction.IsNearlyZero() && FVector::DotProduct(Forward, Direction) < CosHalfAngle)
@@ -998,6 +1406,7 @@ void UDCCSkillComponent::PlaySkillEffects(const FDCCSkillResult& Result)
 	}
 
 	ADCCCharacterBase* Caster = GetOwningCharacter();
+	DCCFeedback::Cast(Caster, uint8(Skill.Archetype)); // a whoosh at the caster (Characters/DCCFeedback)
 
 	// The spell's own show (2026-11-22): shapes, colours, a word, on every machine.
 	{

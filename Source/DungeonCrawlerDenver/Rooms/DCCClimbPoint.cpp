@@ -41,11 +41,22 @@ void ADCCClimbPoint::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLi
 	DOREPLIFETIME(ADCCClimbPoint, ClimbTopZ);
 	DOREPLIFETIME(ADCCClimbPoint, ClimbBottomZ);
 	DOREPLIFETIME(ADCCClimbPoint, WallNormal);
+	DOREPLIFETIME(ADCCClimbPoint, bRope);
 	DOREPLIFETIME(ADCCClimbPoint, WallPoint);
 }
 
 bool ADCCClimbPoint::IsWithinReach(const ADCCCharacterBase* Character) const
 {
+	// A rope is in reach only beside it, between its foot and its top (a wall plane alone would put the whole face in reach).
+	if (bRope)
+	{
+		if (!Character)
+		{
+			return false;
+		}
+		const FVector At = Character->GetActorLocation();
+		return FVector::Dist2D(At, WallPoint) <= ReachDistance + 60.0f && At.Z >= GetBottomZ() - 150.0f && At.Z <= GetTopZ() + 100.0f;
+	}
 	if (Character && IsWallPlane())
 	{
 		const float PlaneDistance = FVector::DotProduct(Character->GetActorLocation() - WallPoint, WallNormal);
@@ -88,6 +99,14 @@ FVector ADCCClimbPoint::GetAttachLocationFor(const ADCCCharacterBase* Character,
 	const float CapsuleRadius = Character && Character->GetCapsuleComponent()
 		? Character->GetCapsuleComponent()->GetScaledCapsuleRadius()
 		: 35.0f;
+
+	// A rope (2026-11-30): on its line, in front of it (away from the rock), whatever side you came from. It used to be
+	// a box with no facing, so a climber on the rock side was held into the rock and turned round.
+	if (bRope && IsWallPlane())
+	{
+		const FVector Line(WallPoint.X, WallPoint.Y, WorldZ);
+		return Line + WallNormal * (CapsuleRadius + 10.0f);
+	}
 
 	// A plain wall: slide onto the plane, then hold off it by the capsule radius.
 	// Same distance every frame, wherever on the face, so nothing jitters.
@@ -320,11 +339,13 @@ ADCCClimbPoint* ADCCClimbPoint::FindOrCreateForSurfaceHit(UWorld* World, const F
 		}
 	}
 
-	// Top: climb the plane in 50 cm steps until the wall stops, then pin the lip
-	// to a few centimetres. No cap: a 24 m face is climbable to its real top.
+	// Top: climb the plane in 1 m steps until the wall stops, then pin the lip
+	// to a few centimetres (the halving below). The search reaches 300 m: it used to
+	// stop at 120 m, and the Mountain's lower block is one unbroken 130 m face, so the
+	// front of the widened mountain refused every grab (2026-11-28, "nothing to climb").
 	float Solid = HitLocation.Z;
 	float Air = -1.0f;
-	for (float Z = HitLocation.Z + 50.0f; Z < HitLocation.Z + 12000.0f; Z += 50.0f)
+	for (float Z = HitLocation.Z + 100.0f; Z < HitLocation.Z + 30000.0f; Z += 100.0f)
 	{
 		if (!WallAt(Z))
 		{
@@ -337,7 +358,7 @@ ADCCClimbPoint* ADCCClimbPoint::FindOrCreateForSurfaceHit(UWorld* World, const F
 	{
 		return nullptr; // a wall with no top: not something to climb
 	}
-	for (int32 i = 0; i < 6; ++i)
+	for (int32 i = 0; i < 7; ++i)
 	{
 		const float Mid = (Solid + Air) * 0.5f;
 		(WallAt(Mid) ? Solid : Air) = Mid;
@@ -365,5 +386,8 @@ ADCCClimbPoint* ADCCClimbPoint::FindOrCreateForSurfaceHit(UWorld* World, const F
 	NewPoint->ClimbBottomZ = BottomZ;
 	NewPoint->ClimbTopZ = TopZ;
 	NewPoint->PromptText = NSLOCTEXT("DCC", "ClimbPromptGeneric", "Climb this surface?");
+	// The owning client snaps to this face as soon as the actor arrives. Push the
+	// normal and the lip out with the spawn instead of a frame later.
+	NewPoint->ForceNetUpdate();
 	return NewPoint;
 }

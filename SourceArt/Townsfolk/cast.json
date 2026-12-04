@@ -1,0 +1,164 @@
+[
+  {
+    "id": "Dusty",
+    "seed": 600,
+    "name": "Sheriff Dusty",
+    "sex": "male",
+    "age": 0.78,
+    "height": 0.62,
+    "weight": 0.55,
+    "muscle": 0.6,
+    "proportions": 0.6,
+    "race": "caucasian",
+    "skin": "jartur69_middleage_slavic_male_with_genitals_and_beard",
+    "hair": "short02",
+    "hair_colour": [
+      0.32,
+      0.3,
+      0.27
+    ],
+    "eyebrows": "eyebrow006",
+    "eyes": "brown",
+    "clothes": [
+      "toigo_male_suit_3",
+      "toigo_ankle_boots_male"
+    ],
+    "dyes": {}
+  },
+  {
+    "id": "MaOre",
+    "seed": 601,
+    "name": "Ma Ore",
+    "sex": "female",
+    "age": 0.74,
+    "height": 0.42,
+    "weight": 0.72,
+    "muscle": 0.62,
+    "proportions": 0.5,
+    "race": "caucasian",
+    "skin": "middleage_caucasian_female",
+    "hair": "rehmanpolanski_hair_bun_brown",
+    "hair_colour": [
+      0.22,
+      0.12,
+      0.06
+    ],
+    "eyebrows": "eyebrow003",
+    "eyes": "green",
+    "clothes": [
+      "toigo_fisherman_sweater",
+      "cortu_cargo_pants",
+      "toigo_ankle_boots_female"
+    ],
+    "dyes": {
+      "toigo_fisherman_sweater": [
+        0.6,
+        0.35,
+        0.2
+      ]
+    }
+  },
+  {
+    "id": "Gus",
+    "seed": 602,
+    "name": "Old Gus",
+    "sex": "male",
+    "age": 0.95,
+    "height": 0.45,
+    "weight": 0.32,
+    "muscle": 0.4,
+    "proportions": 0.45,
+    "race": "caucasian",
+    "skin": "jartur69_old_slavic_male_with_genitals_and_beard",
+    "hair": "short04",
+    "hair_colour": [
+      0.78,
+      0.77,
+      0.74
+    ],
+    "eyebrows": "eyebrow010",
+    "eyes": "lightblue",
+    "clothes": [
+      "elvs_crude_t-shirt_male",
+      "cortu_cargo_pants",
+      "toigo_ankle_boots_male"
+    ],
+    "dyes": {
+      "elvs_crude_t-shirt_male": [
+        0.75,
+        0.2,
+        0.2
+      ]
+    }
+  },
+  {
+    "id": "Bea",
+    "seed": 603,
+    "name": "Banjo Bea",
+    "sex": "female",
+    "age": 0.5,
+    "height": 0.5,
+    "weight": 0.42,
+    "muscle": 0.5,
+    "proportions": 0.6,
+    "race": "african",
+    "skin": "young_african_female",
+    "hair": "braid01",
+    "hair_colour": [
+      0.05,
+      0.035,
+      0.025
+    ],
+    "eyebrows": "eyebrow002",
+    "eyes": "darkbrown",
+    "clothes": [
+      "toigo_basic_tucked_t-shirt",
+      "toigo_wool_pants",
+      "toigo_ankle_boots_female"
+    ],
+    "dyes": {
+      "toigo_basic_tucked_t-shirt": [
+        0.85,
+        0.65,
+        0.2
+      ]
+    }
+  },
+  {
+    "id": "Shopkeeper",
+    "seed": 604,
+    "name": "The Arena Merchant",
+    "sex": "male",
+    "age": 0.62,
+    "height": 0.82,
+    "weight": 0.62,
+    "muscle": 0.98,
+    "proportions": 0.75,
+    "race": "asian",
+    "skin": "rehmanpolanski_skin_viking_tattoos",
+    "hair": "ponytail01",
+    "hair_colour": [
+      0.06,
+      0.04,
+      0.03
+    ],
+    "eyebrows": "eyebrow008",
+    "eyes": "deepblue",
+    "clothes": [
+      "rehmanpolanski_viking_tunic",
+      "rehmanpolanski_viking_pants",
+      "rehmanpolanski_viking_boots"
+    ],
+    "dyes": {},
+    "targets": {
+      "l-ear-shape-pointed": 1.0,
+      "r-ear-shape-pointed": 1.0,
+      "l-ear-scale-vert-incr": 0.6,
+      "r-ear-scale-vert-incr": 0.6,
+      "l-ear-rot-backward": 0.5,
+      "r-ear-rot-backward": 0.5,
+      "l-ear-wing-incr": 0.4,
+      "r-ear-wing-incr": 0.4
+    }
+  }
+]

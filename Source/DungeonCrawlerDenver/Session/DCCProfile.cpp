@@ -8,6 +8,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/SecureHash.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/FileManager.h"
+#include "Misc/Paths.h"
 
 namespace
 {
@@ -113,6 +115,48 @@ namespace DCCProfile
 	FString KeyFor(const APlayerState* PlayerState)
 	{
 		return PlayerState ? PlayerState->GetPlayerName() : FString();
+	}
+
+	void ResetForKey(const FString& Key)
+	{
+		UDCCProfileSave* Profile = Open(Key);
+		if (!Profile)
+		{
+			return;
+		}
+		// The Safe Room's feature vote is one per account, forever (Zoe, 2026-12-03): no reset clears it.
+		const FString VoteKey = StatKey(TEXT("FeatureVote"), TEXT("Choice"));
+		const float* KeptVote = Profile->Stats.Find(VoteKey);
+		const float Vote = KeptVote ? *KeptVote : 0.0f;
+		Profile->Stats.Reset();
+		if (Vote > 0.0f)
+		{
+			Profile->Stats.Add(VoteKey, Vote);
+		}
+		Profile->Cosmetics.Reset();
+		Profile->Wearing.Reset();
+		Profile->Trophies.Reset();
+		Profile->Uploads.Reset();
+		Profile->Revision += 1;
+		Write(Profile);
+		UGameplayStatics::DeleteGameInSlot(BaseSlotFor(Key), 0);
+		UE_LOG(LogTemp, Warning, TEXT("[DCC Profile] %s's arcade records reset"), *Key);
+	}
+
+	TArray<FString> KeysOnDisk()
+	{
+		TArray<FString> Files, Keys;
+		IFileManager::Get().FindFiles(Files, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("SaveGames"), TEXT("*.sav")), true, false);
+		for (const FString& File : Files)
+		{
+			FString Key = FPaths::GetBaseFilename(File);
+			if (Key.RemoveFromStart(TEXT("Profile_")) || Key.RemoveFromStart(TEXT("DCC_")))
+			{
+				Keys.AddUnique(Key);
+			}
+		}
+		Keys.Sort();
+		return Keys;
 	}
 
 	float Get(const APlayerState* PlayerState, FName Game, FName Stat, float Default)

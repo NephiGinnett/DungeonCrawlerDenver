@@ -27,6 +27,30 @@ public:
 
 protected:
 	virtual void BuildScript() override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+public:
+	/** Talk (E). With his "!" up it starts BOYTHROB; after it, "can I keep the suit?". */
+	virtual void SayNextLine() override;
+	virtual void PlayerTalk() override;
+	// ---- BOYTHROB (2026-12-03, Zoe: "make it so that he has some notification above his head after the first floor is
+	// marked as completed by at least 3/6 players. Then when we go talk to him it plays some dialogue ... telling us
+	// congratulations on getting past the first floor, and that occasionally sponsors ask to see us show a little pizzaz
+	// before they take us on. This time... He isn't asking. He snaps and in a cloud of dust or smoke ... we are transformed
+	// into our outfits, looking at our hands and then at each other. No equipment ... Afterwards give him a dialogue for the
+	// 'can I keep the suit' but he makes it clear you don't have nearly enough fame / viewers"). ----
+	/** Server, every few seconds: three of the six have cleared Floor One (profiles), and it has not happened yet. */
+	UPROPERTY(Replicated)
+	bool bFiveOneReady = false;
+	/** It has happened for this party (the suit question opens). */
+	UPROPERTY(Replicated)
+	bool bFiveOneDone = false;
+	/** Server clock when he started it; every machine plays the talk, the snap and the change from it. */
+	UPROPERTY(Replicated)
+	float FiveOneAt = -1.0f;
+	/** Server: start it (a crawler pressed Talk while the "!" was up). */
+	void ServerStartFiveOne();
+protected:
 
 private:
 	/** 0 waiting, 1 a full segment is playing, 2 an idle quip is playing. */
@@ -35,4 +59,17 @@ private:
 	double NextIdleAt = 0.0;
 	/** Build an idle quip instead of a segment on the next BuildScript. */
 	bool bIdleNext = false;
+	UPROPERTY()
+	TObjectPtr<class UTextRenderComponent> FiveOneMark;
+	double NextReadyCheck = 0.0;
+	bool bSeenFiveOne = false;
+	bool bSnapped = false;
+	bool bLookedAround = false;
+	bool bSuitAsked = false;
+	bool bTravelled = false;
+	float SnapAt = 0.0f; // seconds after FiveOneAt: the end of his three lines
+	float SharedNow() const;
+	void TickFiveOne();
+	void BuildFiveOneScript();
+	void BuildSuitScript(class ADCCCharacterBase* Asker);
 };

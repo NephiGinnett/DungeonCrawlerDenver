@@ -37,6 +37,8 @@ class DUNGEONCRAWLERDENVER_API UDCCGearBenchWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	/** (dev, tests) Put Body on the bench and select the Shadow eyes socket, so the eyes show. */
+	void DevShowWraithEyes(FName Body);
 	TWeakObjectPtr<ADCCHUD> Hud;
 
 	/** Takes over the camera and the crawler's animation. */
@@ -84,6 +86,10 @@ private:
 	void RequestClose();
 	bool IsTool() const;
 	bool bDirty = false;
+	/** Gear is re-hung at most every quarter second while a number is dragged (rebuilding it every frame blurred the view). */
+	FTimerHandle RehangTimer;
+	double LastRehang = 0.0;
+	void RehangGear();
 	bool bQuitArmed = false;
 	void TogglePlay();
 	void Step(float Seconds);

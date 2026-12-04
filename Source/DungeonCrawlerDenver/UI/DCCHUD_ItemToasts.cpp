@@ -54,6 +54,14 @@ namespace DCCItemToast
 		case EDCCLootBoxTier::Platinum:  return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("7FE3FF")));
 		case EDCCLootBoxTier::Legendary: return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("FF9A3C")));
 		case EDCCLootBoxTier::Celestial: return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("F58CFF")));
+		// Class kits wear their class's colour (Classes/DCCBasicClasses).
+		case EDCCLootBoxTier::Brawler:    return FLinearColor(1.0f, 0.72f, 0.15f);
+		case EDCCLootBoxTier::Tank:       return FLinearColor(0.4f, 0.75f, 1.0f);
+		case EDCCLootBoxTier::Caster:     return FLinearColor(0.7f, 0.45f, 1.0f);
+		case EDCCLootBoxTier::Healer:     return FLinearColor(0.4f, 1.0f, 0.6f);
+		case EDCCLootBoxTier::Ranger:     return FLinearColor(1.0f, 0.35f, 0.7f);
+		case EDCCLootBoxTier::Warden:     return FLinearColor(0.35f, 0.85f, 1.0f);
+		case EDCCLootBoxTier::Generalist: return FLinearColor(0.95f, 0.8f, 0.45f);
 		default:                         return FLinearColor::FromSRGBColor(FColor::FromHex(TEXT("C8C0B4")));
 		}
 	}
@@ -526,6 +534,10 @@ void ADCCHUD::WatchForNewItems(ADCCCharacterBase* Crawler)
 						else if (Effect.InstantHealthChange < 0)
 						{
 							Card.Lines.Add(FString::Printf(TEXT("Deals %d damage to you"), -Effect.InstantHealthChange));
+						}
+						if (Effect.InstantManaChange > 0)
+						{
+							Card.Lines.Add(FString::Printf(TEXT("Restores %d mana"), Effect.InstantManaChange));
 						}
 						if (Effect.ModifierAmount != 0)
 						{

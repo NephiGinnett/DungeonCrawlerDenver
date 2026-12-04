@@ -22,6 +22,9 @@ class DUNGEONCRAWLERDENVER_API ADCCArcadeFrontDoor : public ADCCArcadeArena
 {
 	GENERATED_BODY()
 
+public:
+	virtual bool IsHarmless() const override { return true; }
+
 protected:
 	virtual void BuildLocal() override;
 	virtual void ClientTick(float DeltaSeconds) override;

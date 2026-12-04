@@ -1,4 +1,18 @@
 #include "Arcade/DCCArcadeGames.h"
+#include "Progression/DCCFloorTally.h"
+#include "Session/DCCContinue.h"
+#include "Progression/DCCPopulationSubsystem.h"
+#include "Engine/GameInstance.h"
+#include "DrawDebugHelpers.h"
+#include "Characters/DCCRivalLook.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Engine/ExponentialHeightFog.h"
+#include "Components/LightComponent.h"
+#include "Engine/DirectionalLight.h"
+#include "NiagaraSystem.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "Skills/DCCSkillMilestones.h"
 #include "Arcade/DCCAudience.h"
 #include "Arcade/DCCSummons.h"
 #include "Characters/DCCAllyCharacters.h"
@@ -25,6 +39,7 @@
 #include "Engine/PointLight.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "Arcade/DCCChopShop.h"
+#include "Arcade/DCCFeatureVote.h"
 #include "Arcade/DCCTalkShowHost.h"
 #include "Arcade/DCCShopkeeperNPC.h"
 #include "Arcade/DCCFortTiner.h"
@@ -102,7 +117,36 @@ void ADCCArcadeLobby::BuildLocal()
 	Block(O + FVector(0, 0, -20), FVector(L * 2, W * 2, 40), FLinearColor(0.06f, 0.04f, 0.10f));
 	// Carpet, the ceiling, and the east door into Casino Cascade are Dress(), at the end of this function.
 	if (AActor* North = Block(O + FVector(0, W + 20, H * 0.5f), FVector(L * 2 + 80, 40, H), FLinearColor(0.08f, 0.06f, 0.12f))) { Paint(North, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall")); }
-	if (AActor* South = Block(O + FVector(0, -W - 20, H * 0.5f), FVector(L * 2 + 80, 40, H), FLinearColor(0.08f, 0.06f, 0.12f))) { Paint(South, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall1")); }
+	// South wall, with a real opening. The first doorway sat in front of a solid wall, inside the FIAT tubes.
+	// This one is east of the prize counter. OtherRoomDoorCenter() is the same spot.
+	{
+		constexpr float DoorX = 3600.0f;
+		constexpr float DoorGap = 760.0f;
+		const float WallY = -W - 20.0f;
+		const float WallLeft = -(L + 40.0f);
+		const float WallRight = L + 40.0f;
+		const float GapL = DoorX - DoorGap * 0.5f;
+		const float GapR = DoorX + DoorGap * 0.5f;
+		const FLinearColor SouthColour(0.08f, 0.06f, 0.12f);
+		auto SouthPiece = [&](float X0, float X1)
+		{
+			const float Width = X1 - X0;
+			if (Width < 20.0f)
+			{
+				return;
+			}
+			if (AActor* South = Block(O + FVector((X0 + X1) * 0.5f, WallY, H * 0.5f), FVector(Width, 40.0f, H), SouthColour))
+			{
+				Paint(South, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall1"));
+			}
+		};
+		SouthPiece(WallLeft, GapL);
+		SouthPiece(GapR, WallRight);
+		if (AActor* Lintel = Block(O + FVector(DoorX, WallY, 770.0f), FVector(DoorGap, 40.0f, 260.0f), SouthColour))
+		{
+			Paint(Lintel, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall1"));
+		}
+	}
 	if (AActor* West = Block(O + FVector(-L - 20, 0, H * 0.5f), FVector(40, W * 2, H), FLinearColor(0.08f, 0.06f, 0.12f))) { Paint(West, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall3")); }
 
 	// Text faces +X at yaw 0; the north wall's signs turn to face the room (-Y).
@@ -139,7 +183,18 @@ void ADCCArcadeLobby::BuildLocal()
 		Block(Pad + FVector(0, 520, 220), FVector(640, 180, 440), Gold * 0.35f);
 		Sign(Pad + FVector(0, 420, 540), -90.0f, TEXT("ENTER THE WORLD DUNGEON"), FColor(255, 214, 120), 32.0f);
 		Light(Pad + FVector(0, 0, 400), Gold, 9000.0f, 1100.0f);
+		BuildFoodStation();
+		BuildFeatureBooth();
+		// The way back (2026-11-30): a pad beside the dungeon door that returns the party to where the last crawl stopped.
+		const FVector Back = ContinueDoorCenter();
+		const FLinearColor Teal(0.3f, 0.9f, 0.8f);
+		PadTops.Add(Block(Back + FVector(0, 0, 7), FVector(900, 900, 14), Teal * 0.7f, 0.0f, false));
+		Block(Back + FVector(0, 520, 220), FVector(640, 180, 440), Teal * 0.35f);
+		Sign(Back + FVector(0, 420, 540), -90.0f, TEXT("CONTINUE THE CRAWL"), FColor(140, 255, 235), 32.0f);
+		Sign(Back + FVector(0, 420, 470), -90.0f, TEXT("Back out wherever you came from."), FColor(200, 230, 225), 18.0f);
+		Light(Back + FVector(0, 0, 400), Teal, 9000.0f, 1100.0f);
 	}
+	BuildOtherRoomDoor();
 	for (int32 i = -2; i <= 2; ++i)
 	{
 		Light(O + FVector(i * 1000.0f, -400, H - 100), FLinearColor(0.8f, 0.6f, 1.0f), 3000.0f, 1600.0f);
@@ -269,6 +324,7 @@ void ADCCArcadeLobby::ServerBegin()
 	{
 		return;
 	}
+	BenchMask = DCCDen::LoadBenchMask(); // the benches built so far
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	World->SpawnActor<ADCCCasinoCascade>(GetActorLocation(), FRotator::ZeroRotator, Params);
@@ -535,6 +591,25 @@ void ADCCArcadeLobby::TickTubes()
 
 void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 {
+	// The suggestion box's board: what is winning.
+	if (ATextRenderActor* Tally = TallySign.Get())
+	{
+		const TArray<DCCFeatureVote::FOption>& Options = DCCFeatureVote::Options();
+		int32 Best = -1, Total = 0;
+		for (int32 i = 0; i < FeatureVoteCounts.Num() && i < Options.Num(); ++i)
+		{
+			Total += FeatureVoteCounts[i];
+			Best = (FeatureVoteCounts[i] > 0 && (Best < 0 || FeatureVoteCounts[i] > FeatureVoteCounts[Best])) ? i : Best;
+		}
+		const FString Line = Best < 0 ? FString(TEXT("No votes yet. Be the first."))
+			: FString::Printf(TEXT("LEADING: %s  (%d of %d vote%s)"), Options[Best].Title, FeatureVoteCounts[Best], Total, Total == 1 ? TEXT("") : TEXT("s"));
+		if (Line != TallyShown)
+		{
+			TallyShown = Line;
+			Tally->GetTextRender()->SetText(FText::FromString(Line));
+		}
+	}
+	RefreshBenches();
 	TickTubes();
 	TickTalkShow();
 	TickPads(DeltaSeconds);
@@ -614,9 +689,14 @@ void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 			}
 			if (Now >= NextDenSong && (!DenSong.IsValid() || !DenSong->IsPlaying()))
 			{
+				// Calm and chill only (Zoe, 2026-12-03): Meet the Whoops and Repo Rally are off, and Swept Away stays the
+				// Fourteener's. Chill tracks imported as /Game/Songs/Lobby/MUS_Lobby_1..8 (Tools/import_music.py) join it.
 				static const TCHAR* Playlist[] = {
-					TEXT("/Game/Songs/Meet_the_Whoops.Meet_the_Whoops"), TEXT("/Game/Songs/Swept_Away.Swept_Away"),
-					TEXT("/Game/Songs/Repo_Rally.Repo_Rally"), TEXT("/Game/Songs/Platinum_Dust_Mine.Platinum_Dust_Mine"),
+					TEXT("/Game/Songs/Platinum_Dust_Mine.Platinum_Dust_Mine"),
+					TEXT("/Game/Songs/Lobby/MUS_Lobby_1.MUS_Lobby_1"), TEXT("/Game/Songs/Lobby/MUS_Lobby_2.MUS_Lobby_2"),
+					TEXT("/Game/Songs/Lobby/MUS_Lobby_3.MUS_Lobby_3"), TEXT("/Game/Songs/Lobby/MUS_Lobby_4.MUS_Lobby_4"),
+					TEXT("/Game/Songs/Lobby/MUS_Lobby_5.MUS_Lobby_5"), TEXT("/Game/Songs/Lobby/MUS_Lobby_6.MUS_Lobby_6"),
+					TEXT("/Game/Songs/Lobby/MUS_Lobby_7.MUS_Lobby_7"), TEXT("/Game/Songs/Lobby/MUS_Lobby_8.MUS_Lobby_8"),
 				};
 				if (DenSongIndex < 0)
 				{
@@ -626,7 +706,7 @@ void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 				for (int32 Try = 0; Try < UE_ARRAY_COUNT(Playlist); ++Try)
 				{
 					DenSongIndex = (DenSongIndex + 1) % UE_ARRAY_COUNT(Playlist);
-					if (USoundBase* Song = LoadObject<USoundBase>(nullptr, Playlist[DenSongIndex]))
+					if (USoundBase* Song = LoadObject<USoundBase>(nullptr, Playlist[DenSongIndex], nullptr, LOAD_Quiet | LOAD_NoWarn))
 					{
 						DenSong = UGameplayStatics::SpawnSound2D(MusicWorld, Song, DenMusicVolume, 1.0f, 0.0f, nullptr, false, true);
 						NextDenSong = Now + FMath::Max(20.0f, Song->GetDuration()) + 4.0;
@@ -664,12 +744,99 @@ void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 	bWasOnChopPad = bOnChop;
 }
 
+void ADCCArcadeLobby::BuildFeatureBooth()
+{
+	// THE SUGGESTION BOX (2026-12-03): a violet pad, a ballot box on a plinth, and the board against the north wall.
+	const FVector At = FeatureBoothCenter();
+	const FLinearColor Violet(0.65f, 0.4f, 1.0f), Ink(0.08f, 0.05f, 0.14f);
+	// A mat in front of the board marks where to stand; press E there (ADCCArcadeLobby::NearFeatureSign).
+	const FVector Mat = FeatureSignSpot();
+	Block(Mat + FVector(0, 0, 3), FVector(700, 360, 6), Violet * 0.7f, 0.0f, false);
+	Block(Mat + FVector(0, 0, 5), FVector(640, 300, 4), Ink, 0.0f, false);
+	Block(Mat + FVector(0, 0, 7), FVector(580, 240, 4), Violet * 0.9f, 0.0f, false);
+	// The ballot box: a plinth, the box, its slot, and a stack of ballots beside it.
+	Block(At + FVector(0, 480, 50), FVector(260, 160, 100), Ink);
+	Block(At + FVector(0, 480, 170), FVector(200, 140, 140), Violet * 0.6f);
+	Block(At + FVector(0, 480, 241), FVector(120, 14, 4), FLinearColor(0.02f, 0.02f, 0.03f), 0.0f, false);
+	for (int32 k = 0; k < 5; ++k)
+	{
+		Block(At + FVector(150, 470, 102.0f + k * 3.0f), FVector(60, 80, 2), FLinearColor(0.95f, 0.93f, 0.85f), k * 9.0f, false);
+	}
+	// The board against the north wall (the wall is at W = 1700; the pad is 650 cm from it).
+	Block(At + FVector(0, 620, 380), FVector(900, 20, 520), Ink * 1.4f);
+	Sign(At + FVector(0, 600, 590), -90.0f, TEXT("SUGGESTION BOX"), FColor(205, 160, 255), 56.0f);
+	Sign(At + FVector(0, 600, 525), -90.0f, TEXT("One vote per account, forever. The System pays for your opinion."), FColor(225, 215, 240), 26.0f);
+	Sign(At + FVector(0, 600, 465), -90.0f, FString::Printf(TEXT("PRESS E AT THE BOARD   -   a Silver loot box + %d tickets"), DCCFeatureVote::RewardTickets),
+		FColor(255, 225, 150), 26.0f);
+	TallySign = Sign(At + FVector(0, 600, 390), -90.0f, TEXT(" "), FColor(255, 200, 240), 34.0f, false);
+	Light(At + FVector(0, 0, 420), Violet, 9000.0f, 1100.0f);
+	Light(At + FVector(0, 450, 300), FLinearColor(1.0f, 0.6f, 0.9f), 2500.0f, 500.0f);
+}
+
+void ADCCArcadeLobby::BuildOtherRoomDoor()
+{
+	const FVector Pad = OtherRoomDoorCenter();
+	const bool bToOldLobby = !UsesVotePads();
+	const FLinearColor Colour = bToOldLobby ? FLinearColor(0.55f, 0.35f, 0.95f) : FLinearColor(1.0f, 0.45f, 0.75f);
+	Block(Pad + FVector(0, 0, 7), FVector(560, 560, 14), Colour * 0.75f, 0.0f, false);
+	Block(Pad + FVector(-300, -80, 220), FVector(36, 36, 440), Colour * 0.45f);
+	Block(Pad + FVector(300, -80, 220), FVector(36, 36, 440), Colour * 0.45f);
+	Block(Pad + FVector(0, -80, 450), FVector(640, 36, 36), Colour * 0.55f);
+	// The sign sits on the south side of the frame and faces back into the room.
+	Sign(Pad + FVector(0, -70, 530), 90.0f, bToOldLobby ? TEXT("THE OLD LOBBY") : TEXT("THE SAFE ROOM"), FColor(235, 220, 255), 28.0f);
+	Light(Pad + FVector(0, 0, 340), Colour, 5000.0f, 700.0f);
+}
+
+void ADCCArcadeLobby::TickDoorChoice(int32 Choice, int32 Standing, int32 Present, const TCHAR* Line, FName TravelId)
+{
+	const double Now = ServerTime();
+	if (LeavingFor != Choice)
+	{
+		LeavingFor = Choice;
+		CountdownEndsAt = -1.0;
+		bAllVotedCountdown = false;
+	}
+	if (Standing <= 0 || Choice == 0)
+	{
+		CountdownEndsAt = -1.0;
+		bAllVotedCountdown = false;
+		LeavingFor = 0;
+		CountdownLine.Reset();
+		return;
+	}
+
+	if (Standing >= Present && Present > 0 && !bAllVotedCountdown)
+	{
+		bAllVotedCountdown = true;
+		CountdownEndsAt = CountdownEndsAt < 0.0 ? Now + 5.0 : FMath::Min(CountdownEndsAt, Now + 5.0);
+	}
+	else if (CountdownEndsAt < 0.0)
+	{
+		CountdownEndsAt = Now + 20.0;
+	}
+	if (Standing < Present)
+	{
+		bAllVotedCountdown = false;
+	}
+
+	const int32 Left = FMath::Max(0, FMath::CeilToInt(CountdownEndsAt - Now));
+	CountdownLine = FString::Printf(TEXT("%s in %d s"), Line, Left);
+	StatusLines.Add(CountdownLine);
+	if (Now >= CountdownEndsAt && !bLeaving)
+	{
+		bLeaving = true;
+		DCCArcade::Travel(GetWorld(), TravelId);
+	}
+}
+
 void ADCCArcadeLobby::TickDungeonDoor()
 {
 	TArray<APlayerController*> Players;
 	GetPlayers(Players);
 	int32 Present = 0;
 	int32 OnDoor = 0;
+	int32 OnOldLobby = 0;
+	int32 OnContinue = 0;
 	for (APlayerController* PC : Players)
 	{
 		const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
@@ -685,31 +852,22 @@ void ADCCArcadeLobby::TickDungeonDoor()
 			}
 		}
 		++Present;
-		const FVector D = Pawn->GetActorLocation() - DungeonDoorCenter();
-		if (FMath::Abs(D.X) <= 400.0f && FMath::Abs(D.Y) <= 400.0f)
+		const FVector At = Pawn->GetActorLocation();
+		const FVector Dungeon = At - DungeonDoorCenter();
+		const FVector OldLobby = At - OtherRoomDoorCenter();
+		const FVector Continue = At - ContinueDoorCenter();
+		if (FMath::Abs(Dungeon.X) <= 400.0f && FMath::Abs(Dungeon.Y) <= 400.0f)
 		{
 			++OnDoor;
 		}
-	}
-
-	const double Now = ServerTime();
-	if (OnDoor == 0)
-	{
-		CountdownEndsAt = -1.0;
-		bAllVotedCountdown = false;
-	}
-	else if (OnDoor >= Present && !bAllVotedCountdown)
-	{
-		bAllVotedCountdown = true;
-		CountdownEndsAt = CountdownEndsAt < 0.0 ? Now + 5.0 : FMath::Min(CountdownEndsAt, Now + 5.0);
-	}
-	else if (CountdownEndsAt < 0.0)
-	{
-		CountdownEndsAt = Now + 20.0;
-	}
-	if (OnDoor < Present)
-	{
-		bAllVotedCountdown = false;
+		else if (FMath::Abs(Continue.X) <= 400.0f && FMath::Abs(Continue.Y) <= 400.0f)
+		{
+			++OnContinue;
+		}
+		else if (FMath::Abs(OldLobby.X) <= 450.0f && FMath::Abs(OldLobby.Y) <= 450.0f)
+		{
+			++OnOldLobby;
+		}
 	}
 
 	Title = TEXT("THE SAFE ROOM");
@@ -718,16 +876,31 @@ void ADCCArcadeLobby::TickDungeonDoor()
 	CountdownLine.Reset();
 	PadVotes.Reset();
 	LeadingPad = -1;
-	if (CountdownEndsAt > 0.0 && !bLeaving)
+	if (OnOldLobby > OnDoor && OnOldLobby > 0)
 	{
-		const int32 Left = FMath::Max(0, FMath::CeilToInt(CountdownEndsAt - Now));
-		CountdownLine = FString::Printf(TEXT("Entering the World Dungeon in %d s"), Left);
-		StatusLines.Add(CountdownLine);
-		if (Now >= CountdownEndsAt)
+		// The 20 second pad wait is gone. OLD LOBBY on the Tab menu asks once, then goes.
+		TickDoorChoice(0, 0, Present, TEXT(""), NAME_None);
+		StatusLines.Add(TEXT("The old lobby is on the Tab menu. Click OLD LOBBY, then GO NOW."));
+	}
+	else if (OnDoor > 0)
+	{
+		TickDoorChoice(1, OnDoor, Present, TEXT("Entering the World Dungeon"), FName(TEXT("Mountain")));
+	}
+	else if (OnContinue > 0)
+	{
+		if (DCCContinue::Exists())
 		{
-			bLeaving = true;
-			DCCArcade::Travel(GetWorld(), TEXT("Crawler"));
+			TickDoorChoice(5, OnContinue, Present, TEXT("Continuing the crawl"), FName(TEXT("Continue")));
 		}
+		else
+		{
+			TickDoorChoice(0, 0, Present, TEXT(""), NAME_None);
+			StatusLines.Add(TEXT("No crawl to continue. Take the gold door to start one."));
+		}
+	}
+	else
+	{
+		TickDoorChoice(0, 0, Present, TEXT(""), NAME_None);
 	}
 }
 
@@ -739,6 +912,20 @@ void ADCCArcadeLobby::ServerTick(float DeltaSeconds)
 		return;
 	}
 	RefreshTimer = 0.25f;
+	if (!UsesVotePads() && ServerTime() >= NextTallyAt)
+	{
+		NextTallyAt = ServerTime() + 4.0;
+		TArray<FString> Voters;
+		const TArray<int32> Counts = DCCFeatureVote::Tally(&Voters);
+		if (Counts != FeatureVoteCounts)
+		{
+			FeatureVoteCounts = Counts;
+		}
+		if (Voters != FeatureVoters)
+		{
+			FeatureVoters = Voters;
+		}
+	}
 
 	// The podium's odds: everyone's rarity from their popularity, refreshed now and then (it reads the profiles).
 	if (ServerTime() >= NextTiersAt)
@@ -766,6 +953,7 @@ void ADCCArcadeLobby::ServerTick(float DeltaSeconds)
 	GetPlayers(Players);
 	int32 Present = 0;
 	int32 Voted = 0;
+	int32 OnSafeRoom = 0;
 	for (APlayerController* PC : Players)
 	{
 		const APawn* Pawn = PC->GetPawn();
@@ -782,6 +970,12 @@ void ADCCArcadeLobby::ServerTick(float DeltaSeconds)
 			}
 		}
 		++Present;
+		const FVector Door = Pawn->GetActorLocation() - OtherRoomDoorCenter();
+		if (FMath::Abs(Door.X) <= 450.0f && FMath::Abs(Door.Y) <= 450.0f)
+		{
+			++OnSafeRoom;
+			continue;
+		}
 		for (int32 i = 0; i < Games.Num(); ++i)
 		{
 			const FVector D = Pawn->GetActorLocation() - PadCenter(i);
@@ -818,24 +1012,28 @@ void ADCCArcadeLobby::ServerTick(float DeltaSeconds)
 	}
 
 	// Everyone voted: 5 seconds. Anyone voted: 20 seconds for the rest to choose.
+	// The south doorway has its own countdown and must not be cleared by "nobody voted".
 	const double Now = ServerTime();
-	if (Voted == 0)
+	if (OnSafeRoom == 0)
 	{
-		CountdownEndsAt = -1.0;
-		bAllVotedCountdown = false;
-	}
-	else if (Voted >= Present && !bAllVotedCountdown)
-	{
-		bAllVotedCountdown = true;
-		CountdownEndsAt = CountdownEndsAt < 0.0 ? Now + 5.0 : FMath::Min(CountdownEndsAt, Now + 5.0);
-	}
-	else if (CountdownEndsAt < 0.0)
-	{
-		CountdownEndsAt = Now + 20.0;
-	}
-	if (Voted < Present)
-	{
-		bAllVotedCountdown = false;
+		if (Voted == 0)
+		{
+			CountdownEndsAt = -1.0;
+			bAllVotedCountdown = false;
+		}
+		else if (Voted >= Present && !bAllVotedCountdown)
+		{
+			bAllVotedCountdown = true;
+			CountdownEndsAt = CountdownEndsAt < 0.0 ? Now + 5.0 : FMath::Min(CountdownEndsAt, Now + 5.0);
+		}
+		else if (CountdownEndsAt < 0.0)
+		{
+			CountdownEndsAt = Now + 20.0;
+		}
+		if (Voted < Present)
+		{
+			bAllVotedCountdown = false;
+		}
 	}
 
 	Title = TEXT("THE SAFE ROOM  -  pick the next game");
@@ -856,7 +1054,18 @@ void ADCCArcadeLobby::ServerTick(float DeltaSeconds)
 	}
 	LeadingPad = Voted > 0 ? Leader : -1;
 	CountdownLine.Reset();
-	if (CountdownEndsAt > 0.0)
+	if (OnSafeRoom > 0)
+	{
+		StatusLines.Reset();
+		TickDoorChoice(3, OnSafeRoom, Present, TEXT("The Safe Room"), FName(TEXT("Lobby")));
+	}
+	else if (LeavingFor == 3)
+	{
+		LeavingFor = 0;
+		CountdownEndsAt = -1.0;
+		bAllVotedCountdown = false;
+	}
+	if (OnSafeRoom == 0 && CountdownEndsAt > 0.0)
 	{
 		const int32 Left = FMath::Max(0, FMath::CeilToInt(CountdownEndsAt - Now));
 		CountdownLine = FString::Printf(TEXT("Starting %s in %d s  (%d of %d voted)"), Games[Leader].Title, Left, Voted, Present);
@@ -873,6 +1082,9 @@ void ADCCArcadeLobby::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADCCArcadeLobby, PadVotes);
+	DOREPLIFETIME(ADCCArcadeLobby, FeatureVoteCounts);
+	DOREPLIFETIME(ADCCArcadeLobby, FeatureVoters);
+	DOREPLIFETIME(ADCCArcadeLobby, BenchMask);
 	DOREPLIFETIME(ADCCArcadeLobby, PadRecords);
 	DOREPLIFETIME(ADCCArcadeLobby, CountdownLine);
 	DOREPLIFETIME(ADCCArcadeLobby, LeadingPad);
@@ -914,11 +1126,85 @@ void ADCCArcadeClimb::GetStartTransforms(TArray<FTransform>& Out) const
 	}
 }
 
+namespace
+{
+	// FURL::GetOption returns const TCHAR*, not FString. Null means the option is absent.
+	bool DCCMountainRun(const UWorld* World)
+	{
+		if (!World)
+		{
+			return false;
+		}
+		const TCHAR* Value = World->URL.GetOption(TEXT("Mountain="), nullptr);
+		return Value && Value[0] != TEXT('\0');
+	}
+}
+
+namespace
+{
+	// The Mountain's insides (2026-11-28): a 4 m shaft from the summit to the Junction, a 16 m room 8 m high at the foot.
+	constexpr float ShaftHalf = 200.0f;
+	constexpr float JunctionHalf = 800.0f;
+	constexpr float JunctionHeight = 800.0f;
+}
+
 void ADCCArcadeClimb::BuildLocal()
 {
 	Block(GetActorLocation() + FVector(0, 0, -20), FVector(22000, 17000, 40), FLinearColor(0.25f, 0.33f, 0.2f));
 	BuildMountain();
 	BuildFort();
+
+	// Floor 1, the Mountain (NARROW_THE_BASE). The same peak, with the three doors on the face
+	// toward Fort Tiner. Corridors behind them are the next cut. This is not the Fourteener round.
+	if (!DCCMountainRun(GetWorld()))
+	{
+		return;
+	}
+	const FVector O = GetActorLocation();
+	BuildCenter(); // the cavern under the Junction, the stairs plate, the old miner (Arcade/DCCMountainCenter.cpp)
+	struct FGate
+	{
+		const TCHAR* Name;
+		const TCHAR* Risk;
+		float Z;
+		float Half;
+	};
+	const FGate Gates[] = {
+		{ TEXT("LUCKY TUESDAY ADIT"), TEXT("ILL-ADVISED"), TopZ * 0.25f, WideHalf },
+		{ TEXT("HIGH CAMP"), TEXT("SPICY"), MidZ + 40.0f, WideHalf },
+		{ TEXT("UPPER WORKINGS"), TEXT("SENSIBLE"), TopZ * 0.75f, NarrowHalf },
+	};
+	for (const FGate& Gate : Gates)
+	{
+		const FVector Pad = O + FVector(Gate.Half + 260.0f, 0.0f, Gate.Z);
+		Block(Pad, FVector(560, 560, 36), FLinearColor(0.42f, 0.28f, 0.16f));
+		// Over the mine's mouth (2026-11-29: the corridors are open now, so the boards no longer stand in the doorway).
+		Sign(Pad + FVector(-200.0f, 0.0f, 640.0f), 0.0f, Gate.Name, FColor(255, 214, 120), 26.0f);
+		Sign(Pad + FVector(-200.0f, 0.0f, 575.0f), 0.0f, Gate.Risk, FColor(220, 170, 140), 20.0f);
+	}
+	// The Big Red Button on the summit (2026-11-28). Walk onto it to press it. The Mayor is not built yet.
+	{
+		const FVector Top = ButtonSpot();
+		Block(Top + FVector(0, 0, 20), FVector(260, 260, 40), FLinearColor(0.12f, 0.12f, 0.13f));
+		Shape(TEXT("Cylinder"), Top + FVector(0, 0, 55), FVector(170, 170, 30), FLinearColor(1.2f, 0.05f, 0.04f), FRotator::ZeroRotator, false);
+		Sign(Top + FVector(200.0f, 0.0f, 260.0f), 0.0f, TEXT("BIG RED BUTTON"), FColor(255, 90, 80), 34.0f);
+		Sign(Top + FVector(200.0f, 0.0f, 205.0f), 0.0f, TEXT("Stand on it. Then run."), FColor(235, 230, 220), 18.0f);
+	}
+	// The express elevator's car (the floor of the shaft's mouth until it leaves) and the hatch that closes after it.
+	{
+		const FVector Mouth = O + FVector(0.0f, 0.0f, TopZ);
+		ElevatorCar = Block(Mouth + FVector(0, 0, -20), FVector(ShaftHalf * 2 - 8, ShaftHalf * 2 - 8, 40), FLinearColor(0.25f, 0.22f, 0.2f));
+		Paint(ElevatorCar.Get(), TEXT("/Game/Ice_Station/Materials/MI_trim_2_metal"));
+		ShaftHatch = Block(Mouth + FVector(0, 0, -6), FVector(ShaftHalf * 2, ShaftHalf * 2, 12), FLinearColor(0.35f, 0.08f, 0.05f), 0.0f, true);
+		if (AActor* Hatch = ShaftHatch.Get())
+		{
+			Hatch->SetActorHiddenInGame(true);
+			Hatch->SetActorEnableCollision(false);
+		}
+		// One short line on the cage's own rail, low, where you step in.
+		Sign(Mouth + FVector(ShaftHalf + 30.0f, 0.0f, 70.0f), 0.0f, TEXT("THE CAGE  -  stand in it to ride down"), FColor(255, 190, 150), 16.0f);
+	}
+	// (THE MOUNTAIN / RACE TO THE CENTER stood here; removed 2026-12-03, Zoe: one sign too many in front of the mountain.)
 }
 
 FVector ADCCArcadeClimb::FaceNormal(int32 Face)
@@ -958,17 +1244,19 @@ int32 ADCCArcadeClimb::FaceOf(const FVector& Location) const
 const TArray<ADCCArcadeClimb::FIce>& ADCCArcadeClimb::IcePatches()
 {
 	// Ice on the switchback faces only: the express face is fast enough already.
+	// Spread up the whole face, so a taller mountain is not bare above High Camp.
 	static const TArray<FIce> Ice = []()
 	{
 		TArray<FIce> Out;
+		const float Bands[] = { 0.08f, 0.18f, 0.32f, 0.46f, 0.62f, 0.78f };
 		for (int32 Face = 1; Face < 4; ++Face)
 		{
-			const float Lower[] = { 800.0f + Face * 300.0f, 2700.0f + Face * 200.0f };
-			const float Upper[] = { 5500.0f + Face * 300.0f, 7700.0f + Face * 200.0f };
-			for (int32 i = 0; i < 2; ++i)
+			for (int32 i = 0; i < UE_ARRAY_COUNT(Bands); ++i)
 			{
-				Out.Add({ Face, Lower[i], Lower[i] + 380.0f, (i ? -1.0f : 1.0f) * (180.0f + Face * 60.0f), 600.0f });
-				Out.Add({ Face, Upper[i], Upper[i] + 320.0f, (i ? 1.0f : -1.0f) * (120.0f + Face * 40.0f), 480.0f });
+				const float Z = Bands[i] * TopZ;
+				const float Span = 380.0f + (i % 2) * 80.0f;
+				const float Lateral = ((i % 2) ? -1.0f : 1.0f) * (160.0f + Face * 50.0f + (i % 3) * 70.0f);
+				Out.Add({ Face, Z, Z + Span, Lateral, 500.0f + (i % 2) * 90.0f });
 			}
 		}
 		return Out;
@@ -1043,8 +1331,59 @@ void ADCCArcadeClimb::BuildMountain()
 	// in the forge pack's mountain rock. No slab on top: the top of the narrow
 	// block is the summit, so the last face rounds straight onto it with no
 	// overhang to pull up under (Zoe, 2026-11-13: "a roof they have to clip through").
-	Block(O + FVector(0, 0, TopZ * 0.5f), FVector(NarrowHalf * 2, NarrowHalf * 2, TopZ), Rock);
-	Block(O + FVector(0, 0, MidZ * 0.5f), FVector(WideHalf * 2, WideHalf * 2, MidZ), Rock * 0.9f);
+	const bool bShaft = DCCMountainRun(GetWorld());
+	if (!bShaft)
+	{
+		Block(O + FVector(0, 0, TopZ * 0.5f), FVector(NarrowHalf * 2, NarrowHalf * 2, TopZ), Rock);
+		Block(O + FVector(0, 0, MidZ * 0.5f), FVector(WideHalf * 2, WideHalf * 2, MidZ), Rock * 0.9f);
+	}
+	else
+	{
+		// The same outside, hollow in the middle: four walls round a square hole, so every face climbs as before.
+		auto Hollow = [this, &O](float Z0, float Z1, float Half, float Hole, const FLinearColor& Colour)
+		{
+			const float H = Z1 - Z0, Zc = (Z0 + Z1) * 0.5f, Thick = Half - Hole;
+			Block(O + FVector((Hole + Half) * 0.5f, 0, Zc), FVector(Thick, Half * 2, H), Colour);
+			Block(O + FVector(-(Hole + Half) * 0.5f, 0, Zc), FVector(Thick, Half * 2, H), Colour);
+			Block(O + FVector(0, (Hole + Half) * 0.5f, Zc), FVector(Hole * 2, Thick, H), Colour);
+			Block(O + FVector(0, -(Hole + Half) * 0.5f, Zc), FVector(Hole * 2, Thick, H), Colour);
+		};
+		// Round the shaft, everywhere but the mine's bands (2026-11-29): BuildMine builds those slices itself, tunnels and all.
+		TArray<TPair<float, float>> Spans = { { JunctionHeight, MidZ }, { MidZ, TopZ } };
+		for (const FMineCorridor& C : MineCorridors())
+		{
+			TArray<TPair<float, float>> Cut;
+			for (const TPair<float, float>& S : Spans)
+			{
+				if (C.BandMax <= S.Key || C.BandMin >= S.Value) { Cut.Add(S); continue; }
+				if (C.BandMin > S.Key) { Cut.Add({ S.Key, C.BandMin }); }
+				if (C.BandMax < S.Value) { Cut.Add({ C.BandMax, S.Value }); }
+			}
+			Spans = MoveTemp(Cut);
+		}
+		for (const TPair<float, float>& S : Spans)
+		{
+			const bool bUpper = S.Key >= MidZ - 1.0f;
+			Hollow(S.Key, S.Value, bUpper ? NarrowHalf : WideHalf, ShaftHalf, bUpper ? Rock : Rock * 0.9f);
+		}
+		Hollow(0.0f, JunctionHeight, WideHalf, JunctionHalf, Rock * 0.9f);
+		// The summit deck (2026-11-30, Zoe: "a slightly raised platform at the top... so that players who reach the top via
+		// the elevator don't get covered in lava"): a low collar round the shaft mouth, one step up from the cage floor.
+		// The lava skin on the summit stops at its edge and sits below its top, and the deck counts as safe (TickLava).
+		Hollow(TopZ, TopZ + SummitDeckHeight, SummitDeckHalf, ShaftHalf, Ledge);
+		BuildMine();
+		// The Junction: a floor, its light, and what is (not yet) below.
+		Paint(Block(O + FVector(0, 0, -10), FVector(JunctionHalf * 2, JunctionHalf * 2, 20), Ledge), CliffMat);
+		Light(O + FVector(0, 0, JunctionHeight - 120), FLinearColor(1.0f, 0.55f, 0.25f), 9000.0f, 2400.0f);
+		Sign(O + FVector(JunctionHalf - 20, 0, 420), 180.0f, TEXT("THE JUNCTION"), FColor(255, 214, 120), 40.0f);
+		Sign(O + FVector(JunctionHalf - 20, 0, 350), 180.0f, TEXT("The stairs to the Center: stand on the plate."), FColor(235, 230, 220), 18.0f);
+		Sign(O + FVector(-JunctionHalf + 20, 0, 420), 0.0f, TEXT("THE CAGE  -  DOWN SHUT, UP OPEN"), FColor(255, 150, 120), 28.0f);
+		// Work lights down the shaft, so the ride is not in the dark.
+		for (float Z = JunctionHeight + 1500.0f; Z < TopZ - 500.0f; Z += 3000.0f)
+		{
+			Light(O + FVector(ShaftHalf - 30.0f, 0, Z), FLinearColor(1.0f, 0.8f, 0.5f), 2500.0f, 1400.0f);
+		}
+	}
 
 	// Rock skin: 3 m tiles of cliff rock over every face and top, so the texture
 	// repeats at rock scale instead of one image stretched over a 24 m face.
@@ -1071,30 +1410,46 @@ void ADCCArcadeClimb::BuildMountain()
 				for (int32 i = 0; i < Across; ++i)
 				{
 					const float Lateral = -Band.Half + TileW * (i + 0.5f);
+					if (bShaft && PortalOverlaps(Face, Z, Z + TileH, Lateral - TileW * 0.5f, Lateral + TileW * 0.5f))
+					{
+						continue; // a mine gate's mouth
+					}
 					const FVector Center = O + N * (Band.Half + 1.0f) + T * Lateral + FVector(0, 0, Z + TileH * 0.5f);
 					Clad(Center, FVector(N.X != 0 ? 2.0f : TileW, N.Y != 0 ? 2.0f : TileW, TileH));
 				}
 			}
 		}
 	}
-	for (float X = -WideHalf; X < WideHalf - 1.0f; X += 400.0f)
+	// Flat tops, tiled to fit their rectangle exactly (2026-12-03). They used fixed 400/350 tiles from the -X/-Y corner,
+	// which do not divide the rock's width, so the last row ran 2-2.5 m past the +X and +Y edges: the "overhanging edges
+	// near the top" Zoe saw.
+	auto TileRect = [&](float X0, float X1, float Y0, float Y1, float Z, float Step, TFunctionRef<bool(float, float, float, float)> Skip)
 	{
-		for (float Y = -WideHalf; Y < WideHalf - 1.0f; Y += 400.0f)
+		const int32 NX = FMath::Max(1, FMath::RoundToInt((X1 - X0) / Step)), NY = FMath::Max(1, FMath::RoundToInt((Y1 - Y0) / Step));
+		const float W = (X1 - X0) / NX, D = (Y1 - Y0) / NY;
+		for (int32 i = 0; i < NX; ++i)
 		{
-			const bool bUnderPeak = FMath::Abs(X + 200.0f) < NarrowHalf && FMath::Abs(Y + 200.0f) < NarrowHalf;
-			if (!bUnderPeak)
+			for (int32 j = 0; j < NY; ++j)
 			{
-				Clad(O + FVector(X + 200.0f, Y + 200.0f, MidZ + 1.0f), FVector(400, 400, 2)); // High Camp's shelf
+				const float CX = X0 + W * (i + 0.5f), CY = Y0 + D * (j + 0.5f);
+				if (!Skip(CX, CY, W, D))
+				{
+					Clad(O + FVector(CX, CY, Z), FVector(W, D, 2));
+				}
 			}
 		}
-	}
-	for (float X = -NarrowHalf; X < NarrowHalf - 1.0f; X += 350.0f)
+	};
+	auto Never = [](float, float, float, float) { return false; };
+	// High Camp's shelf: the ring between the narrow peak and the wide block, as four strips.
+	TileRect(NarrowHalf, WideHalf, -WideHalf, WideHalf, MidZ + 1.0f, 400.0f, Never);
+	TileRect(-WideHalf, -NarrowHalf, -WideHalf, WideHalf, MidZ + 1.0f, 400.0f, Never);
+	TileRect(-NarrowHalf, NarrowHalf, NarrowHalf, WideHalf, MidZ + 1.0f, 400.0f, Never);
+	TileRect(-NarrowHalf, NarrowHalf, -WideHalf, -NarrowHalf, MidZ + 1.0f, 400.0f, Never);
+	// The summit, minus the shaft's mouth (the elevator car is the floor there).
+	TileRect(-NarrowHalf, NarrowHalf, -NarrowHalf, NarrowHalf, TopZ + 1.0f, 350.0f, [&](float CX, float CY, float W, float D)
 	{
-		for (float Y = -NarrowHalf; Y < NarrowHalf - 1.0f; Y += 350.0f)
-		{
-			Clad(O + FVector(X + 175.0f, Y + 175.0f, TopZ + 1.0f), FVector(350, 350, 2)); // the summit
-		}
-	}
+		return bShaft && FMath::Abs(CX) - W * 0.5f < ShaftHalf && FMath::Abs(CY) - D * 0.5f < ShaftHalf;
+	});
 
 	// Ledges are rounded rock outcrops (2026-11-13). What you stand on is a hidden
 	// flat slab inside each rock, so landing, resting and the climb's mantle stay
@@ -1109,6 +1464,10 @@ void ADCCArcadeClimb::BuildMountain()
 		for (int32 k = 0; k < Heights.Num(); ++k)
 		{
 			const float Z = Heights[k];
+			if (bShaft && PortalOverlaps(Face, Z - 400.0f, Z + 400.0f, -1300.0f, 1300.0f))
+			{
+				continue; // the gate's pad is the ledge here
+			}
 			const float Lateral = ((k % 3) - 1) * 300.0f;
 			const FVector Center = O + N * (HalfWidthAt(Z) + 200.0f) + T * Lateral + FVector(0, 0, Z - 20.0f);
 			// As deep as the boulder, so a climber meets its underside where they can
@@ -1155,6 +1514,10 @@ void ADCCArcadeClimb::BuildMountain()
 			}
 			const float Half = HalfWidthAt(Z);
 			const float Lateral = FMath::Fmod(Face * 173.0f + k * 397.0f, FMath::Max(1.0f, (Half - 300.0f) * 2.0f)) - (Half - 300.0f);
+			if (bShaft && PortalOverlaps(Face, Z - 400.0f, Z + 300.0f, Lateral - 450.0f, Lateral + 450.0f))
+			{
+				continue;
+			}
 			const FVector Center = O + N * (Half + 70.0f) + T * Lateral + FVector(0, 0, Z);
 			// The wedge: a block whose long side runs along the face, rolled 45 degrees
 			// about that axis, so both faces you could meet are slopes, not a floor or a roof.
@@ -1204,7 +1567,9 @@ void ADCCArcadeClimb::BuildMountain()
 	Light(O + FVector(-260, -260, TopZ + 180), FLinearColor(1.0f, 0.6f, 0.25f), 6000.0f, 900.0f);
 	Shape(TEXT("Cylinder"), O + FVector(0, 0, TopZ + 300), FVector(24, 24, 600), FLinearColor(0.9f, 0.9f, 0.9f), FRotator::ZeroRotator, false);
 	Block(O + FVector(80, 0, TopZ + 520), FVector(140, 10, 90), FLinearColor(0.9f, 0.2f, 0.2f), 0.0f, false);
-	Sign(O + FVector(0, 0, TopZ + 200), 0.0f, TEXT("SUMMIT  14,115 FT"), FColor(255, 255, 255), 70.0f);
+	// A small plaque on the cairn, turned to face the cage where everyone gathers, not a billboard in the middle of the
+	// peak (2026-12-03, Zoe: "IRL the signs would be placed occasionally, and strategically").
+	Sign(O + FVector(430, 150, TopZ + 150), 200.0f, TEXT("SUMMIT  14,115 FT"), FColor(255, 245, 225), 30.0f);
 	Light(O + FVector(0, 0, TopZ + 700), FLinearColor(1.0f, 0.9f, 0.6f), 9000.0f, 4000.0f);
 
 	// Boulders at the foot of the four corners, scree around the base.
@@ -1226,16 +1591,23 @@ void ADCCArcadeClimb::BuildMountain()
 	{
 		Paint(Block(O + FVector(WideHalf + 1700 - 1700 + (Step + 0.5f) * (3400.0f / 9.0f), 0, 1), FVector(3400.0f / 9.0f, 360, 4), FLinearColor(0.42f, 0.32f, 0.2f)), TEXT("/Game/Dam_city/Materials/Tiled_materials/MI_soil"));
 	}
-	// Faces the fort (+X), where everyone arrives; it used to face the rock (Zoe, 2026-11-13).
-	Sign(O + FVector(WideHalf + 600, 0, 340), 0.0f, TEXT("FOURTEENER  ->  SUMMIT 14,115 FT"), FColor(220, 235, 255), 50.0f);
-	const float Board = WideHalf + 350.0f;
-	Paint(Block(O + FVector(Board - 15, -520, 200), FVector(20, 620, 300), FLinearColor(0.3f, 0.19f, 0.1f)), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
-	Sign(O + FVector(Board, -520, 320), 0.0f, TEXT("THE ROUTES"), FColor(255, 214, 140), 34.0f, false);
-	Sign(O + FVector(Board, -520, 280), 0.0f, TEXT("EXPRESS (this face): ledges every 12 m, double rockfall"), FColor(255, 160, 140), 13.0f, false);
-	Sign(O + FVector(Board, -520, 255), 0.0f, TEXT("SWITCHBACKS (other faces): ledges every 6 m, watch the ice"), FColor(170, 220, 255), 13.0f, false);
-	Sign(O + FVector(Board, -520, 225), 0.0f, TEXT("Equip Climbing. HOLD left mouse to climb, let go to drop."), FColor(235, 230, 220), 13.0f, false);
-	Sign(O + FVector(Board, -520, 200), 0.0f, TEXT("Chests on the ledges hold climbing gear. Tools go on your belt: press their number."), FColor(235, 230, 220), 13.0f, false);
-	Sign(O + FVector(Board, -520, 175), 0.0f, TEXT("Rope in a friend from above. Rest together to pitch a camp."), FColor(235, 230, 220), 13.0f, false);
+	// The Fourteener sign and its route board belong to the old climbing game. A Mountain run does not show them
+	// (2026-12-03, Zoe: remove the extra signs in front of the mountain; keep High Camp and the summit).
+	if (!DCCMountainRun(GetWorld()))
+	{
+		// Faces the fort (+X), where everyone arrives; it used to face the rock (Zoe, 2026-11-13).
+		Sign(O + FVector(WideHalf + 600, 0, 340), 0.0f, TEXT("FOURTEENER  ->  SUMMIT 14,115 FT"), FColor(220, 235, 255), 50.0f);
+		const float Board = WideHalf + 350.0f;
+		Paint(Block(O + FVector(Board - 15, -520, 200), FVector(20, 620, 300), FLinearColor(0.3f, 0.19f, 0.1f)), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
+		Sign(O + FVector(Board, -520, 320), 0.0f, TEXT("THE ROUTES"), FColor(255, 214, 140), 34.0f, false);
+		Sign(O + FVector(Board, -520, 280), 0.0f, TEXT("EXPRESS (this face): ledges every 12 m, double rockfall"), FColor(255, 160, 140), 13.0f, false);
+		Sign(O + FVector(Board, -520, 255), 0.0f, TEXT("SWITCHBACKS (other faces): ledges every 6 m, watch the ice"), FColor(170, 220, 255), 13.0f, false);
+		Sign(O + FVector(Board, -520, 225), 0.0f, TEXT("Equip Climbing. HOLD left mouse to climb, let go to drop."), FColor(235, 230, 220), 13.0f, false);
+		Sign(O + FVector(Board, -520, 200), 0.0f, TEXT("Chests on the ledges hold climbing gear. Tools go on your belt: press their number."), FColor(235, 230, 220), 13.0f, false);
+		Sign(O + FVector(Board, -520, 175), 0.0f, TEXT("Rope in a friend from above. Rest together to pitch a camp."), FColor(235, 230, 220), 13.0f, false);
+		Sign(O + FVector(Board, -520, 150), 0.0f, TEXT("Other crews are on the rock. A rope helps. A shove knocks you off."), FColor(235, 230, 220), 13.0f, false);
+		Sign(O + FVector(Board, -520, 125), 0.0f, TEXT("Shoot the birds. A shot or a hit makes another crawler lose the wall."), FColor(235, 230, 220), 13.0f, false);
+	}
 	Prop(CartA, O + FVector(WideHalf + 900, 420, 0), 15.0f, FVector(0, 0, 160), true);
 
 	// The wider world: a mountain range on three sides, a forest across the meadow.
@@ -1337,8 +1709,8 @@ void ADCCArcadeClimb::BuildFort()
 	// shows mirrored from behind, so the outward ones need a board between them and
 	// these.
 	Paint(Block(C + FVector(-Half + 10, 0, 520), FVector(16, 700, 200), FLinearColor(0.3f, 0.19f, 0.1f), 0.0f, false), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
-	Sign(C + FVector(-Half + 25, 0, 560), 0.0f, TEXT("TO THE SUMMIT"), FColor(255, 214, 140), 56.0f);
-	Sign(C + FVector(-Half + 25, 0, 470), 0.0f, TEXT("Rest on the ledges. Come back down."), FColor(235, 220, 200), 22.0f);
+	// (TO THE SUMMIT / "Rest on the ledges" hung on the gate under FORT TINER; removed 2026-12-03 as clutter. The
+	// mountain is the only thing out that gate.)
 
 	// Watchtowers on the two front corners, with flags, and braziers at the gate.
 	using namespace FortTinerArt;
@@ -1466,7 +1838,8 @@ void ADCCArcadeClimb::BuildFort()
 	Prop(Sack, C + FVector(700, 640, 0), 0.0f, FVector(0, 0, 70));
 	Prop(Sack, C + FVector(760, 690, 0), 40.0f, FVector(0, 0, 60));
 	Prop(CampCrates, C + FVector(Half - 220, -250, 0), 90.0f, FVector(0, 0, 130), true);
-	Prop(Pulley, C + FVector(-450, 650, 0), 0.0f, FVector(0, 0, 260), true);
+	// A ship's pulley, the size of one (2026-11-28: it was fitted to 2.6 m, "a weirdly gigantic rope reel").
+	Prop(Pulley, C + FVector(-450, 650, 0), 0.0f, FVector(0, 0, 70), true);
 	Prop(CartB, C + FVector(-700, 870, 0), 20.0f, FVector(0, 0, 170), true);
 	for (const float Y : { 450.0f, -450.0f })
 	{
@@ -1508,11 +1881,208 @@ void ADCCArcadeClimb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADCCArcadeClimb, Rocks);
 	DOREPLIFETIME(ADCCArcadeClimb, GustFace);
 	DOREPLIFETIME(ADCCArcadeClimb, bGustActive);
+	DOREPLIFETIME(ADCCArcadeClimb, ButtonPressedAt);
+	DOREPLIFETIME(ADCCArcadeClimb, ButtonPresser);
+	DOREPLIFETIME(ADCCArcadeClimb, Burning);
 	DOREPLIFETIME(ADCCArcadeClimb, Camps);
+	DOREPLIFETIME(ADCCArcadeClimb, MineCrewMask);
+	DOREPLIFETIME(ADCCArcadeClimb, MineCrewAngry);
+	DOREPLIFETIME(ADCCArcadeClimb, MineCrewYield);
+	DOREPLIFETIME(ADCCArcadeClimb, MineCrewNames);
+	DOREPLIFETIME(ADCCArcadeClimb, CageStartedAt);
+	DOREPLIFETIME(ADCCArcadeClimb, bCenterEngaged);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterPhase);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterPhaseSerial);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterPhaseStart);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterPower);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterLavaClock);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterLavaRate);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterLavaClockAt);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterResult);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterBossStartHp);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterWonAt);
+	DOREPLIFETIME(ADCCArcadeClimb, CenterBriefed);
+	DOREPLIFETIME(ADCCArcadeClimb, IntroStartedAt);
+	DOREPLIFETIME(ADCCArcadeClimb, IntroSeconds);
+	DOREPLIFETIME(ADCCArcadeClimb, IntroSkipVotes);
+	DOREPLIFETIME(ADCCArcadeClimb, IntroSkipNeeded);
 }
 
 void ADCCArcadeClimb::ClientTick(float DeltaSeconds)
 {
+	TickIntroClient(DeltaSeconds);
+	// The lava (2026-11-28): two boxes round the mountain, the narrow upper block and the wide lower one, from the lava
+	// front up to the summit. Computed from the replicated button time, so every machine draws the same wave.
+	if (DCCMountainRun(GetWorld()))
+	{
+		const float Front = LavaZ();
+		const FVector O = GetActorLocation();
+		// A shell, not a solid box (2026-11-29): the mine and the shaft are inside the rock now, and a solid box filled them.
+		// Each wall runs from 50 cm into the rock to 70 cm out; the summit and High Camp's shelf get a skin on top.
+		auto SetBox = [this, &O](TWeakObjectPtr<AActor>& Box, const FVector& Min, const FVector& Max, bool bShow)
+		{
+			if (!Box.IsValid())
+			{
+				if (!bShow)
+				{
+					return;
+				}
+				Box = Shape(TEXT("Cube"), O, FVector(100.0f), FLinearColor(3.0f, 0.6f, 0.05f), FRotator::ZeroRotator, false);
+				Paint(Box.Get(), TEXT("/Game/Legendary_Forge/Materials/MI_lava"));
+			}
+			AActor* Actor = Box.Get();
+			if (!Actor)
+			{
+				return;
+			}
+			bShow = bShow && Max.Z - Min.Z > 10.0f;
+			Actor->SetActorHiddenInGame(!bShow);
+			if (bShow)
+			{
+				Actor->SetActorScale3D((Max - Min) / 100.0f);
+				Actor->SetActorLocation(O + (Min + Max) * 0.5f);
+			}
+		};
+		auto Walls = [&SetBox](TWeakObjectPtr<AActor>* Boxes, float Bottom, float Top, float Half, bool bShow)
+		{
+			const float In = Half - 50.0f, Out = Half + 70.0f;
+			SetBox(Boxes[0], FVector(In, -Out, Bottom), FVector(Out, Out, Top), bShow);
+			SetBox(Boxes[1], FVector(-Out, -Out, Bottom), FVector(-In, Out, Top), bShow);
+			SetBox(Boxes[2], FVector(-In, In, Bottom), FVector(In, Out, Top), bShow);
+			SetBox(Boxes[3], FVector(-In, -Out, Bottom), FVector(In, -In, Top), bShow);
+		};
+		const bool bLava = IsErupting() && Front < TopZ;
+		Walls(LavaUpper, FMath::Max(Front, MidZ), TopZ + 60.0f, NarrowHalf, bLava);
+		{
+			// The summit skin, a ring round the deck: the cage no longer rides up through it, and it lies below the deck's top.
+			const float S = NarrowHalf + 70.0f, D = SummitDeckHalf, Z0 = TopZ - 20.0f, Z1 = TopZ + SummitDeckHeight * 0.5f;
+			SetBox(LavaUpper[4], FVector(D, -S, Z0), FVector(S, S, Z1), bLava);
+			SetBox(SummitLava[0], FVector(-S, -S, Z0), FVector(-D, S, Z1), bLava);
+			SetBox(SummitLava[1], FVector(-D, D, Z0), FVector(D, S, Z1), bLava);
+			SetBox(SummitLava[2], FVector(-D, -S, Z0), FVector(D, -D, Z1), bLava);
+		}
+		Walls(LavaLower, FMath::Max(Front, 0.0f), FMath::Max(Front, MidZ), WideHalf, bLava && Front < MidZ);
+		{
+			const float W = WideHalf + 70.0f, N = NarrowHalf - 50.0f, Z0 = MidZ - 40.0f, Z1 = MidZ + 40.0f;
+			const bool bShelf = bLava && Front < Z1;
+			SetBox(LavaLower[4], FVector(N, -W, Z0), FVector(W, W, Z1), bShelf);
+			SetBox(LavaLower[5], FVector(-W, -W, Z0), FVector(-N, W, Z1), bShelf);
+			SetBox(LavaLower[6], FVector(-N, N, Z0), FVector(N, W, Z1), bShelf);
+			SetBox(LavaLower[7], FVector(-N, -W, Z0), FVector(N, -N, Z1), bShelf);
+		}
+		// The mine floods from its mouths inward (2026-11-29): a 50 cm floor of lava along each corridor's route up to the
+		// front (MineLavaS), and each stope or cage stop once the front passes its middle.
+		for (const FMineCorridor& C : MineCorridors())
+		{
+			const float LavaS = MineLavaS(C.Gate);
+			TArray<TWeakObjectPtr<AActor>>& Boxes = MineLava[C.Gate];
+			const int32 Segs = FMath::Max(0, C.Spine.Num() - 1);
+			TArray<int32, TInlineAllocator<8>> Wide;
+			for (int32 k = 0; k < C.Carve.Num(); ++k)
+			{
+				const FMineBox& B = C.Carve[k];
+				if (B.bFloor && B.Max.X - B.Min.X > 450.0f && B.Max.Y - B.Min.Y > 450.0f)
+				{
+					Wide.Add(k);
+				}
+			}
+			Boxes.SetNum(Segs + Wide.Num());
+			float Run = 0.0f;
+			for (int32 i = 0; i < Segs; ++i)
+			{
+				const FVector A = C.Spine[i], B = C.Spine[i + 1];
+				const float Len = FVector::Dist(A, B);
+				const FVector E = Len > 1.0f ? FMath::Lerp(A, B, FMath::Clamp((LavaS - Run) / Len, 0.0f, 1.0f)) : B;
+				const float H = 200.0f; // the tunnel's half width
+				SetBox(Boxes[i], FVector(FMath::Min(A.X, E.X) - H, FMath::Min(A.Y, E.Y) - H, FMath::Min(A.Z, E.Z) - 5.0f),
+					FVector(FMath::Max(A.X, E.X) + H, FMath::Max(A.Y, E.Y) + H, FMath::Max(A.Z, E.Z) + 50.0f), LavaS > Run);
+				Run += Len;
+			}
+			for (int32 w = 0; w < Wide.Num(); ++w)
+			{
+				const FMineBox& B = C.Carve[Wide[w]];
+				const FVector Mid((B.Min.X + B.Max.X) * 0.5f, (B.Min.Y + B.Max.Y) * 0.5f, B.Min.Z);
+				SetBox(Boxes[Segs + w], FVector(B.Min.X, B.Min.Y, B.Min.Z - 5.0f), FVector(B.Max.X, B.Max.Y, B.Min.Z + 50.0f),
+					LavaS >= 0.0f && MineSpineS(C.Gate, Mid) <= LavaS);
+			}
+		}
+
+		// The sky goes red (2026-11-28, Zoe: "the reddish sky or the eclipse"): over the first 10 s of the eruption the
+		// sun dims to an eclipse red and the haze turns to smoke. Cached once; the arena spawned these itself.
+		if (IsErupting())
+		{
+			const float Red = FMath::Clamp(float(ServerTime() - ButtonPressedAt) / 10.0f, 0.0f, 1.0f);
+			if (!EruptionSun.IsValid() || !EruptionFog.IsValid())
+			{
+				for (TActorIterator<ADirectionalLight> It(GetWorld()); It; ++It) { EruptionSun = *It; break; }
+				for (TActorIterator<AExponentialHeightFog> It(GetWorld()); It; ++It) { EruptionFog = *It; break; }
+				if (ADirectionalLight* Sun = EruptionSun.Get())
+				{
+					SunBefore = Sun->GetLightComponent() ? Sun->GetLightComponent()->Intensity : 8.0f;
+				}
+				if (AExponentialHeightFog* Fog = EruptionFog.Get())
+				{
+					FogBefore = Fog->GetComponent() ? Fog->GetComponent()->FogDensity : 0.003f;
+				}
+			}
+			if (Red < 1.0f || !bSkyRed)
+			{
+				bSkyRed = Red >= 1.0f;
+				if (ADirectionalLight* Sun = EruptionSun.Get())
+				{
+					if (ULightComponent* L = Sun->GetLightComponent())
+					{
+						L->SetLightColor(FMath::Lerp(FLinearColor::White, FLinearColor(1.0f, 0.28f, 0.12f), Red));
+						L->SetIntensity(FMath::Lerp(SunBefore, SunBefore * 0.45f, Red));
+					}
+				}
+				if (AExponentialHeightFog* Fog = EruptionFog.Get())
+				{
+					if (UExponentialHeightFogComponent* F = Fog->GetComponent())
+					{
+						F->SetFogInscatteringColor(FMath::Lerp(FLinearColor(0.45f, 0.55f, 0.7f), FLinearColor(0.55f, 0.12f, 0.05f), Red));
+						F->SetFogDensity(FMath::Lerp(FogBefore, FMath::Max(FogBefore * 3.0f, 0.01f), Red));
+					}
+				}
+			}
+		}
+
+		// The cage, its bars, the hatch and the stop gates: the same on every machine (Arcade/DCCMountainMine.cpp).
+		ClientTickCage();
+		ClientTickCenter(DeltaSeconds);
+
+		// Flames on whoever the lava got.
+		static TWeakObjectPtr<UNiagaraSystem> FireSystem;
+		if (!FireSystem.IsValid())
+		{
+			FireSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Legendary_Forge/Fx/Fire/NS_fire.NS_fire"));
+		}
+		for (const TObjectPtr<AActor>& Who : Burning)
+		{
+			if (Who && !FireFx.Contains(Who.Get()) && FireSystem.IsValid())
+			{
+				if (USceneComponent* Root = Who->GetRootComponent())
+				{
+					FireFx.Add(Who.Get(), UNiagaraFunctionLibrary::SpawnSystemAttached(FireSystem.Get(), Root, NAME_None,
+						FVector(0, 0, -40), FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, true));
+				}
+			}
+		}
+		for (auto It = FireFx.CreateIterator(); It; ++It)
+		{
+			const bool bStill = It.Key().IsValid() && Burning.Contains(It.Key().Get());
+			if (!bStill)
+			{
+				if (UNiagaraComponent* Fx = It.Value().Get())
+				{
+					Fx->DestroyComponent();
+				}
+				It.RemoveCurrent();
+			}
+		}
+		(void)O;
+	}
+
 	// The Trading Post pad opens the counter on its tab, once per step onto it.
 	if (APlayerController* PadPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
 	{
@@ -1652,6 +2222,26 @@ void ADCCArcadeClimb::ClientTick(float DeltaSeconds)
 			}
 		}
 	}
+	// NPC ropes. The name is replicated, so every machine can hang the line. They only
+	// draw it while the helper is still on the wall (flying). A fall takes the rope with them.
+	for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+	{
+		if (It->IsPlayerControlled() || !It->DisplayName.ToString().Contains(TEXT("rope")))
+		{
+			continue;
+		}
+		const UCharacterMovementComponent* Move = It->GetCharacterMovement();
+		if (!Move || Move->MovementMode != MOVE_Flying)
+		{
+			continue;
+		}
+		const FVector From = It->GetActorLocation() + FVector(0, 0, 40);
+		if (From.Z - GetActorLocation().Z < 500.0f)
+		{
+			continue;
+		}
+		Pairs.Add({ From, From - FVector(0, 0, 1600.0f) });
+	}
 	while (RopeVisuals.Num() < Pairs.Num())
 	{
 		RopeVisuals.Add(Shape(TEXT("Cylinder"), GetActorLocation(), FVector(5, 5, 100), FLinearColor(0.95f, 0.75f, 0.2f), FRotator::ZeroRotator, false));
@@ -1772,6 +2362,12 @@ void ADCCArcadeClimb::TickRocks()
 static TAutoConsoleVariable<int32> CVarClimbHazards(TEXT("dcc.ClimbHazards"), 1,
 	TEXT("Fourteener rockfall and gusts: 1 on, 0 off. DCC.ClimbTest turns them off while it runs."));
 
+namespace
+{
+	/** 1 unless this climber is on a crew rope. Defined with the rival crew, below. */
+	float MountainRopeStaminaScale(const ADCCCharacterBase* Crawler);
+}
+
 void ADCCArcadeClimb::TickHazardsAndTeam(float DeltaSeconds)
 {
 	UWorld* World = GetWorld();
@@ -1846,10 +2442,12 @@ void ADCCArcadeClimb::TickHazardsAndTeam(float DeltaSeconds)
 			{
 				const FClimbKit* Kit = PlayerState ? Kits.Find(PlayerState) : nullptr;
 				const bool bCloak = Kit && Kit->bWindCloak;
-				Crawler->ClimbStaminaMultiplier *= bCloak ? 1.0f : 3.0f;
+				// Mountain legs (Climbing rank 15): half the cost, and the wind never tears you off.
+				const bool bLegs = Crawler->Skills && Crawler->Skills->GetSkillRank(TEXT("Climbing")) >= DCCSkillMilestones::MountainLegsRank;
+				Crawler->ClimbStaminaMultiplier *= bCloak ? 1.0f : bLegs ? 1.5f : 3.0f;
 				// The shove itself is applied on the server AND the climber's machine (FDCCClimbAmbience),
 				// so prediction does not erase it. Here: a tired climber can be torn off the wall.
-				if (!bCloak && Crawler->Stats && Crawler->Stats->MaxStamina > 0.0f
+				if (!bCloak && !bLegs && Crawler->Stats && Crawler->Stats->MaxStamina > 0.0f
 					&& Crawler->Stats->CurrentStamina < Crawler->Stats->MaxStamina * 0.3f && FMath::FRand() < World->GetDeltaSeconds() * 0.8f)
 				{
 					Crawler->ForceReleaseClimb();
@@ -1876,6 +2474,10 @@ void ADCCArcadeClimb::TickHazardsAndTeam(float DeltaSeconds)
 					break;
 				}
 			}
+			// A crew rope hanging past this climber. Same drain cut the player's own belay uses, and steeper.
+			Crawler->ClimbStaminaMultiplier *= MountainRopeStaminaScale(Crawler);
+			// Your own summoned friend just above you holds a rope too.
+			Crawler->ClimbStaminaMultiplier *= AllyRopeScale(Crawler);
 		}
 
 		// High Camp: standing on the shelf where the mountain narrows.
@@ -2013,11 +2615,37 @@ void ADCCArcadeClimb::SpawnTownsfolk()
 void ADCCArcadeClimb::ServerBegin()
 {
 	StartedAt = ServerTime();
+	if (!IsResuming())
+	{
+		DCCFloorTally::Reset(); // a fresh run: Hiss's awards count from here
+	}
+	if (IsResuming())
+	{
+		StartedAt = ServerTime() - ResumeElapsed(); // the round clock carries on from where it stopped
+	}
+	// A fresh Mountain run opens with Hiss's intro (Arcade/DCCMountainIntro.cpp); the round clock starts when it ends.
+	// ?NoIntro on the URL skips it (test runs).
+	if (!IsResuming() && DCCMountainRun(GetWorld()) && !GetWorld()->URL.HasOption(TEXT("NoIntro")) && IntroLength() > 0.0f)
+	{
+		IntroSeconds = IntroLength();
+		IntroStartedAt = ServerTime();
+		StartedAt += IntroSeconds;
+		UE_LOG(LogTemp, Log, TEXT("[DCC Intro] starts: %.1f s"), IntroSeconds);
+	}
 	NextRockAt = StartedAt + 20.0;   // a calm start, so people can leave the fort
 	NextGustAt = StartedAt + 35.0;
 	SpawnTownsfolk();
 	SpawnChests();
+	if (DCCMountainRun(GetWorld()))
+	{
+		SpawnMineLoot();
+	}
 	SpawnBirds();
+	if (DCCMountainRun(GetWorld()))
+	{
+		ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(
+			TEXT("Hiss Cranson: Good evening, Denver. Tonight, a race to the center of the mountain. Climb to the top, or take a door on the way up. The center is where the prize is.")));
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -2363,6 +2991,19 @@ void ADCCArcadeClimb::TickKits(float StepSeconds)
 			continue;
 		}
 
+		// What you carried in from the Den or the last level: your hunger and your rations (2026-11-30).
+		if (!Kit.bSeeded && Crawler->Wallet)
+		{
+			Kit.bSeeded = true;
+			if (Crawler->Wallet->SavedHunger >= 0.0f)
+			{
+				Kit.Hunger = Crawler->Wallet->SavedHunger;
+			}
+			for (const FName& Ration : Crawler->Wallet->SavedFoods)
+			{
+				Kit.Tools.Add(Ration);
+			}
+		}
 		// Hunger (2026-11-13): about 6 minutes from fed to starving, twice as fast on the wall.
 		// It caps max stamina at 35%..100%; starving also halves recovery. Food lifts it.
 		{
@@ -2374,7 +3015,9 @@ void ADCCArcadeClimb::TickKits(float StepSeconds)
 			if (Crawler->Stats && Crawler->Stats->MaxStamina > 0.0f)
 			{
 				const float Cap = Crawler->Stats->MaxStamina * (0.35f + 0.65f * Kit.Hunger / 100.0f);
-				if (Crawler->Stats->CurrentStamina > Cap)
+				// Recovery stops at the cap (StaminaCeiling); this only trims what was there before hunger rose.
+				Crawler->Stats->StaminaCeiling = Cap / Crawler->Stats->MaxStamina;
+				if (Crawler->Stats->CurrentStamina > Cap + 0.5f)
 				{
 					Crawler->Stats->ConsumeStamina(Crawler->Stats->CurrentStamina - Cap);
 				}
@@ -2389,6 +3032,24 @@ void ADCCArcadeClimb::TickKits(float StepSeconds)
 			if (Crawler->Wallet && FMath::Abs(Crawler->Wallet->ClimbHunger - Kit.Hunger) > 0.5f)
 			{
 				Crawler->Wallet->ClimbHunger = Kit.Hunger;
+			}
+			if (Crawler->Wallet)
+			{
+				// Mirrored back so a trip to the Safe Room (or the next level) keeps them.
+				Crawler->Wallet->SavedHunger = Kit.Hunger;
+				TArray<FName> Foods;
+				for (const FName& Tool : Kit.Tools)
+				{
+					const DCCClimbItems::FItem* Item = DCCClimbItems::Find(Tool);
+					if (Item && Item->Food > 0.0f)
+					{
+						Foods.Add(Tool);
+					}
+				}
+				if (Foods != Crawler->Wallet->SavedFoods)
+				{
+					Crawler->Wallet->SavedFoods = Foods;
+				}
 			}
 		}
 
@@ -2463,8 +3124,1188 @@ void ADCCArcadeClimb::PayOut()
 	}
 }
 
+namespace
+{
+	// The rival crawlers (2026-11-29 rework, Zoe: make them real competitors, "it would really show if our players killed
+	// every rival crawler at the start", "there might be many NPCs waiting at your gate, or none might show up if they're
+	// unable to climb", "make sure they take fall damage"). Nineteen of them, spawned once at the foot of the faces and
+	// never replaced. Each has a goal: one of the three gates (on the face toward the fort) or the summit. They climb
+	// their face, work round the corners toward the gates' face, and now and then slip: a slip (or a hit) is a real fall,
+	// gravity and fall damage (ADCCCharacterBase::Landed), and a long one kills. A survivor gets back on the rock where it
+	// landed. At a gate they go in, walk the corridor to its cage stop and wait there as that stop's crew
+	// (ADCCArcadeClimb::AdmitRivalToMine). At the top they take the cage (AdmitRivalToSummit). Once the button is pressed,
+	// whoever is still on the rock makes for the highest gate below them that is not flooding, and the lava takes the slow.
+	struct FMountainRival
+	{
+		TWeakObjectPtr<ADCCEnemyCharacter> Body;
+		/** Round the mountain: 0..4, a face per unit (0 the gates' face), its middle at x.5. */
+		float P = 0.5f;
+		float Speed = 80.0f;
+		/** Height up the face while they still have the rock. The actor Z is a lie once they fall. */
+		float GripZ = 0.0f;
+		/** 0..2 a gate, 3 the summit. */
+		int32 Goal = 0;
+		/** 0 climbs, 1 lowers a rope, 2 shoves. */
+		int32 Role = 0;
+		/** Chance a minute of losing the rock on their own. */
+		float SlipPerMinute = 0.02f;
+		const TCHAR* Name = TEXT("");
+		bool bGripping = true;
+		int32 LastHp = 0;
+		double ShoveReadyAt = 0.0;
+		double ShoveCooldownUntil = 0.0;
+		double GroundedAt = 0.0;
+		double RopeToldUntil = 0.0;
+		double NextSlipRoll = 0.0;
+		double NextShout = 0.0;
+		double LavaBurnAt = 0.0;
+		/** They rest like a crawler whose stamina ran out: 15 s after every ~45 s on the rock (not once it blows). */
+		double NextRestAt = 0.0;
+		double RestUntil = 0.0;
+		/** A Call Sign or Mile Runner carries a gun and uses it (2026-11-30, Zoe: climbing, running, shooting). */
+		bool bRanged = false;
+		double NextShotAt = 0.0;
+		bool bAuthoredHostile = false;
+		/** Where on the gate's mouth they aim, cm off its middle, so a crowd does not climb one line (2026-11-30). */
+		float GateLat = 0.0f;
+		/** Since when someone just above has held them up (0: nobody). After a few seconds they climb past anyway. */
+		double BlockedSince = 0.0;
+	};
+
+	struct FMountainRivalRun
+	{
+		TArray<FMountainRival> Crew;
+		TWeakObjectPtr<UWorld> World;
+		bool bSpawned = false;
+		bool bMeltdown = false;
+		bool bAnnounced = false;
+		int32 Outside = 0;
+	};
+
+	FMountainRivalRun& MountainRivals()
+	{
+		static FMountainRivalRun Run;
+		return Run;
+	}
+
+	// The first rival up presses the button on arrival (AdmitRivalToSummit). Nobody by 18:00: the mountain goes anyway.
+	constexpr double MountainMeltdownSeconds = 18.0 * 60.0;
+
+	/** The face's half width at this height, eased over High Camp's shelf so nobody jumps 8 m sideways. */
+	float RivalHalf(float Z, float MidZ, float WideHalf, float NarrowHalf)
+	{
+		return FMath::Lerp(WideHalf, NarrowHalf, FMath::Clamp((Z - (MidZ - 60.0f)) / 360.0f, 0.0f, 1.0f));
+	}
+
+	FVector RivalNormal(int32 Face)
+	{
+		switch (Face & 3)
+		{
+		case 0: return FVector(1, 0, 0);
+		case 1: return FVector(0, 1, 0);
+		case 2: return FVector(-1, 0, 0);
+		default: return FVector(0, -1, 0);
+		}
+	}
+
+	FVector RivalAlong(int32 Face)
+	{
+		const FVector N = RivalNormal(Face);
+		return FVector(-N.Y, N.X, 0.0f);
+	}
+
+	int32 RivalFace(float P) { return FMath::FloorToInt(FMath::Fmod(P + 4.0f, 4.0f)) & 3; }
+
+	/** A point on the rock (1.8 m off it) at this place round the mountain and height. */
+	FVector RivalSpot(const FVector& Origin, float P, float Z, float MidZ, float WideHalf, float NarrowHalf)
+	{
+		P = FMath::Fmod(P + 4.0f, 4.0f);
+		const int32 Face = RivalFace(P);
+		const float Lat = (P - Face) * 2.0f - 1.0f;
+		const float Half = RivalHalf(Z, MidZ, WideHalf, NarrowHalf);
+		return Origin + RivalNormal(Face) * (Half + 180.0f) + RivalAlong(Face) * (Lat * Half) + FVector(0, 0, Z);
+	}
+
+	/**
+	 * The real rock, not the face's flat outline (2026-11-30, Zoe: rivals "show up inside the mountain, or at random heights").
+	 * The faces carry ledges, slabs and overhangs that stand out of the plain block; a body put 1.8 m off the outline was
+	 * inside them. Traced in from 7 m out at that height, and Off centimetres out from what it hits.
+	 */
+	FVector RockPoint(UWorld* World, const FVector& FacePoint, const FVector& N, float Off)
+	{
+		FHitResult Hit;
+		const FCollisionObjectQueryParams Rock(ECC_WorldStatic);
+		if (World && World->LineTraceSingleByObjectType(Hit, FacePoint + N * 700.0f, FacePoint - N * 500.0f, Rock))
+		{
+			return Hit.ImpactPoint + N * Off;
+		}
+		return FacePoint + N * Off;
+	}
+
+	/** RivalSpot on the real rock: 70 cm off whatever the face has at that height. */
+	FVector RivalOnRock(UWorld* World, const FVector& Origin, float P, float Z, float MidZ, float WideHalf, float NarrowHalf)
+	{
+		P = FMath::Fmod(P + 4.0f, 4.0f);
+		const int32 Face = RivalFace(P);
+		const float Lat = (P - Face) * 2.0f - 1.0f;
+		const float Half = RivalHalf(Z, MidZ, WideHalf, NarrowHalf);
+		const FVector N = RivalNormal(Face);
+		return RockPoint(World, Origin + N * Half + RivalAlong(Face) * (Lat * Half) + FVector(0, 0, Z), N, 70.0f);
+	}
+
+	/** Shortest way round from A to B (positive anticlockwise). */
+	float RivalWay(float A, float B)
+	{
+		float D = FMath::Fmod(B - A + 6.0f, 4.0f) - 2.0f;
+		return D;
+	}
+
+	void MountainRivalStatus(bool& bMeltdown, int32& Outside, int32& SecondsLeft, double Elapsed)
+	{
+		const FMountainRivalRun& Run = MountainRivals();
+		bMeltdown = Run.bMeltdown;
+		Outside = Run.Outside;
+		SecondsLeft = FMath::Max(0, FMath::CeilToInt(float(MountainMeltdownSeconds - Elapsed)));
+	}
+
+	float MountainRopeStaminaScale(const ADCCCharacterBase* Crawler)
+	{
+		if (!Crawler || !Crawler->IsClimbing())
+		{
+			return 1.0f;
+		}
+		const FVector At = Crawler->GetActorLocation();
+		for (const FMountainRival& Rival : MountainRivals().Crew)
+		{
+			const ADCCEnemyCharacter* Body = Rival.Body.Get();
+			if (!Body || Rival.Role != 1 || !Rival.bGripping)
+			{
+				continue;
+			}
+			const float Drop = Body->GetActorLocation().Z - At.Z;
+			if (Drop >= 40.0f && Drop <= 1700.0f && FVector::Dist2D(Body->GetActorLocation(), At) <= 220.0f)
+			{
+				return 0.35f;
+			}
+		}
+		return 1.0f;
+	}
+
+	/** Off the rock: falling now, with gravity, collision and the fall damage that comes with them. */
+	void RivalLetGo(FMountainRival& Rival, ADCCEnemyCharacter* Body, const FVector& Push)
+	{
+		Rival.bGripping = false;
+		Body->bPoseClimbing = false;
+		Body->RestartLoopAnimation();
+		Rival.GroundedAt = 0.0;
+		Body->bSiegeFight = false;
+		Body->ForgetTarget();
+		if (UCapsuleComponent* Capsule = Body->GetCapsuleComponent())
+		{
+			Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+		}
+		if (UCharacterMovementComponent* Move = Body->GetCharacterMovement())
+		{
+			Move->GravityScale = 1.0f;
+			Move->SetMovementMode(MOVE_Falling);
+			Move->StopMovementImmediately();
+		}
+		Body->LaunchCharacter(Push, true, true);
+	}
+
+	void TickMountainRivals(ADCCArcadeClimb* Arena, float DeltaSeconds, double Elapsed, float TopZ, float MidZ, float WideHalf, float NarrowHalf)
+	{
+		UWorld* World = Arena ? Arena->GetWorld() : nullptr;
+		if (!World || !DCCMountainRun(World))
+		{
+			return;
+		}
+		FMountainRivalRun& Run = MountainRivals();
+		if (Run.World.Get() != World)
+		{
+			for (const FMountainRival& Old : Run.Crew)
+			{
+				if (ADCCEnemyCharacter* Body = Old.Body.Get())
+				{
+					Body->Destroy();
+				}
+			}
+			Run = FMountainRivalRun();
+			Run.World = World;
+		}
+		const FVector Origin = Arena->GetActorLocation();
+		const double Now = World->GetTimeSeconds();
+		if (!Run.bSpawned)
+		{
+			Run.bSpawned = true;
+			UDCCPopulationSubsystem* Ledger = Arena->GetGameInstance() ? Arena->GetGameInstance()->GetSubsystem<UDCCPopulationSubsystem>() : nullptr;
+			if (Ledger && !Arena->IsResuming())
+			{
+				Ledger->ClearRivalLedger(); // a new crawl starts with nobody dead
+			}
+			UClass* Bodies[] = {
+				ADCCAlly_HockeyWings::StaticClass(),
+				ADCCAlly_OfficeAirplane::StaticClass(),
+				ADCCAlly_ArmsOut::StaticClass(),
+				ADCCAlly_DiceWinged::StaticClass(),
+				ADCCAlly_Vaughn::StaticClass(),
+			};
+			// Role: 0 climbs, 1 lowers a rope, 2 shoves. Goal: 0 Lucky Tuesday, 1 High Camp, 2 Upper Workings, 3 the summit.
+			// Slip: chance a minute of falling off on their own (the good ones almost never do).
+			struct FWho
+			{
+				const TCHAR* Name;
+				const TCHAR* Line;
+				int32 Face;
+				float LateralFrac;
+				float Speed;
+				int32 Role;
+				int32 Goal;
+				float Slip;
+			};
+			const FWho Who[] = {
+				{ TEXT("Peck"), TEXT("REPO DRIVER\nshoves"), 0, -0.40f, 68.0f, 2, 1, 0.03f },
+				{ TEXT("Vesper"), TEXT(""), 0, 0.22f, 70.0f, 0, 3, 0.02f },
+				{ TEXT("Juniper"), TEXT("LINE COACH\nlowers a rope"), 0, -0.08f, 58.0f, 1, 0, 0.01f },
+				{ TEXT("Holt"), TEXT("MILE RUNNER"), 0, 0.40f, 80.0f, 0, 3, 0.04f },
+				{ TEXT("Fern"), TEXT(""), 0, -0.30f, 74.0f, 0, 0, 0.05f },
+				{ TEXT("Sal"), TEXT("GATE WARDEN\nshoves"), 0, 0.10f, 64.0f, 2, 2, 0.02f },
+				{ TEXT("Nia"), TEXT("RIDGE HAND\nlowers a rope"), 0, -0.22f, 62.0f, 1, 2, 0.01f },
+				{ TEXT("Rook"), TEXT("shoves"), 0, 0.28f, 70.0f, 2, 1, 0.03f },
+				{ TEXT("Tess"), TEXT(""), 1, 0.18f, 82.0f, 0, 2, 0.04f },
+				{ TEXT("Wren"), TEXT("LINE COACH\nlowers a rope"), 1, -0.32f, 58.0f, 1, 0, 0.02f },
+				{ TEXT("Ives"), TEXT("CALL SIGN"), 1, 0.24f, 74.0f, 0, 3, 0.03f },
+				{ TEXT("Calder"), TEXT(""), 1, -0.12f, 72.0f, 0, 1, 0.06f },
+				{ TEXT("Marrow"), TEXT(""), 2, 0.16f, 70.0f, 0, 0, 0.05f },
+				{ TEXT("Pilar"), TEXT("RIDGE HAND\nlowers a rope"), 2, -0.36f, 60.0f, 1, 1, 0.02f },
+				{ TEXT("Sable"), TEXT("FLOOR WALKER"), 2, 0.26f, 76.0f, 0, 2, 0.03f },
+				{ TEXT("Ott"), TEXT(""), 3, -0.22f, 74.0f, 0, 0, 0.07f },
+				{ TEXT("Brin"), TEXT(""), 3, 0.34f, 76.0f, 0, 2, 0.04f },
+				{ TEXT("Moss"), TEXT("lowers a rope"), 3, -0.14f, 60.0f, 1, 1, 0.02f },
+				{ TEXT("Huck"), TEXT("shoves"), 3, 0.12f, 64.0f, 2, 3, 0.03f },
+			};
+			int32 Goals[4] = { 0, 0, 0, 0 };
+			for (int32 Index = 0; Index < UE_ARRAY_COUNT(Who); ++Index)
+			{
+				const FWho& One = Who[Index];
+				if (Ledger && Ledger->IsRivalDead(DCCRivalLook::Pack(Index * 7919 + 17, DCCRivalLook::ClassForRole(One.Role, Index * 7919 + 17))))
+				{
+					continue; // they died before the break and stay dead
+				}
+				// Everyone starts at the foot of the rock (2026-11-28, Zoe: "they spawned near the top, I didn't see them at
+				// the base"), staggered a few metres, and their own speeds spread them up the faces as the round goes.
+				// On the ground (2026-11-30, Zoe: "the rival crawlers don't seem to start on the ground"): a few metres out from
+				// their own bit of rock, standing. They walk to it and start up one by one (the grounded branch below).
+				const float Z = 60.0f;
+				// In groups round all four sides (2026-11-30, Zoe: "a big string of npcs all climb the same rope... stick more to
+				// groups of like, 3-6... go on all sides of the mountain"). By goal: Lucky Tuesday's lot on the gates' face, High
+				// Camp's on the right of it, the Upper Workings' on the left (they work round the corner as they climb, and those
+				// gates are high), the summit's on the back. Spread across their face, a few metres apart.
+				const int32 GroupFace = One.Goal == 0 ? 0 : One.Goal == 1 ? 1 : One.Goal == 2 ? 3 : 2;
+				int32 InGroup = 0, GroupSize = 0;
+				for (int32 k = 0; k < UE_ARRAY_COUNT(Who); ++k)
+				{
+					if (Who[k].Goal == One.Goal)
+					{
+						InGroup += k < Index ? 1 : 0;
+						++GroupSize;
+					}
+				}
+				const float Lat = GroupSize > 1 ? -0.55f + 1.1f * float(InGroup) / float(GroupSize - 1) : 0.0f;
+				const float P = float(GroupFace) + (Lat + 1.0f) * 0.5f;
+				const FVector N = RivalNormal(GroupFace);
+				FVector At = RivalOnRock(World, Origin, P, 150.0f, MidZ, WideHalf, NarrowHalf) + N * (250.0f + float(Index % 3) * 110.0f);
+				{
+					FHitResult Ground;
+					if (World->LineTraceSingleByObjectType(Ground, At + FVector(0, 0, 600.0f), At - FVector(0, 0, 3000.0f), FCollisionObjectQueryParams(ECC_WorldStatic)))
+					{
+						At.Z = Ground.ImpactPoint.Z + 100.0f;
+					}
+				}
+				const FTransform Where(FRotator(0.0f, (-N).Rotation().Yaw, 0.0f), At);
+				ADCCEnemyCharacter* Body = World->SpawnActorDeferred<ADCCEnemyCharacter>(Bodies[Index % UE_ARRAY_COUNT(Bodies)], Where, nullptr, nullptr,
+					ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+				if (!Body)
+				{
+					continue;
+				}
+				Body->bIsAlly = false;
+				// Most of the crowd is not out to get you (Zoe, 2026-11-30): two start hostile, the rest only with a reason
+				// (a bad name with them, or the lava coming and you in the way).
+				Body->bRivalHostile = Index == 0 || Index == 3;
+				Body->bSiegeMarch = true;
+				Body->bSiegeFight = false;
+				Body->AggroRadius = 900.0f;
+				Body->LeashRadius = 1400.0f;
+				Body->CorpseLifeSpan = 20.0f;
+				FString Label = One.Name;
+				if (One.Line && One.Line[0] != 0)
+				{
+					Label += TEXT("\n");
+					Label += One.Line;
+				}
+				Body->DisplayName = FText::FromString(Label);
+				Body->FinishSpawning(Where);
+				// Their own look (Characters/DCCRivalLook.h): body, size, colour, hat, vest and gear from a seed and a class.
+				{
+					const int32 LookSeed = Index * 7919 + 17;
+					Body->SetRivalLook(LookSeed, DCCRivalLook::ClassForRole(One.Role, LookSeed));
+				}
+				if (UCharacterMovementComponent* Move = Body->GetCharacterMovement())
+				{
+					Move->SetMovementMode(MOVE_Walking);
+					Move->GravityScale = 1.0f;
+					Move->MaxFlySpeed = 420.0f;
+					Move->StopMovementImmediately();
+				}
+				FMountainRival Rival;
+				Rival.Body = Body;
+				Rival.P = P;
+				Rival.Speed = One.Speed;
+				Rival.GripZ = Z;
+				Rival.Role = One.Role;
+				Rival.bAuthoredHostile = Body->bRivalHostile;
+				{
+					const int32 ClassIndex = DCCRivalLook::ClassForRole(One.Role, Index * 7919 + 17);
+					Rival.bRanged = ClassIndex == 2 || ClassIndex == 4;
+					UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] #%d %s is class %d%s"), Index, One.Name, ClassIndex, Rival.bRanged ? TEXT(" (armed)") : TEXT(""));
+					Rival.NextShotAt = Now + FMath::FRandRange(8.0, 20.0);
+				}
+				Rival.Goal = One.Goal;
+				// Their own pace (2026-11-30, Zoe: "they all move at the same pace"): the table's speed, give or take a lot.
+				Rival.Speed = One.Speed * FMath::FRandRange(0.7f, 1.5f);
+				// Some money of their own (2026-11-30, Zoe: "enough to buy an item or two").
+				if (Body->Stats)
+				{
+					Body->Stats->Gold = FMath::RandRange(60, 180);
+				}
+				Rival.GateLat = float(Index % 5 - 2) * 70.0f;
+				Rival.SlipPerMinute = One.Slip;
+				Rival.Name = One.Name;
+				Rival.LastHp = Body->Stats ? Body->Stats->CurrentHitPoints : 0;
+				Rival.NextSlipRoll = Now + FMath::FRandRange(5.0, 15.0);
+				Rival.NextRestAt = Now + FMath::FRandRange(35.0, 55.0);
+				// Standing, not gripping: the grounded branch walks them in. Staggered so they do not all go at once.
+				Rival.bGripping = false;
+				Rival.GroundedAt = FMath::Max(Now, Arena->IntroEndsAt()) - 1.0 + Index * 1.3 + FMath::FRandRange(0.0, 3.0);
+				Run.Crew.Add(Rival);
+				++Goals[One.Goal];
+			}
+			UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] %d crawlers at the foot: %d for Lucky Tuesday, %d High Camp, %d Upper Workings, %d the summit"),
+				Run.Crew.Num(), Goals[0], Goals[1], Goals[2], Goals[3]);
+		}
+
+		// At 18:00, if nobody has pressed the button: a rival at the summit does, or the mountain goes on its own.
+		if (Elapsed >= MountainMeltdownSeconds && !Arena->IsErupting())
+		{
+			const FString Up = Arena->SummitRivalName();
+			Arena->PressButton(nullptr, Up.IsEmpty() ? FString(TEXT("The mountain itself")) : Up);
+		}
+		const bool bWasMeltdown = Run.bMeltdown;
+		Run.bAnnounced = Arena->IsErupting();
+		Run.bMeltdown = Arena->IsErupting();
+		const float GateZ[3] = { TopZ * 0.25f, MidZ + 40.0f, TopZ * 0.75f };
+		const float LavaFront = Arena->RivalLavaFront();
+
+		if (Arena->IsIntroRunning())
+		{
+			return; // at base camp for the camera, until Hiss is done
+		}
+		for (int32 i = Run.Crew.Num() - 1; i >= 0; --i)
+		{
+			FMountainRival& Rival = Run.Crew[i];
+			ADCCEnemyCharacter* Body = Rival.Body.Get();
+			if (!Body)
+			{
+				Run.Crew.RemoveAt(i);
+				continue;
+			}
+			const int32 Hp = Body->Stats ? Body->Stats->CurrentHitPoints : 0;
+			const int32 Face = RivalFace(Rival.P);
+			// Any hit while they are on the rock knocks them off it. The fall does the rest.
+			if (Rival.bGripping && Rival.LastHp > 0 && Hp < Rival.LastHp && Hp > 0)
+			{
+				RivalLetGo(Rival, Body, RivalNormal(Face) * 720.0f + FVector(0, 0, 240.0f));
+				UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] %s is knocked off the wall at %.0f m"), Rival.Name, (Body->GetActorLocation().Z - Origin.Z) / 100.0f);
+				Arena->RivalSay(Body, TEXT("SLIP"), true);
+				ADCCGameState::Log(Arena, EDCCLogCategory::Combat, FText::FromString(FString::Printf(TEXT("%s loses the wall."), Rival.Name)));
+			}
+			Rival.LastHp = Hp;
+			if (!Body->IsAlive())
+			{
+				UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] %s is dead (%d still outside)"), Rival.Name, Run.Crew.Num() - 1);
+				Run.Crew.RemoveAt(i);
+				continue;
+			}
+			const FVector Here = Body->GetActorLocation();
+			const float HereZ = Here.Z - Origin.Z;
+
+			// The lava: on the rock above the front, they burn (about three seconds to die), still climbing down.
+			if (Run.bMeltdown && HereZ >= LavaFront && Now >= Rival.LavaBurnAt && Body->Stats)
+			{
+				Rival.LavaBurnAt = Now + 1.0;
+				Body->Stats->ApplyDamage(FMath::Max(1, FMath::RoundToInt(Body->Stats->MaxHitPoints * 0.35f)));
+				Rival.LastHp = Body->Stats->CurrentHitPoints;
+				if (Body->IsAlive())
+				{
+					Arena->RivalSay(Body, TEXT("LAVA_BURN"), true);
+				}
+				if (!Body->IsAlive())
+				{
+					UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] the lava took %s at %.0f m"), Rival.Name, HereZ / 100.0f);
+					ADCCGameState::Log(Arena, EDCCLogCategory::Announcement, FText::FromString(FString::Printf(TEXT("Hiss Cranson: The lava caught %s. Ooh."), Rival.Name)));
+					continue;
+				}
+			}
+
+			// Off the rock: wait to land (Landed does the fall damage), then get back on where they are.
+			if (!Rival.bGripping)
+			{
+				const UCharacterMovementComponent* Move = Body->GetCharacterMovement();
+				if (Move && Move->IsMovingOnGround())
+				{
+					if (Rival.GroundedAt <= 0.0)
+					{
+						Rival.GroundedAt = Now;
+					}
+					// Walk to the rock first, then take it at the bottom (they used to pop from the path onto the wall at 3 m).
+					bool bWalking = false;
+					if (Now - Rival.GroundedAt >= 3.0 && Now - Rival.GroundedAt < 12.0)
+					{
+						const FVector RockAt = RivalOnRock(World, Origin, Rival.P, FMath::Max(HereZ, 60.0f), MidZ, WideHalf, NarrowHalf);
+						const FVector ToRock(RockAt.X - Here.X, RockAt.Y - Here.Y, 0.0f);
+						if (ToRock.Size() > 150.0f)
+						{
+							Body->AddMovementInput(ToRock.GetSafeNormal(), 1.0f);
+							Body->SetActorRotation(FRotator(0.0f, ToRock.Rotation().Yaw, 0.0f));
+							bWalking = true;
+						}
+					}
+					if (!bWalking && Now - Rival.GroundedAt >= 3.0)
+					{
+						Rival.bGripping = true;
+						Rival.GripZ = FMath::Clamp(HereZ - 40.0f, 60.0f, TopZ - 300.0f);
+						Rival.LastHp = Hp;
+						Rival.GroundedAt = 0.0;
+						Rival.NextSlipRoll = Now + 10.0;
+						UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] %s gets back on the rock at %.0f m"), Rival.Name, Rival.GripZ / 100.0f);
+					}
+				}
+				else if (Rival.GroundedAt <= Now) // a start still waiting its turn keeps it
+				{
+					Rival.GroundedAt = 0.0;
+				}
+				if (!Rival.bGripping)
+				{
+					continue;
+				}
+				if (UCapsuleComponent* Capsule = Body->GetCapsuleComponent())
+				{
+					Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+				}
+				if (UCharacterMovementComponent* Fly = Body->GetCharacterMovement())
+				{
+					Fly->SetMovementMode(MOVE_Flying);
+					Fly->GravityScale = 0.0f;
+					Fly->StopMovementImmediately();
+				}
+			}
+
+			// The climbing loop while they hold the rock (2026-11-30: they used to stand in their idle pose on the wall).
+			if (!Body->bPoseClimbing)
+			{
+				Body->bPoseClimbing = true;
+				Body->RestartLoopAnimation();
+			}
+			// Screaming to be let in: once the button goes, those still on the rock beg for a door now and then.
+			if (Run.bMeltdown && Now >= Rival.NextShout)
+			{
+				Rival.NextShout = Now + FMath::FRandRange(7.0, 14.0);
+				if (FMath::FRand() < 0.7f)
+				{
+					Arena->RivalSay(Body, TEXT("LET_US_IN"));
+				}
+			}
+
+			// Once the button goes: the highest gate below them that is not flooding (or the lowest open one).
+			if ((Run.bMeltdown && !bWasMeltdown) || (Run.bMeltdown && Rival.Goal < 3 && !Arena->RivalGateOpen(Rival.Goal)) || (Run.bMeltdown && Rival.Goal == 3))
+			{
+				int32 Pick = -1;
+				for (int32 g = 2; g >= 0; --g)
+				{
+					if (Arena->RivalGateOpen(g) && GateZ[g] <= Rival.GripZ + 300.0f)
+					{
+						Pick = g;
+						break;
+					}
+				}
+				if (Pick < 0)
+				{
+					for (int32 g = 0; g < 3; ++g)
+					{
+						if (Arena->RivalGateOpen(g))
+						{
+							Pick = g;
+							break;
+						}
+					}
+				}
+				if (Pick >= 0 && Pick != Rival.Goal)
+				{
+					UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] %s makes for gate %d"), Rival.Name, Pick);
+					Rival.Goal = Pick;
+				}
+			}
+
+			// A slip: their own mistake, now and then. Higher on the rock, the fall is worse.
+			if (Now >= Rival.NextSlipRoll)
+			{
+				Rival.NextSlipRoll = Now + 1.0;
+				if (FMath::FRand() < Rival.SlipPerMinute / 60.0f)
+				{
+					RivalLetGo(Rival, Body, RivalNormal(Face) * 260.0f);
+					UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] %s slips at %.0f m"), Rival.Name, HereZ / 100.0f);
+					Arena->RivalSay(Body, TEXT("SLIP"), true);
+					ADCCGameState::Log(Arena, EDCCLogCategory::Combat, FText::FromString(FString::Printf(TEXT("%s slips."), Rival.Name)));
+					continue;
+				}
+			}
+
+			// Where they are going: a gate's mouth (the gates' face, its middle) or the summit straight up.
+			const bool bSummit = Rival.Goal == 3;
+			const float WantZ = bSummit ? TopZ : GateZ[Rival.Goal];
+			const float WantP = bSummit ? Rival.P : 0.5f + Rival.GateLat / FMath::Max(400.0f, 2.0f * RivalHalf(WantZ, MidZ, WideHalf, NarrowHalf));
+			const float Pace = Run.bMeltdown ? 1.8f : 1.0f; // they hurry once it blows
+			const float Half = RivalHalf(Rival.GripZ, MidZ, WideHalf, NarrowHalf);
+			const float Way = RivalWay(Rival.P, WantP);
+			const float StepP = (110.0f * Pace * DeltaSeconds) / FMath::Max(400.0f, Half * 2.0f);
+			const float DZ = WantZ - Rival.GripZ;
+			float StepZ = (DZ > 0.0f ? Rival.Speed : 160.0f) * Pace * DeltaSeconds;
+			float SideStep = 0.0f;
+			// Room on the rock (2026-11-30, "they just crawl all over each other"): nobody shares a spot. Someone just above
+			// you on your line: wait, and edge sideways round them.
+			// (2026-11-30: the sidestep and the pull toward their goal cancelled out exactly, so a rival with someone above
+			// and its goal past them hung there for good, and everyone below queued behind it. Now a blocked rival steps
+			// aside twice as hard and lets the goal wait; after 4 s held up they climb past anyway.)
+			bool bHeldUp = false;
+			{
+				const FVector Mine = Body->GetActorLocation();
+				for (const FMountainRival& Other : Run.Crew)
+				{
+					const ADCCEnemyCharacter* OB = Other.Body.Get();
+					if (&Other == &Rival || !OB || !Other.bGripping)
+					{
+						continue;
+					}
+					const FVector D = OB->GetActorLocation() - Mine;
+					if (D.Size() < 160.0f)
+					{
+						if (D.Z > -30.0f && DZ > 0.0f)
+						{
+							bHeldUp = true;
+						}
+						const float Away = FVector::DotProduct(D, RivalAlong(Face));
+						SideStep += (Away >= 0.0f ? -2.0f : 2.0f) * StepP;
+					}
+				}
+			}
+			if (bHeldUp)
+			{
+				Rival.BlockedSince = Rival.BlockedSince > 0.0 ? Rival.BlockedSince : Now;
+				if (Now - Rival.BlockedSince < 4.0)
+				{
+					StepZ = 0.0f;
+				}
+			}
+			else
+			{
+				Rival.BlockedSince = 0.0;
+				SideStep = 0.0f;
+			}
+
+			// Arrived: in through the gate, or up onto the summit.
+			if (FMath::Abs(DZ) < 60.0f && FMath::Abs(Way) * Half * 2.0f < 260.0f)
+			{
+				if (UCapsuleComponent* Capsule = Body->GetCapsuleComponent())
+				{
+					Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+				}
+				if (UCharacterMovementComponent* Walk = Body->GetCharacterMovement())
+				{
+					Walk->GravityScale = 1.0f;
+					Walk->SetMovementMode(MOVE_Walking);
+					Walk->StopMovementImmediately();
+				}
+				Body->bSiegeFight = false;
+				Body->ForgetTarget();
+				if (bSummit)
+				{
+					Arena->AdmitRivalToSummit(Body, Rival.Name);
+				}
+				else
+				{
+					Arena->AdmitRivalToMine(Body, Rival.Goal, Rival.Name);
+				}
+				Run.Crew.RemoveAt(i);
+				continue;
+			}
+
+			// Players nearby: the old jobs still apply on the way (ropes help, shovers shove, climbers punch).
+			const FVector N = RivalNormal(Face);
+			bool bSwing = false;
+			ADCCCharacterBase* NearestWarmthCrawler = nullptr;
+			{
+				TArray<ADCCCharacterBase*, TInlineAllocator<8>> Shove;
+				float Nearest = TNumericLimits<float>::Max();
+				ADCCCharacterBase* NearestCrawler = nullptr;
+				for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
+				{
+					ADCCCharacterBase* Crawler = It->Get() ? Cast<ADCCCharacterBase>(It->Get()->GetPawn()) : nullptr;
+					if (!Crawler || !Crawler->IsAlive())
+					{
+						continue;
+					}
+					const float Dist = FVector::Dist(Here, Crawler->GetActorLocation());
+					if (Dist < Nearest)
+					{
+						Nearest = Dist;
+						NearestCrawler = Crawler;
+					}
+					// Right next to you only (2026-11-30, Zoe): an arm's length, about level.
+					if (Rival.Role == 2 && Crawler->IsClimbing() && FVector::Dist2D(Here, Crawler->GetActorLocation()) < 150.0f
+						&& FMath::Abs(Here.Z - Crawler->GetActorLocation().Z) < 120.0f)
+					{
+						Shove.Add(Crawler);
+					}
+					if (Rival.Role == 1 && Crawler->IsClimbing() && Crawler->WarmthOf(Body) > -10) // no rope for someone they have gone off
+					{
+						const float Drop = Here.Z - Crawler->GetActorLocation().Z;
+						if (Drop >= 40.0f && Drop <= 1700.0f && FVector::Dist2D(Here, Crawler->GetActorLocation()) <= 220.0f)
+						{
+							if (Crawler->Stats)
+							{
+								Crawler->Stats->RecoverStamina(28.0f * DeltaSeconds);
+							}
+							if (Now >= Rival.RopeToldUntil)
+							{
+								Rival.RopeToldUntil = Now + 12.0;
+								Crawler->NotifyClimber(FText::FromString(FString::Printf(TEXT("%s lowers a rope. It takes your weight."), Rival.Name)));
+							}
+						}
+					}
+				}
+				// Hostile ones fight; so does anyone in a hurry with you in the way once the mountain goes.
+				const bool bHostileNow = Body->bRivalHostile || (Run.bMeltdown && Nearest < 300.0f);
+				if (Rival.Role == 2 && Shove.Num() > 0 && bHostileNow)
+				{
+					if (Rival.ShoveReadyAt <= 0.0 && Now >= Rival.ShoveCooldownUntil)
+					{
+						Rival.ShoveReadyAt = Now + 0.7;
+						Body->Multicast_PlayShove(); // the wind-up is the warning you can see
+						for (ADCCCharacterBase* Crawler : Shove)
+						{
+							Crawler->NotifyClimber(FText::FromString(FString::Printf(TEXT("%s braces to shove you."), Rival.Name)));
+						}
+					}
+					else if (Rival.ShoveReadyAt > 0.0 && Now >= Rival.ShoveReadyAt)
+					{
+						for (ADCCCharacterBase* Crawler : Shove)
+						{
+							// Still in reach when the hands land? Climbed away during the brace, you are safe.
+							if (FVector::Dist(Body->GetActorLocation(), Crawler->GetActorLocation()) > 200.0f)
+							{
+								continue;
+							}
+							Crawler->ForceReleaseClimb();
+							Crawler->LaunchCharacter(N * 1100.0f + FVector(0, 0, 180.0f), true, true);
+							Crawler->NotifyClimber(FText::FromString(FString::Printf(TEXT("%s shoves you off the wall."), Rival.Name)));
+						}
+						Rival.ShoveReadyAt = 0.0;
+						Rival.ShoveCooldownUntil = Now + 5.0;
+					}
+				}
+				else
+				{
+					Rival.ShoveReadyAt = 0.0;
+				}
+				// The ones with guns take a shot at a crawler they can see: short, hurts a little, and the mountain tells you who.
+				if (Rival.bRanged && NearestCrawler && Body->bRivalHostile && !Run.bMeltdown && Now >= Rival.NextShotAt && Nearest > 250.0f && Nearest < 2200.0f)
+				{
+					Rival.NextShotAt = Now + FMath::FRandRange(6.0, 11.0);
+					FCollisionQueryParams Sight(SCENE_QUERY_STAT(RivalShot), false);
+					Sight.AddIgnoredActor(Body);
+					Sight.AddIgnoredActor(NearestCrawler);
+					const FVector Muzzle = Here + FVector(0, 0, 70.0f) + N * 40.0f;
+					const FVector Aim = NearestCrawler->GetActorLocation() + FVector(0, 0, 30.0f);
+					FHitResult Cover;
+					if (!World->LineTraceSingleByChannel(Cover, Muzzle, Aim, ECC_Visibility, Sight))
+					{
+						Body->SetActorRotation(FRotator(0.0f, (Aim - Here).Rotation().Yaw, 0.0f));
+						if (FMath::FRand() < 0.6f && NearestCrawler->Stats)
+						{
+							NearestCrawler->Stats->ApplyDamage(FMath::RandRange(3, 7));
+							NearestCrawler->NotifyClimber(FText::FromString(FString::Printf(TEXT("%s takes a shot at you. It hits."), Rival.Name)));
+						}
+						else
+						{
+							NearestCrawler->NotifyClimber(FText::FromString(FString::Printf(TEXT("%s takes a shot at you. It misses, barely."), Rival.Name)));
+						}
+						DrawDebugLine(World, Muzzle, Aim, FColor(255, 210, 90), false, 0.25f, 0, 4.0f);
+						UE_LOG(LogTemp, Log, TEXT("[DCC Rivals] %s shoots at %s from %.0f m"), Rival.Name, *NearestCrawler->GetName(), Nearest / 100.0f);
+					}
+				}
+				// A climber who runs into a crawler on the rock takes a swing. They do not leave their route to hunt.
+				bSwing = Rival.Role != 1 && Nearest < 180.0f && bHostileNow;
+				NearestWarmthCrawler = NearestCrawler;
+				if (bSwing && NearestCrawler)
+				{
+					Body->SetActorRotation(FRotator(0.0f, (NearestCrawler->GetActorLocation() - Here).Rotation().Yaw, 0.0f));
+				}
+			}
+
+			// Someone saw you steal and has come over to say so: they walk or run up, then carry on.
+			if (Body->TickConfront(DeltaSeconds))
+			{
+				continue;
+			}
+			// A grudge that was only small things fades, and so does the fight (the two authored ones stay as they are).
+			if (Body->bRivalHostile && !Rival.bAuthoredHostile && NearestWarmthCrawler && NearestWarmthCrawler->WarmthOf(Body) > -15)
+			{
+				Body->bRivalHostile = false;
+			}
+			Body->bSiegeMarch = true;
+			Body->bSiegeFight = bSwing;
+			if (bSwing)
+			{
+				continue; // holding on and punching
+			}
+			Body->ForgetTarget();
+			// Resting: hanging on, catching their breath. The summit takes the fastest of them about 7 minutes.
+			if (!Run.bMeltdown)
+			{
+				if (Now >= Rival.NextRestAt)
+				{
+					Rival.RestUntil = Now + FMath::FRandRange(8.0, 20.0);
+					Rival.NextRestAt = Rival.RestUntil + FMath::FRandRange(30.0, 60.0);
+				}
+				if (Now < Rival.RestUntil)
+				{
+					continue;
+				}
+			}
+			Rival.GripZ += FMath::Clamp(DZ, -StepZ, StepZ);
+			Rival.GripZ = FMath::Clamp(Rival.GripZ, 60.0f, TopZ); // from the foot now, not 3 m up
+			Rival.P = FMath::Fmod(Rival.P + (SideStep != 0.0f ? SideStep : FMath::Clamp(Way, -StepP, StepP)) + 4.0f, 4.0f);
+			const FVector Goal = RivalOnRock(World, Origin, Rival.P, Rival.GripZ, MidZ, WideHalf, NarrowHalf);
+			if (UCharacterMovementComponent* Move = Body->GetCharacterMovement())
+			{
+				if (Move->MovementMode != MOVE_Flying)
+				{
+					Move->SetMovementMode(MOVE_Flying);
+					Move->GravityScale = 0.0f;
+				}
+				Move->StopMovementImmediately();
+			}
+			// Eased toward the spot: the traced rock is rough, and a corner or a ledge would otherwise snap them about.
+			Body->SetActorLocation(FMath::VInterpTo(Body->GetActorLocation(), Goal, DeltaSeconds, 8.0f), false, nullptr, ETeleportType::TeleportPhysics);
+			Body->SetActorRotation(FRotator(0.0f, (-RivalNormal(RivalFace(Rival.P))).Rotation().Yaw, 0.0f));
+		}
+		Run.Outside = Run.Crew.Num();
+	}
+}
+
+// A rival who joins a crawler's party (2026-12-03) is theirs now: off every list the Mountain steers its rivals by.
+void ADCCArcadeClimb::ReleaseFollower(ADCCCharacterBase* Who)
+{
+	ADCCEnemyCharacter* Body = Cast<ADCCEnemyCharacter>(Who);
+	if (!Body)
+	{
+		return;
+	}
+	MountainRivals().Crew.RemoveAll([Body](const FMountainRival& R) { return R.Body.Get() == Body; });
+	MineFoes.RemoveAll([Body](const FMineFoe& F) { return F.Body.Get() == Body; });
+	JunctionWalkers.RemoveAll([Body](const FJunctionWalker& W) { return W.Body.Get() == Body; });
+	CanteenSeats.RemoveAll([Body](const FCanteenSeat& S) { return S.Body.Get() == Body; });
+	SummitRivals.RemoveAll([Body](const TWeakObjectPtr<ADCCEnemyCharacter>& R) { return R.Get() == Body; });
+	CenterRivals.RemoveAll([Body](const TWeakObjectPtr<ADCCEnemyCharacter>& R) { return R.Get() == Body; });
+	RivalNextSay.Remove(Body);
+}
+
+// ---- The eruption (2026-11-28) ----------------------------------------------------------------------------------
+// NARROW_THE_BASE's timeline, from the press (T): T+30 s the lava starts down from the summit; it passes the top door
+// (75%) near T+2:00 and the bottom door (25%) near T+6:00. The doors flood at T+6, T+9 and T+12 minutes (top first).
+// Caught outside above the lava: knocked down to Fort Tiner with a quarter of your health. Inside a door that has not
+// flooded: safe, and paid by how low the door is. The round ends at T+12:30. Not built yet: the corridors behind the
+// doors, the Mayor, the elevator, bosses.
+
+float ADCCArcadeClimb::LavaZ() const
+{
+	if (!IsErupting())
+	{
+		return TopZ + 1000.0f;
+	}
+	const float Since = float(ServerTime() - ButtonPressedAt);
+	if (Since < 30.0f)
+	{
+		return TopZ + 60.0f;
+	}
+	// Twice the first cut's pace (2026-11-28, Zoe: "I wish it would go a little faster"): past the 25% door at T+3:15.
+	const float Speed = TopZ * 0.75f / 165.0f;
+	return FMath::Max(-100.0f, TopZ - (Since - 30.0f) * Speed);
+}
+
+float ADCCArcadeClimb::ElevatorZ() const
+{
+	return CageNow().Z; // the one cage (Arcade/DCCMountainMine.cpp)
+}
+
+FVector ADCCArcadeClimb::ButtonSpot() const
+{
+	return GetActorLocation() + FVector(NarrowHalf - 350.0f, 0.0f, TopZ);
+}
+
+FVector ADCCArcadeClimb::GatePad(int32 Gate) const
+{
+	const float Z = Gate == 0 ? TopZ * 0.25f : Gate == 1 ? MidZ + 40.0f : TopZ * 0.75f;
+	return GetActorLocation() + FVector(HalfWidthAt(Z) + 260.0f, 0.0f, Z);
+}
+
+void ADCCArcadeClimb::PressButton(APlayerState* Who, const FString& Name)
+{
+	if (IsErupting())
+	{
+		return;
+	}
+	ButtonPressedAt = ServerTime();
+	ButtonPresser = Name;
+	UE_LOG(LogTemp, Log, TEXT("[DCC Mountain] %s pressed the Big Red Button"), *Name);
+	ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(Who
+		? FString::Printf(TEXT("Hiss Cranson: %s just pressed the Big Red Button! Denver, the mountain is erupting. Everyone outside, get inside. Now."), *Name)
+		: Name == TEXT("The mountain itself")
+			? FString(TEXT("Hiss Cranson: Nobody pressed it, so the mountain pressed itself. That's the eruption, Denver. Everyone outside, get inside."))
+			: FString::Printf(TEXT("Hiss Cranson: %s, a rival, has pressed the button. The mountain is coming apart. If you are still outside, take the nearest door."), *Name)));
+	if (Who)
+	{
+		AddPoints(Who, 200, TEXT("pressed the Big Red Button"));
+		if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Who->GetPawn()))
+		{
+			if (Crawler->Stats) { Crawler->Stats->AddExperience(150); }
+			if (Crawler->Wallet) { Crawler->Wallet->Tell(TEXT("You pressed it. +200 points. The lava starts down in 30 seconds. RUN.")); }
+			Crawler->ReactTo(DCCReactions::MomentWin, false);
+		}
+	}
+	HazardLine = TEXT("THE MOUNTAIN IS ERUPTING. Get to a door before the lava does.");
+	HazardLineUntil = ServerTime() + 25.0;
+}
+
+void ADCCArcadeClimb::TickEruption()
+{
+	UWorld* World = GetWorld();
+	if (!World || bEruptionOver)
+	{
+		return;
+	}
+	const FVector O = GetActorLocation();
+	TArray<APlayerController*> Players;
+	GetPlayers(Players);
+
+	// The button: anyone standing on it.
+	if (!IsErupting())
+	{
+		for (APlayerController* PC : Players)
+		{
+			const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+			if (Pawn && PC->PlayerState && FVector::Dist2D(Pawn->GetActorLocation(), ButtonSpot()) < 220.0f
+				&& FMath::Abs(Pawn->GetActorLocation().Z - (O.Z + TopZ + 90.0f)) < 250.0f)
+			{
+				PressButton(PC->PlayerState, PlayerName(PC->PlayerState));
+				break;
+			}
+		}
+		return;
+	}
+
+	const double Since = ServerTime() - ButtonPressedAt;
+	const float Front = LavaZ();
+	static const TCHAR* GateNames[] = { TEXT("the Lucky Tuesday Adit"), TEXT("High Camp"), TEXT("the Upper Workings"), TEXT("the Junction") };
+	static const int32 GatePoints[] = { 200, 150, 120, 150 }; // x2, x1.5, x1.2 Fame on the gate panel; the Junction by elevator
+	const double Now = ServerTime();
+	for (APlayerController* PC : Players)
+	{
+		ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+		APlayerState* PS = PC ? PC->PlayerState : nullptr;
+		if (!Crawler || !PS || !Crawler->IsAlive())
+		{
+			continue;
+		}
+		const FVector At = Crawler->GetActorLocation();
+		const FVector Local = At - O;
+		const float Z = Local.Z - 90.0f;
+		const float Out = FMath::Max(FMath::Abs(Local.X), FMath::Abs(Local.Y));
+
+		// Inside a door that has not flooded, or down in the Junction: safe, and paid once.
+		int32 Door = -1;
+		for (int32 g = 0; g < 3; ++g)
+		{
+			if (FVector::Dist(At, GatePad(g)) < 450.0f && Since < GateLavaArrives(g))
+			{
+				Door = g;
+			}
+		}
+		// Inside a corridor behind a gate (2026-11-29): the same shelter as standing in its mouth, until it floods.
+		const int32 Mine = MineCorridorAt(FVector(Local.X, Local.Y, Z));
+		const bool bMineLava = Mine >= 0 && MineLavaAt(Mine, FVector(Local.X, Local.Y, Z));
+		if (Mine >= 0 && !bMineLava)
+		{
+			Door = Mine;
+		}
+		if (Z < JunctionHeight - 100.0f && Out < JunctionHalf)
+		{
+			Door = 3;
+		}
+		if (Door >= 0 && !Sheltered.Contains(PS))
+		{
+			Sheltered.Add(PS, Door);
+			AddPoints(PS, GatePoints[Door], TEXT("made it inside"));
+			if (Crawler->Wallet)
+			{
+				Crawler->Wallet->Tell(FString::Printf(TEXT("Inside %s. Safe from the lava. +%d points."), GateNames[Door], GatePoints[Door]));
+			}
+			ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(Door == 3
+				? FString::Printf(TEXT("Hiss Cranson: %s rode the express all the way down to the Junction. First class, Denver."), *PlayerName(PS))
+				: FString::Printf(TEXT("Hiss Cranson: %s is inside %s. Sensible. Boring, but sensible."), *PlayerName(PS), GateNames[Door])));
+		}
+		if (const int32* Was = Sheltered.Find(PS))
+		{
+			if (*Was < 3 && ((Since >= GateLavaArrives(*Was) && FVector::Dist(At, GatePad(*Was)) < 450.0f) || (Mine == *Was && bMineLava)))
+			{
+				Sheltered.Remove(PS); // a door that flooded with you in it does not keep you
+			}
+		}
+
+		// The lava (2026-11-28, Zoe: "you shouldn't get sent back to camp, just massively damaged and on fire. It should
+		// be possible to survive if you spam healing but otherwise you should die"). Outside the rock (on a face, a
+		// ledge, a door's pad or the summit) and above the front: 30% of max health on touching it, then 8% a second
+		// while in it. Out of it you burn for 4 s more at 3% a second. Get below the front, then heal.
+		// The shaft counts as inside below the summit, and on the car at its mouth until the hatch shuts (so riders are not
+		// burned in the first second of the ride, and nobody can stand on the closed hatch to wait the lava out).
+		const bool bInShaft = Out < ShaftHalf + 50.0f && (Z < TopZ - 50.0f || IsCageRider(Crawler));
+		const bool bInsideRock = bInShaft || (Out < HalfWidthAt(FMath::Max(Z, 0.0f)) - 100.0f && Z < TopZ - 50.0f);
+		const bool bOutsideOnMountain = !bInsideRock && Z > 150.0f
+			&& Out <= HalfWidthAt(FMath::Max(Z, 0.0f)) + 400.0f && Door < 0;
+		const bool bCenterLava = InCenter(Crawler) && CenterLavaAt(FVector(Local.X, Local.Y, 0.0f)); // the Center's channels and flood
+		// On the summit deck round the shaft mouth: safe, whatever the front is doing (2026-11-30).
+		const bool bOnDeck = FMath::Abs(Local.X) < SummitDeckHalf && FMath::Abs(Local.Y) < SummitDeckHalf && Z > TopZ - 40.0f && Z < TopZ + 600.0f;
+		const bool bInLava = (bOutsideOnMountain && Z >= Front && !bOnDeck) || bMineLava || bCenterLava
+			|| (CageNow().bLavaIn && IsCageRider(Crawler)); // the cage opened on a flooded floor
+		double& Until = BurnUntil.FindOrAdd(PS, -1000.0);
+		const bool bWasIn = LavaCaughtAt.Contains(PS) && Now - LavaCaughtAt[PS] < 0.75;
+		if (!Crawler->Stats)
+		{
+			continue;
+		}
+		const int32 MaxHp = FMath::Max(1, Crawler->Stats->MaxHitPoints);
+		int32 Burn = 0;
+		if (bInLava)
+		{
+			Burn = bWasIn ? FMath::Max(1, FMath::RoundToInt(MaxHp * 0.08f * 0.5f)) : FMath::Max(1, FMath::RoundToInt(MaxHp * 0.30f));
+			LavaCaughtAt.Add(PS, Now);
+			Until = Now + 4.0;
+			if (!bWasIn)
+			{
+				UDCCAchievementComponent::RecordFor(Crawler, EDCCAchievementStat::LavaDips);
+				if (Crawler->Wallet)
+				{
+					Crawler->Wallet->Tell(Mine >= 0 ? TEXT("THE CORRIDOR IS FLOODING. Heal, and get out of it.")
+						: TEXT("YOU'RE IN THE LAVA. Get below it, now, and heal."));
+				}
+				ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(
+					FString::Printf(TEXT("Hiss Cranson: %s is IN the lava! Somebody get that crawler a hose."), *PlayerName(PS))));
+				UE_LOG(LogTemp, Log, TEXT("[DCC Mountain] lava burns %s at %.0f m (front %.0f m)"), *PlayerName(PS), Z / 100.0f, Front / 100.0f);
+			}
+		}
+		else if (Now < Until)
+		{
+			Burn = FMath::Max(1, FMath::RoundToInt(MaxHp * 0.03f * 0.5f)); // on fire
+		}
+		if (Burn > 0)
+		{
+			Crawler->Stats->ApplyDamage(Burn);
+		}
+	}
+
+	// Who is on fire, for the flames on every machine.
+	{
+		TArray<TObjectPtr<AActor>> NowBurning;
+		for (APlayerController* PC : Players)
+		{
+			APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+			const double* Until = PC && PC->PlayerState ? BurnUntil.Find(PC->PlayerState) : nullptr;
+			if (Pawn && Until && Now < *Until)
+			{
+				NowBurning.Add(Pawn);
+			}
+		}
+		if (NowBurning != Burning)
+		{
+			Burning = NowBurning;
+		}
+	}
+
+	// The end of the round: 30 s after the lava reaches the last cage stop (Lucky Tuesday's, about T+8:15).
+	// Held while the Center fight runs, and after a win until everyone has taken the stairs (or a minute has gone); a loss
+	// lingers 14 s. A cleared floor ends as soon as everyone is through, not at the lava's own time.
+	const bool bCenterHolds = bCenterEngaged && (CenterResult == 0 || (CenterResult == 1 && !bCenterFloorDone) || (CenterResult == 2 && ServerTime() - CenterResolvedAt < 14.0));
+	if ((Since >= FMath::Max3(GateFloodSeconds(0), GateFloodSeconds(1), GateFloodSeconds(2)) + 30.0 && !bCenterHolds) || (bCenterEngaged && CenterResult == 1 && bCenterFloorDone))
+	{
+		bEruptionOver = true;
+		ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(
+			FString::Printf(TEXT("Hiss Cranson: And that's the mountain. %d crawler%s made it inside. The corridors below are coming in a future episode."),
+				Sheltered.Num(), Sheltered.Num() == 1 ? TEXT("") : TEXT("s"))));
+		PayOut();
+		ReturnToLobbyIn(25.0f);
+	}
+}
+
+// ---- Summoned allies on the wall (2026-11-28) ------------------------------------------------------------------------
+
+float ADCCArcadeClimb::AllyRopeScale(const ADCCCharacterBase* Crawler)
+{
+	UWorld* World = Crawler ? Crawler->GetWorld() : nullptr;
+	if (!World || !Crawler->IsClimbing() || !Crawler->GetPlayerState())
+	{
+		return 1.0f;
+	}
+	const FString Me = Crawler->GetPlayerState()->GetPlayerName();
+	const FVector At = Crawler->GetActorLocation();
+	for (TActorIterator<ADCCSummonedAlly> It(World); It; ++It)
+	{
+		if (It->IsAlive() && It->SummonerName.Equals(Me, ESearchCase::IgnoreCase))
+		{
+			const float Up = It->GetActorLocation().Z - At.Z;
+			if (Up >= 40.0f && Up <= 600.0f && FVector::Dist2D(It->GetActorLocation(), At) <= 400.0f)
+			{
+				return 0.5f;
+			}
+		}
+	}
+	return 1.0f;
+}
+
+void ADCCArcadeClimb::TickClimbingAllies(float DeltaSeconds)
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	const FVector O = GetActorLocation();
+	int32 Slot = 0;
+	TMap<FString, int32> SlotsUsed;
+	for (TActorIterator<ADCCSummonedAlly> It(World); It; ++It)
+	{
+		ADCCSummonedAlly* Ally = *It;
+		if (!Ally || !Ally->IsAlive())
+		{
+			AlliesOnWall.Remove(Ally);
+			continue;
+		}
+		// Whose ally: the summoner's pawn in this game.
+		ADCCCharacterBase* Summoner = nullptr;
+		for (FConstPlayerControllerIterator P = World->GetPlayerControllerIterator(); P; ++P)
+		{
+			APlayerController* PC = P->Get();
+			if (PC && PC->PlayerState && PC->PlayerState->GetPlayerName().Equals(Ally->SummonerName, ESearchCase::IgnoreCase))
+			{
+				Summoner = Cast<ADCCCharacterBase>(PC->GetPawn());
+			}
+		}
+		UCharacterMovementComponent* Move = Ally->GetCharacterMovement();
+		UCapsuleComponent* Capsule = Ally->GetCapsuleComponent();
+		const bool bWasOn = AlliesOnWall.Contains(Ally);
+		const bool bWantOn = Summoner && Summoner->IsAlive() && Summoner->IsClimbing();
+		if (bWantOn)
+		{
+			Slot = SlotsUsed.FindOrAdd(Ally->SummonerName)++;
+			const FVector Here = Summoner->GetActorLocation();
+			const int32 Face = FaceOf(Here);
+			const FVector N = FaceNormal(Face), T = FaceAlong(Face);
+			const FVector Local = Here - O;
+			const float Z = Local.Z;
+			const float Half = HalfWidthAt(FMath::Clamp(Z, 0.0f, TopZ));
+			const float Lateral = FVector::DotProduct(Local, T) + (Slot % 2 == 0 ? 250.0f : -250.0f);
+			const float Clamped = FMath::Clamp(Lateral, -Half + 80.0f, Half - 80.0f);
+			// A little above you, which is where a rope helps; never above the top of the face.
+			const float WantZ = FMath::Min(Z + 220.0f + 80.0f * (Slot / 2), Z >= MidZ ? TopZ : MidZ - 60.0f);
+			const FVector Want = RockPoint(World, O + N * Half + T * Clamped + FVector(0.0f, 0.0f, WantZ), N, 60.0f);
+			if (!Ally->bPoseClimbing)
+			{
+				Ally->bPoseClimbing = true;
+				Ally->RestartLoopAnimation();
+			}
+			if (!bWasOn)
+			{
+				AlliesOnWall.Add(Ally);
+				Ally->bSiegeMarch = true; // the arena moves it; its own AI stands down
+				Ally->bSiegeFight = false;
+				if (Move)
+				{
+					Move->SetMovementMode(MOVE_Flying);
+					Move->StopMovementImmediately();
+				}
+				if (Capsule)
+				{
+					Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Ignore);
+				}
+				// From the ground or a ledge: take the wall right below you, not a teleport up to your hip.
+				Ally->SetActorLocation(FVector(Want.X, Want.Y, FMath::Min(Ally->GetActorLocation().Z, Want.Z)));
+			}
+			// Climb toward the spot at a climber's pace, quicker when far behind.
+			const FVector Now = Ally->GetActorLocation();
+			const FVector To = Want - Now;
+			const float Speed = FMath::Clamp(To.Size() * 1.5f, 80.0f, 900.0f);
+			const FVector Step = To.GetClampedToMaxSize(Speed * DeltaSeconds);
+			Ally->SetActorLocation(Now + Step);
+			Ally->SetActorRotation(FRotator(0.0f, (-N).Rotation().Yaw, 0.0f));
+			continue;
+		}
+		if (bWasOn)
+		{
+			// Off the wall with you: down beside you (or straight down if you are gone), landing softly.
+			AlliesOnWall.Remove(Ally);
+			Ally->bPoseClimbing = false;
+			Ally->RestartLoopAnimation();
+			Ally->bSiegeMarch = false;
+			if (Capsule)
+			{
+				Capsule->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
+			}
+			if (Move)
+			{
+				Move->SetMovementMode(MOVE_Falling);
+			}
+			Ally->ForgetFall(6.0);
+			if (Summoner && Summoner->IsAlive())
+			{
+				const FVector Side = Summoner->GetActorLocation() + Summoner->GetActorRightVector() * (Slot % 2 == 0 ? 150.0f : -150.0f) + FVector(0, 0, 60);
+				Ally->TeleportTo(Side, Summoner->GetActorRotation(), false, true);
+			}
+		}
+	}
+}
+
 void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 {
+	TickIntroServer();
+	if (IsIntroRunning())
+	{
+		TickBirds(DeltaSeconds); // the raptors circle in the shots
+		if (DCCMountainRun(GetWorld()))
+		{
+			TickMountainRivals(this, DeltaSeconds, ServerTime() - StartedAt, TopZ, MidZ, WideHalf, NarrowHalf); // spawns them, then waits
+		}
+		return;
+	}
 	if (!bPaidOut)
 	{
 		TickRocks();
@@ -2477,6 +4318,17 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 		}
 	}
 
+	if (DCCMountainRun(GetWorld()))
+	{
+		TickMountainRivals(this, DeltaSeconds, ServerTime() - StartedAt, TopZ, MidZ, WideHalf, NarrowHalf);
+		TickMineFoes(DeltaSeconds);
+		TickCage();
+		TickCenter(DeltaSeconds);
+	}
+	TickClimbingAllies(DeltaSeconds);
+	TickRopePoints();
+	TickJunctionWalkers();
+
 	RefreshTimer -= DeltaSeconds;
 	if (RefreshTimer > 0.0f)
 	{
@@ -2485,6 +4337,12 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 	RefreshTimer = 0.5f;
 
 	const float Elapsed = static_cast<float>(ServerTime() - StartedAt);
+	const bool bMountain = DCCMountainRun(GetWorld());
+	if (bMountain)
+	{
+		TickEruption();
+		TickMine();
+	}
 	TArray<APlayerController*> Players;
 	GetPlayers(Players);
 	TArray<FString> Rows;
@@ -2504,10 +4362,14 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 				*Pawn->GetActorLocation().ToCompactString(), *FortCenter().ToCompactString(), Pawn->GetActorRotation().Yaw);
 		}
 		const float Height = FMath::Clamp(Pawn->GetActorLocation().Z - GetActorLocation().Z - 90.0f, 0.0f, TopZ);
-		const float Feet = TrailheadFeet + (SummitFeet - TrailheadFeet) * Height / TopZ; // the trailhead is not at sea level
+		float Feet = TrailheadFeet + (SummitFeet - TrailheadFeet) * Height / TopZ; // the trailhead is not at sea level
 
 		// A point for every new 100 ft of your best this round.
 		float& Best = SessionBest.FindOrAdd(PlayerState, TrailheadFeet);
+		if (IsCageRider(Pawn))
+		{
+			Feet = FMath::Min(Feet, Best); // riding the cage up is not climbing
+		}
 		const int32 OldBuckets = FMath::FloorToInt((Best - TrailheadFeet) / 100.0f);
 		const int32 NewBuckets = FMath::FloorToInt((Feet - TrailheadFeet) / 100.0f);
 		if (NewBuckets > OldBuckets)
@@ -2528,7 +4390,7 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 			Best = Feet;
 		}
 
-		if (Height >= TopZ - 60.0f && !Summited.Contains(PlayerState))
+		if (!bMountain && Height >= TopZ - 60.0f && !Summited.Contains(PlayerState))
 		{
 			Summited.Add(PlayerState);
 			if (ADCCCharacterBase* Climber = Cast<ADCCCharacterBase>(PlayerState->GetPawn()))
@@ -2591,19 +4453,90 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 		}
 	}
 
-	Title = TEXT("FOURTEENER  -  get everyone to the summit");
+	Title = bMountain ? TEXT("THE MOUNTAIN  -  race to the center") : TEXT("FOURTEENER  -  get everyone to the summit");
 	Accent = FLinearColor(0.55f, 0.85f, 1.0f);
 	StatusLines.Reset();
 	// The key line (the HUD shows only this one): heights, then the time left.
-	const float ClimbLeft = FMath::Max(0.0f, RoundSeconds - Elapsed);
-	StatusLines.Add(FString::Printf(TEXT("%s     %d:%02d left"), *FString::Join(Rows, TEXT("     ")),
-		FMath::FloorToInt(ClimbLeft / 60.0f), FMath::FloorToInt(FMath::Fmod(ClimbLeft, 60.0f))));
+	// On the Mountain the doors on the face replace the daylight clock.
+	FString GateHere;
+	if (bMountain)
+	{
+		const FVector O = GetActorLocation();
+		struct FGate { const TCHAR* Name; const TCHAR* Risk; const TCHAR* Fame; float Z; float Half; };
+		const FGate Gates[] = {
+			{ TEXT("Lucky Tuesday Adit"), TEXT("ILL-ADVISED"), TEXT("x2 Fame"), TopZ * 0.25f, WideHalf },
+			{ TEXT("High Camp"), TEXT("SPICY"), TEXT("x1.5 Fame"), MidZ + 40.0f, WideHalf },
+			{ TEXT("Upper Workings"), TEXT("SENSIBLE"), TEXT("x1.2 Fame"), TopZ * 0.75f, NarrowHalf },
+		};
+		for (APlayerController* PC : Players)
+		{
+			const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+			if (!Pawn)
+			{
+				continue;
+			}
+			for (const FGate& Gate : Gates)
+			{
+				const FVector Pad = O + FVector(Gate.Half + 260.0f, 0.0f, Gate.Z);
+				if (FVector::Dist(Pawn->GetActorLocation(), Pad) < 450.0f)
+				{
+					const int32 Index = int32(&Gate - Gates);
+					const double Since = IsErupting() ? ServerTime() - ButtonPressedAt : -1.0;
+					if (Since >= 0.0)
+					{
+						const int32 Left = FMath::Max(0, FMath::CeilToInt(GateLavaArrives(Index) - float(Since)));
+						const int32 Stop = FMath::Max(0, FMath::CeilToInt(GateFloodSeconds(Index) - float(Since)));
+						GateHere = Left > 0
+							? FString::Printf(TEXT("%s. Safe inside. %s. Lava at this door in %d:%02d: then it fills the tunnel, mouth first."), Gate.Name, Gate.Fame, Left / 60, Left % 60)
+							: Stop > 0 ? FString::Printf(TEXT("%s: lava in the tunnel. It reaches the cage stop in %d:%02d."), Gate.Name, Stop / 60, Stop % 60)
+							: FString::Printf(TEXT("%s is flooded. Find another way down."), Gate.Name);
+					}
+					else
+					{
+						const int32 Levels = MineCorridors().IsValidIndex(Index) ? MineCorridors()[Index].Levels.Num() : 0;
+						GateHere = FString::Printf(TEXT("%s. %s. %s. Inside: %d levels down to a cage stop on the shaft."),
+							Gate.Name, Gate.Risk, Gate.Fame, Levels);
+					}
+				}
+			}
+		}
+	}
+	if (!GateHere.IsEmpty())
+	{
+		StatusLines.Add(GateHere);
+	}
+	else if (bMountain)
+	{
+		bool bMeltdown = false;
+		int32 Rivals = 0;
+		int32 MeltdownIn = 0;
+		MountainRivalStatus(bMeltdown, Rivals, MeltdownIn, Elapsed);
+		if (IsErupting())
+		{
+			const float Lava = LavaZ();
+			const float LavaFeet = TrailheadFeet + (SummitFeet - TrailheadFeet) * FMath::Clamp(Lava, 0.0f, TopZ) / TopZ;
+			StatusLines.Add(Lava >= TopZ
+				? FString::Printf(TEXT("ERUPTION. %s pressed the button. The lava is coming. Get to a door."), *ButtonPresser)
+				: FString::Printf(TEXT("ERUPTION. Lava at %s ft and falling. Outside above it is out. Get to a door."), *FText::AsNumber(FMath::RoundToInt(LavaFeet)).ToString()));
+		}
+		else
+		{
+			StatusLines.Add(FString::Printf(TEXT("%s     %d other crawlers. The button is on the summit. A rival crew presses it in %d:%02d"),
+				*FString::Join(Rows, TEXT("     ")), Rivals, MeltdownIn / 60, MeltdownIn % 60));
+		}
+	}
+	else
+	{
+		const float ClimbLeft = FMath::Max(0.0f, RoundSeconds - Elapsed);
+		StatusLines.Add(FString::Printf(TEXT("%s     %d:%02d left"), *FString::Join(Rows, TEXT("     ")),
+			FMath::FloorToInt(ClimbLeft / 60.0f), FMath::FloorToInt(FMath::Fmod(ClimbLeft, 60.0f))));
+	}
 	if (!HazardLine.IsEmpty() && ServerTime() < HazardLineUntil)
 	{
 		StatusLines.Add(TEXT("!") + HazardLine); // "!" = an alert: it shows even after the status box steps aside
 	}
 
-	if (bEveryoneUp || Elapsed >= RoundSeconds)
+	if (!bMountain && (bEveryoneUp || Elapsed >= RoundSeconds))
 	{
 		StatusLines.Add(bEveryoneUp ? TEXT("!Everyone made the summit!") : TEXT("!Out of daylight."));
 		PayOut();
@@ -6365,4 +8298,15 @@ void ADCCArcadeClimb::OnTagged(ADCCCharacterBase* Painter, const FVector& At)
 	UDCCAchievementComponent::RecordFor(Painter, EDCCAchievementStat::TaggedTheSummit);
 	ADCCGameState::Log(this, EDCCLogCategory::Announcement,
 		FText::FromString(FString::Printf(TEXT("%s put their tag on the top of Fourteener. Proof."), *State->GetPlayerName())));
+}
+
+
+bool ADCCArcadeClimb::CanContinueLater() const
+{
+	return DCCMountainRun(GetWorld()) && !IsErupting() && !bPaidOut;
+}
+
+double ADCCArcadeClimb::ContinueElapsed() const
+{
+	return FMath::Max(0.0, ServerTime() - StartedAt);
 }

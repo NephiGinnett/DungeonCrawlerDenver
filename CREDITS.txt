@@ -23,6 +23,12 @@ Zoe
 Every crawler, every voice line aimed at them, and every trap that went off in their faces is dedicated to them.
 
 
+INSPIRATIONS
+------------
+Floor 2 is a love letter to the map of League of Legends and the people at Riot Games who made it. A fan tribute
+made for friends, not for sale, not affiliated with or endorsed by Riot Games.
+
+
 THE GAMES
 ---------
 Dead Air            film the ghosts of the Lucky Tuesday mine inside Mount Fourteener
@@ -40,6 +46,16 @@ MUSIC
 "Meet the Whoops"               P Worthy (KMHR radio)
 Songs supplied by Zoe.
 
+The Resinator's boss music:
+"Blackmoor Colossus"            Matthew Pablo, http://www.matthewpablo.com
+                                CC-BY 3.0, via OpenGameArt ("Colossal Boss Battle Theme")
+"Boss Battle #8 Metal"          nene, CC0, via OpenGameArt
+"Eternity Lives!"               Kyle Merckx, CC BY 4.0, via itch.io ("Boss Battle Music [FREE]")
+
+Rock and cave sounds (the Resinator's burrow, crumble and thrown rocks; the mine's ambience), all CC0 via OpenGameArt:
+"75 CC0 breaking / falling / hit sfx" (rocks breaking and falling), "Cave In", "Moving Boulder", "Breaking Rock",
+"rumble fx", "Earthquake and Open sesame", "Loopable Dungeon Ambience".
+
 
 VOICES
 ------
@@ -52,6 +68,14 @@ Crawler models, minions and monsters: generated with Meshy AI, then rigged and f
 Background people: NPC Forge, built on MakeHuman / MPFB for Blender (MakeHuman assets, CC0).
 Paragon characters and props (Muriel, Serath, Zinx and the Paragon props): Epic Games, released free for Unreal Engine.
 Item icons and placeholder props: modelled in Blender for this game.
+Mine creatures (Cave Spider, Brood Mother, Shaft Bat, Tunnel Rat, Rubble Imp, Dead Miner, Slag Crab): "Spider", "Bat",
+  "Rat", "Crab Enemy", "Goleling" and "Skeleton" by Quaternius (https://quaternius.com), CC0, via Poly Pizza.
+More mine creatures (Mine Ghost, Lantern Skull, Rattler, Saguaro Bandit): "Ghost", "Ghost Skull", "Snake" and "Cactoro"
+  by Quaternius, CC0, via Poly Pizza.
+The zombies (Claim Jumper, Bloated Prospector, Cave-In Crawler): "Animated Zombie", "Zombie" and "Zombie Half" by
+  Quaternius, licensed under CC Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/), via Poly Pizza.
+Hiss Cranson: "Lizard Character" by V-Enterprises (https://sketchfab.com/3d-models/lizard-character-05c9dd1f64214373a6f1a4fcd54d08f4),
+  licensed under CC Attribution 4.0 (https://creativecommons.org/licenses/by/4.0/). Rigged and posed for this game.
 
 Environment, prop, effect and animation packs from Fab.com, used under the Fab Standard Licence:
   Abandoned Brutalist, AE BR Props, AI Generated Robots, Alien Cave Biome, Alien Portal, Ancient Civilization,

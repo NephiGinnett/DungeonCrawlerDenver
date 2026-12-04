@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Items/DCCLootBoxTypes.h"
 
 class ADCCCharacterBase;
 
@@ -27,6 +28,9 @@ namespace DCCStarterKits
 
 	/** 0 if this crawler has not chosen yet, else the kit's index + 1. Server (the host's profile). */
 	int32 Chosen(const ADCCCharacterBase* Crawler);
+
+	/** The class kit loot box for this crawler's chosen class (the Walker Kit if they have not chosen). */
+	EDCCLootBoxTier BoxFor(const ADCCCharacterBase* Crawler);
 
 	/** Server: hand over kit Index (0-based). False if the crawler already chose. */
 	bool Grant(ADCCCharacterBase* Crawler, int32 Index);

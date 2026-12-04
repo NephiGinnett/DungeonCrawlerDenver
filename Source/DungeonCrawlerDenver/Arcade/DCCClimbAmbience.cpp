@@ -1,4 +1,7 @@
 #include "Arcade/DCCClimbAmbience.h"
+#include "Characters/DCCSynthAudio.h"
+#include "Skills/DCCSkillComponent.h"
+#include "Skills/DCCSkillMilestones.h"
 
 #include "Arcade/DCCArcadeGames.h"
 #include "Arcade/DCCNeonTraffic.h"
@@ -159,7 +162,9 @@ namespace
 
 	struct FState
 	{
-		TWeakObjectPtr<UAudioComponent> Wind, Song, Fire, SummitFire;
+		TWeakObjectPtr<UAudioComponent> Wind, Song, Fire, SummitFire, CaveAir, CaveDrips, CaveDeep;
+		float MineMix = 0.0f;       // 0 outside, 1 deep in a tunnel (eased)
+		double NextTrickle = 0.0;
 		TStrongObjectPtr<USoundAttenuation> Near, Far, Birds;
 		TSet<int32> Cracked, Falling, Landed;
 		bool bGust = false;
@@ -213,7 +218,9 @@ void FDCCClimbAmbience::Tick(ADCCArcadeClimb* Arena, float DeltaSeconds)
 				continue; // not on the gust's face
 			}
 			const bool bCloak = Climber->Wallet && Climber->Wallet->ClimbBoosts.Contains(TEXT("Wind Cloak"));
-			Climber->AddActorWorldOffset(Along * (bCloak ? 85.0f : 170.0f) * DeltaSeconds, true);
+			// Mountain legs (Climbing rank 15) halves the push too; it stacks with the cloak.
+			const bool bLegs = Climber->Skills && Climber->Skills->GetSkillRank(TEXT("Climbing")) >= DCCSkillMilestones::MountainLegsRank;
+			Climber->AddActorWorldOffset(Along * 170.0f * (bCloak ? 0.5f : 1.0f) * (bLegs ? 0.5f : 1.0f) * DeltaSeconds, true);
 		}
 	}
 
@@ -251,6 +258,21 @@ void FDCCClimbAmbience::Tick(ADCCArcadeClimb* Arena, float DeltaSeconds)
 	const float Height = FMath::Clamp((Ear.Z - O.Z) / ADCCArcadeClimb::TopZ, 0.0f, 1.0f);
 
 	// --- wind: always there, louder the higher you are and when a gust is on --------------
+	// Cut 2 (2026-11-27): the old loop was turned up until it clipped. Drop it once so this machine
+	// builds the quieter loop. A volume change alone kept the harsh samples.
+	static int32 WindCut = 0;
+	if (WindCut != 2)
+	{
+		WindCut = 2;
+		for (auto& Pair : GStates)
+		{
+			if (UAudioComponent* Old = Pair.Value.Wind.Get())
+			{
+				Old->Stop();
+			}
+			Pair.Value.Wind = nullptr;
+		}
+	}
 	if (!S.Wind.IsValid())
 	{
 		USoundWaveProcedural* W = NewObject<USoundWaveProcedural>(World);
@@ -272,7 +294,7 @@ void FDCCClimbAmbience::Tick(ADCCArcadeClimb* Arena, float DeltaSeconds)
 				const float Cut = 0.015f + 0.02f * Swell;
 				Gen->A += (Gen->R.FRandRange(-1.0f, 1.0f) - Gen->A) * Cut;
 				Gen->B += (Gen->A - Gen->B) * 0.3f;
-				Buf[i] = int16(FMath::Clamp(Gen->B * 9.0f * Swell, -1.0f, 1.0f) * 30000.0f);
+				Buf[i] = int16(FMath::Clamp(Gen->B * 2.2f * Swell, -1.0f, 1.0f) * 30000.0f);
 			}
 			Wv->QueueAudio(reinterpret_cast<const uint8*>(Buf.GetData()), Samples * sizeof(int16));
 		});
@@ -280,16 +302,71 @@ void FDCCClimbAmbience::Tick(ADCCArcadeClimb* Arena, float DeltaSeconds)
 	}
 	if (UAudioComponent* Wind = S.Wind.Get())
 	{
-		// Louder (2026-11-13): it was barely there. A gust on your own face roars.
+		// Quiet (2026-11-27). A gust on your face is still the loudest the wind gets.
 		const bool bMyFace = Arena->bGustActive && Arena->GustFace >= 0
 			&& FVector::DotProduct((Ear - O).GetSafeNormal2D(), ADCCArcadeClimb::FaceNormal(Arena->GustFace)) > 0.6f;
-		const float Gust = Arena->bGustActive ? (bMyFace ? 1.2f : 0.4f) : 0.0f;
-		Wind->SetVolumeMultiplier(0.35f + 0.9f * Height + Gust);
+		const float Gust = Arena->bGustActive ? (bMyFace ? 0.12f : 0.04f) : 0.0f;
+		Wind->SetVolumeMultiplier((0.08f + 0.12f * Height + Gust) * (1.0f - 0.85f * S.MineMix)); // the rock keeps it out
 		if (bMyFace)
 		{
 			if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Me); Crawler && Crawler->IsClimbing())
 			{
 				Crawler->AddScreenShake(0.35f, 0.2f); // buffeted
+			}
+		}
+	}
+
+	// --- the mine: cave air and drips, stones trickling in the dark (2026-12-03, Zoe: "The caves could use a bit more
+	//     ambiance still"). The loops are SoulCave's; the trickles and the far groans are the rockfall's own synth. ---
+	{
+		const bool bInMine = Arena->IsInMine(Ear);
+		S.MineMix = FMath::FInterpConstantTo(S.MineMix, bInMine ? 1.0f : 0.0f, DeltaSeconds, 0.6f);
+		auto Loop = [&](TWeakObjectPtr<UAudioComponent>& Slot, const TCHAR* Path)
+		{
+			if (!Slot.IsValid() && S.MineMix > 0.0f)
+			{
+				if (USoundBase* Sound = LoadObject<USoundBase>(nullptr, Path))
+				{
+					if (USoundWave* LoopWave = Cast<USoundWave>(Sound))
+					{
+						LoopWave->bLooping = true;
+					}
+					Slot = UGameplayStatics::SpawnSound2D(World, Sound, 0.0f, 1.0f, 0.0f, nullptr, false, false);
+				}
+			}
+			return Slot.Get();
+		};
+		if (UAudioComponent* Air = Loop(S.CaveAir, TEXT("/Game/SoulCave/Sound/Wav/AmbientLooping/CaveWind13.CaveWind13")))
+		{
+			Air->SetVolumeMultiplier(0.001f + 0.32f * S.MineMix);
+		}
+		if (UAudioComponent* Drips = Loop(S.CaveDrips, TEXT("/Game/SoulCave/Sound/Wav/AmbientLooping/WaterDrips02.WaterDrips02")))
+		{
+			Drips->SetVolumeMultiplier(0.001f + 0.22f * S.MineMix);
+		}
+		// A low dungeon bed under the wind (CC0, OpenGameArt "Loopable Dungeon Ambience").
+		if (UAudioComponent* Deep = Loop(S.CaveDeep, TEXT("/Game/DCC/Audio/Cave/Cave_AmbientLoop.Cave_AmbientLoop")))
+		{
+			Deep->SetVolumeMultiplier(0.001f + 0.28f * S.MineMix);
+		}
+		if (S.MineMix > 0.5f && Now >= S.NextTrickle)
+		{
+			S.NextTrickle = Now + FMath::FRandRange(5.0f, 13.0f);
+			const float A = FMath::FRandRange(0.0f, 2.0f * PI);
+			const FVector At = Ear + FVector(FMath::Cos(A), FMath::Sin(A), 0.0f) * FMath::FRandRange(500.0f, 1400.0f) + FVector(0, 0, 250.0f);
+			if (FMath::FRand() < 0.7f)
+			{
+				// A handful of small stones coming loose (recorded rock falls, 2026-12-03).
+				DCCSynth::PlayCave(World, TEXT("Cave_Trickle"), 5, &At, 0.35f, FMath::FRandRange(0.9f, 1.25f), S.Near.Get());
+			}
+			else
+			{
+				// The mountain settling somewhere far off: the crack, slowed right down.
+				DCCSynth::PlayCave(World, TEXT("Cave_Shake"), 0, &At, 0.3f, FMath::FRandRange(0.6f, 0.8f), S.Far.Get());
+				if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Me))
+				{
+					Crawler->AddScreenShake(0.12f, 0.6f);
+				}
 			}
 		}
 	}
@@ -404,7 +481,7 @@ void FDCCClimbAmbience::Tick(ADCCArcadeClimb* Arena, float DeltaSeconds)
 	{
 		const FVector N = ADCCArcadeClimb::FaceNormal(Arena->GustFace);
 		const bool bMine = FVector::DotProduct((Ear - O).GetSafeNormal2D(), N) > 0.6f;
-		UGameplayStatics::SpawnSound2D(World, Wave(World, S.WhooshPcm), bMine ? 0.9f : 0.3f, FMath::FRandRange(0.9f, 1.1f));
+		UGameplayStatics::SpawnSound2D(World, Wave(World, S.WhooshPcm), bMine ? 0.2f : 0.07f, FMath::FRandRange(0.9f, 1.1f));
 	}
 	S.bGust = Arena->bGustActive;
 }

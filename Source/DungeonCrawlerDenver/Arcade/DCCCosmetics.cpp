@@ -166,4 +166,13 @@ namespace DCCCosmetics
 		};
 		return Rows;
 	}
+
+	const TArray<FBoothWeapon>& CounterPotions()
+	{
+		static const TArray<FBoothWeapon> Rows = {
+			{ FName(TEXT("HealthPotionCounter")), TEXT("Health Potion"), TEXT("+30 health, at once. Goes in your pack; drink it from the belt."), 15 },
+			{ FName(TEXT("ManaPotionCounter")), TEXT("Mana Potion"), TEXT("+30 mana, at once. Goes in your pack; drink it from the belt."), 15 },
+		};
+		return Rows;
+	}
 }

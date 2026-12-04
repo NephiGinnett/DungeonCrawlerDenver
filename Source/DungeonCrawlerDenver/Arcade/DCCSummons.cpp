@@ -199,7 +199,7 @@ namespace DCCSummons
 		Ally->Variant = Summon.Variant;
 		Ally->ExitDirection = Exit;
 		Ally->SummonerName = Owner && Owner->GetPlayerState() ? Owner->GetPlayerState()->GetPlayerName() : FString();
-		Ally->FollowOwner = Owner;
+		Ally->SetPartyLeader(Owner);
 		// Named before it is first seen, so its nameplate never shows the engine's name while it comes down.
 		Ally->DisplayName = FText::FromString(FString::Printf(TEXT("%s%s%s"), VariantName(Summon.Variant), Summon.Variant ? TEXT(" ") : TEXT(""), *Summon.Friend.ToString()));
 		if (DropHeight > 0.0f)
@@ -317,7 +317,7 @@ namespace DCCSummons
 				}
 				else if (Ally && Owner && Ally->FollowOwner.Get() != Owner)
 				{
-					Ally->FollowOwner = Owner; // a respawned body
+					Ally->SetPartyLeader(Owner); // a respawned body
 				}
 			}
 			if (!Owner || !Owner->IsAlive())
@@ -351,6 +351,27 @@ namespace DCCSummons
 				}
 			}
 		}
+	}
+
+	void Dismiss(UWorld* World, const FString& Player)
+	{
+		if (!World || World->GetNetMode() == NM_Client || Player.IsEmpty())
+		{
+			return;
+		}
+		ResetIfNewWorld(World);
+		// Forget them first. BringAlong respawns anything still in the list.
+		Party().Remove(Player);
+		TArray<TWeakObjectPtr<ADCCSummonedAlly>> Here;
+		Spawned().RemoveAndCopyValue(Player, Here);
+		for (const TWeakObjectPtr<ADCCSummonedAlly>& Weak : Here)
+		{
+			if (ADCCSummonedAlly* Ally = Weak.Get())
+			{
+				Ally->Destroy();
+			}
+		}
+		UE_LOG(LogTemp, Log, TEXT("[DCC Summon] %s sent their allies home."), *Player);
 	}
 
 	void TickArena(ADCCArcadeArena* Arena)

@@ -7,6 +7,7 @@
 
 class ADCCPickup;
 class ADCCCharacterBase;
+class ADCCLootContainer;
 
 // ---------------------------------------------------------------------------
 // WHAT A CORPSE LEAVES BEHIND
@@ -175,4 +176,10 @@ namespace DCCLoot
 	 * even when its gold half was credited directly.
 	 */
 	DUNGEONCRAWLERDENVER_API ADCCPickup* SpawnRolledLoot(UWorld* World, const FDCCRolledLoot& Rolled, const FVector& Origin, ADCCCharacterBase* Looter = nullptr);
+
+	/**
+	 * A crate on the ground holding Items. A second call with the same name, close by, adds to that crate
+	 * instead of stacking a new one. Server only.
+	 */
+	DUNGEONCRAWLERDENVER_API ADCCLootContainer* DropCarryBag(UWorld* World, const TArray<FDCCRolledLoot>& Items, const FVector& At, const FText& BagName);
 }

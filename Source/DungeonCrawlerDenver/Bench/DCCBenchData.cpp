@@ -8,6 +8,7 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "ReferenceSkeleton.h"
+#include "AnimationRuntime.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
@@ -18,10 +19,17 @@ namespace
 	TMap<FString, DCCBench::FNudge> GGrips;                       // "ItemId" or "MeshPath|ItemId"
 	TMap<FString, TMap<FName, DCCBench::FNudge>> GSockets;        // MeshPath -> socket
 	TMap<FString, TMap<FName, DCCBench::FNudge>> GBones;          // MeshPath -> bone
+	// The shipped Content file, captured once. Local saves are compared with this
+	// so a party share sends only what this machine changed.
+	TMap<FString, DCCBench::FNudge> GBaseGrips;
+	TMap<FString, TMap<FName, DCCBench::FNudge>> GBaseSockets;
+	TMap<FString, TMap<FName, DCCBench::FNudge>> GBaseBones;
 	TMap<FString, TMap<FName, DCCBench::FNudge>> GOriginalSockets; // as authored, captured before overriding
 
 	FString ContentPath() { return FPaths::ProjectContentDir() / TEXT("DCC/Bench/DCCBench.json"); }
 	FString SavedPath() { return FPaths::ProjectSavedDir() / TEXT("DCCBench.json"); }
+	// Nudges other players sent. Loaded after this PC's own file. Never the shipped Content file.
+	FString PartyPath() { return FPaths::ProjectSavedDir() / TEXT("DCCBenchParty.json"); }
 
 	FString GripKey(const FString& MeshPath, FName ItemId)
 	{
@@ -62,6 +70,43 @@ namespace
 		return N;
 	}
 
+	bool SameNudge(const DCCBench::FNudge& A, const DCCBench::FNudge& B)
+	{
+		return A.Location.Equals(B.Location, 0.05) && A.Rotation.Equals(B.Rotation, 0.05f) && A.Scale.Equals(B.Scale, 0.001);
+	}
+
+	bool LoadRoot(const FString& Path, TSharedPtr<FJsonObject>& Out)
+	{
+		FString Text;
+		if (!FFileHelper::LoadFileToString(Text, *Path))
+		{
+			return false;
+		}
+		return FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Out) && Out.IsValid();
+	}
+
+	void ReadNested(const TSharedPtr<FJsonObject>& Root, const TCHAR* Field, TMap<FString, TMap<FName, DCCBench::FNudge>>& Out);
+
+	void FillFromRoot(const TSharedPtr<FJsonObject>& Root,
+		TMap<FString, DCCBench::FNudge>& Grips,
+		TMap<FString, TMap<FName, DCCBench::FNudge>>& Sockets,
+		TMap<FString, TMap<FName, DCCBench::FNudge>>& Bones)
+	{
+		const TSharedPtr<FJsonObject>* GripObj = nullptr;
+		if (Root->TryGetObjectField(TEXT("grips"), GripObj))
+		{
+			for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*GripObj)->Values)
+			{
+				if (Pair.Value->AsObject().IsValid())
+				{
+					Grips.Add(Pair.Key, FromJson(Pair.Value->AsObject()));
+				}
+			}
+		}
+		ReadNested(Root, TEXT("sockets"), Sockets);
+		ReadNested(Root, TEXT("bones"), Bones);
+	}
+
 	void ReadNested(const TSharedPtr<FJsonObject>& Root, const TCHAR* Field, TMap<FString, TMap<FName, DCCBench::FNudge>>& Out)
 	{
 		const TSharedPtr<FJsonObject>* Section = nullptr;
@@ -84,6 +129,97 @@ namespace
 					Map.Add(FName(*Entry.Key), FromJson(Entry.Value->AsObject()));
 				}
 			}
+		}
+	}
+
+	void OverlayOnto(
+		const TMap<FString, DCCBench::FNudge>& FromGrips,
+		const TMap<FString, TMap<FName, DCCBench::FNudge>>& FromSockets,
+		const TMap<FString, TMap<FName, DCCBench::FNudge>>& FromBones,
+		TMap<FString, DCCBench::FNudge>& Grips,
+		TMap<FString, TMap<FName, DCCBench::FNudge>>& Sockets,
+		TMap<FString, TMap<FName, DCCBench::FNudge>>& Bones)
+	{
+		for (const TPair<FString, DCCBench::FNudge>& Pair : FromGrips)
+		{
+			Grips.Add(Pair.Key, Pair.Value);
+		}
+		for (const TPair<FString, TMap<FName, DCCBench::FNudge>>& Mesh : FromSockets)
+		{
+			TMap<FName, DCCBench::FNudge>& Dest = Sockets.FindOrAdd(Mesh.Key);
+			for (const TPair<FName, DCCBench::FNudge>& Entry : Mesh.Value)
+			{
+				Dest.Add(Entry.Key, Entry.Value);
+			}
+		}
+		for (const TPair<FString, TMap<FName, DCCBench::FNudge>>& Mesh : FromBones)
+		{
+			TMap<FName, DCCBench::FNudge>& Dest = Bones.FindOrAdd(Mesh.Key);
+			for (const TPair<FName, DCCBench::FNudge>& Entry : Mesh.Value)
+			{
+				Dest.Add(Entry.Key, Entry.Value);
+			}
+		}
+	}
+
+	bool ReadMaps(const FString& Path,
+		TMap<FString, DCCBench::FNudge>& Grips,
+		TMap<FString, TMap<FName, DCCBench::FNudge>>& Sockets,
+		TMap<FString, TMap<FName, DCCBench::FNudge>>& Bones)
+	{
+		TSharedPtr<FJsonObject> Root;
+		if (!LoadRoot(Path, Root))
+		{
+			return false;
+		}
+		FillFromRoot(Root, Grips, Sockets, Bones);
+		return true;
+	}
+
+	TSharedRef<FJsonObject> WriteNested(const TMap<FString, TMap<FName, DCCBench::FNudge>>& In);
+
+	// Key by key. A payload that does not mention a key leaves it on disk.
+	void RememberParty(
+		const TMap<FString, DCCBench::FNudge>& Grips,
+		const TMap<FString, TMap<FName, DCCBench::FNudge>>& Sockets,
+		const TMap<FString, TMap<FName, DCCBench::FNudge>>& Bones)
+	{
+		TMap<FString, DCCBench::FNudge> AllGrips;
+		TMap<FString, TMap<FName, DCCBench::FNudge>> AllSockets;
+		TMap<FString, TMap<FName, DCCBench::FNudge>> AllBones;
+		ReadMaps(PartyPath(), AllGrips, AllSockets, AllBones);
+		OverlayOnto(Grips, Sockets, Bones, AllGrips, AllSockets, AllBones);
+
+		TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+		Root->SetStringField(TEXT("note"), TEXT("Nudges received from the party. Loaded on top of this PC's own bench file."));
+		TSharedRef<FJsonObject> GripOut = MakeShared<FJsonObject>();
+		for (const TPair<FString, DCCBench::FNudge>& Pair : AllGrips)
+		{
+			GripOut->SetObjectField(Pair.Key, ToJson(Pair.Value));
+		}
+		if (GripOut->Values.Num() > 0)
+		{
+			Root->SetObjectField(TEXT("grips"), GripOut);
+		}
+		if (AllSockets.Num() > 0)
+		{
+			Root->SetObjectField(TEXT("sockets"), WriteNested(AllSockets));
+		}
+		if (AllBones.Num() > 0)
+		{
+			Root->SetObjectField(TEXT("bones"), WriteNested(AllBones));
+		}
+		FString Text;
+		FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Text));
+		// The share itself is refused past 100000 bytes. Stay under that.
+		if (Text.Len() > 90000)
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[DCC Bench] Party file would be %d bytes. This batch was not saved."), Text.Len());
+			return;
+		}
+		if (FFileHelper::SaveStringToFile(Text, *PartyPath()))
+		{
+			UE_LOG(LogTemp, Log, TEXT("[DCC Bench] Party nudges saved (%d bytes)."), Text.Len());
 		}
 	}
 
@@ -222,37 +358,28 @@ namespace DCCBench
 		}
 		GLoaded = true;
 
-		FString Text;
-		const bool bRead =
+		// The shipped file is the baseline a party share diffs against. The live
+		// maps stay exactly what this machine already used: the Saved file in a
+		// packaged build when it exists, otherwise the Content file.
+		TSharedPtr<FJsonObject> Content;
+		if (LoadRoot(ContentPath(), Content))
+		{
+			FillFromRoot(Content, GBaseGrips, GBaseSockets, GBaseBones);
+		}
+
+		TSharedPtr<FJsonObject> Live;
+		bool bRead = false;
 #if !WITH_EDITOR
-			FFileHelper::LoadFileToString(Text, *SavedPath()) ||
+		bRead = LoadRoot(SavedPath(), Live);
 #endif
-			FFileHelper::LoadFileToString(Text, *ContentPath());
 		if (!bRead)
 		{
-			return;
+			bRead = LoadRoot(ContentPath(), Live);
 		}
-
-		TSharedPtr<FJsonObject> Root;
-		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) || !Root.IsValid())
+		if (bRead)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("[DCC Bench] DCCBench.json did not parse; ignoring it."));
-			return;
+			FillFromRoot(Live, GGrips, GSockets, GBones);
 		}
-
-		const TSharedPtr<FJsonObject>* Grips = nullptr;
-		if (Root->TryGetObjectField(TEXT("grips"), Grips))
-		{
-			for (const TPair<FString, TSharedPtr<FJsonValue>>& Pair : (*Grips)->Values)
-			{
-				if (Pair.Value->AsObject().IsValid())
-				{
-					GGrips.Add(Pair.Key, FromJson(Pair.Value->AsObject()));
-				}
-			}
-		}
-		ReadNested(Root, TEXT("sockets"), GSockets);
-		ReadNested(Root, TEXT("bones"), GBones);
 
 		// Sockets live on the mesh assets, so push them now for every body named.
 		for (const TPair<FString, TMap<FName, FNudge>>& Pair : GSockets)
@@ -263,8 +390,156 @@ namespace DCCBench
 			}
 		}
 
+		// Friends' nudges, saved on this PC. They are not part of GBase, so a later
+		// share still sends them, and SaveEntry does not write them into Content.
+		TMap<FString, FNudge> PartyGrips;
+		TMap<FString, TMap<FName, FNudge>> PartySockets;
+		TMap<FString, TMap<FName, FNudge>> PartyBones;
+		if (ReadMaps(PartyPath(), PartyGrips, PartySockets, PartyBones))
+		{
+			OverlayOnto(PartyGrips, PartySockets, PartyBones, GGrips, GSockets, GBones);
+			for (const TPair<FString, TMap<FName, FNudge>>& Pair : PartySockets)
+			{
+				if (USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *Pair.Key))
+				{
+					ApplySockets(Mesh);
+				}
+			}
+		}
+
 		UE_LOG(LogTemp, Log, TEXT("[DCC Bench] Loaded %d grips, %d bodies with sockets, %d bodies with bones."),
 			GGrips.Num(), GSockets.Num(), GBones.Num());
+	}
+
+	FString DiffOverrides(const TMap<FString, FNudge>& Grips,
+		const TMap<FString, TMap<FName, FNudge>>& Sockets,
+		const TMap<FString, TMap<FName, FNudge>>& Bones)
+	{
+		TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
+		bool bAny = false;
+
+		TSharedRef<FJsonObject> GripOut = MakeShared<FJsonObject>();
+		for (const TPair<FString, FNudge>& Pair : Grips)
+		{
+			const FNudge* Base = GBaseGrips.Find(Pair.Key);
+			if (!Base || !SameNudge(*Base, Pair.Value))
+			{
+				GripOut->SetObjectField(Pair.Key, ToJson(Pair.Value));
+				bAny = true;
+			}
+		}
+		if (GripOut->Values.Num() > 0)
+		{
+			Root->SetObjectField(TEXT("grips"), GripOut);
+		}
+
+		auto DiffNested = [&bAny](const TCHAR* Field,
+			const TMap<FString, TMap<FName, FNudge>>& Base,
+			const TMap<FString, TMap<FName, FNudge>>& Now,
+			TSharedRef<FJsonObject> Out)
+		{
+			TSharedRef<FJsonObject> Section = MakeShared<FJsonObject>();
+			for (const TPair<FString, TMap<FName, FNudge>>& Mesh : Now)
+			{
+				const TMap<FName, FNudge>* BaseMesh = Base.Find(Mesh.Key);
+				TSharedRef<FJsonObject> Inner = MakeShared<FJsonObject>();
+				for (const TPair<FName, FNudge>& Entry : Mesh.Value)
+				{
+					const FNudge* Old = BaseMesh ? BaseMesh->Find(Entry.Key) : nullptr;
+					if (!Old || !SameNudge(*Old, Entry.Value))
+					{
+						Inner->SetObjectField(Entry.Key.ToString(), ToJson(Entry.Value));
+					}
+				}
+				if (Inner->Values.Num() > 0)
+				{
+					Section->SetObjectField(Mesh.Key, Inner);
+					bAny = true;
+				}
+			}
+			if (Section->Values.Num() > 0)
+			{
+				Out->SetObjectField(Field, Section);
+			}
+		};
+		DiffNested(TEXT("sockets"), GBaseSockets, Sockets, Root);
+		DiffNested(TEXT("bones"), GBaseBones, Bones, Root);
+
+		if (!bAny)
+		{
+			return FString();
+		}
+		FString Text;
+		FJsonSerializer::Serialize(Root, TJsonWriterFactory<>::Create(&Text));
+		return Text;
+	}
+
+	FString SavedOverridesJson()
+	{
+		EnsureLoaded();
+		// This PC's own file, then anything the party has sent. GBase stays the
+		// shipped file, so only real changes go out.
+		TMap<FString, FNudge> Grips;
+		TMap<FString, TMap<FName, FNudge>> Sockets;
+		TMap<FString, TMap<FName, FNudge>> Bones;
+		ReadMaps(GetSavePath(), Grips, Sockets, Bones);
+		TMap<FString, FNudge> PartyGrips;
+		TMap<FString, TMap<FName, FNudge>> PartySockets;
+		TMap<FString, TMap<FName, FNudge>> PartyBones;
+		if (ReadMaps(PartyPath(), PartyGrips, PartySockets, PartyBones))
+		{
+			OverlayOnto(PartyGrips, PartySockets, PartyBones, Grips, Sockets, Bones);
+		}
+		return DiffOverrides(Grips, Sockets, Bones);
+	}
+
+	bool MergeOverridesJson(const FString& Json)
+	{
+		if (Json.IsEmpty())
+		{
+			return true;
+		}
+		EnsureLoaded();
+		TSharedPtr<FJsonObject> Root;
+		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Root) || !Root.IsValid())
+		{
+			return false;
+		}
+
+		TMap<FString, FNudge> Grips;
+		TMap<FString, TMap<FName, FNudge>> Sockets;
+		TMap<FString, TMap<FName, FNudge>> Bones;
+		FillFromRoot(Root, Grips, Sockets, Bones);
+
+		for (const TPair<FString, FNudge>& Pair : Grips)
+		{
+			GGrips.Add(Pair.Key, Pair.Value);
+		}
+		for (const TPair<FString, TMap<FName, FNudge>>& MeshNudges : Sockets)
+		{
+			USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, *MeshNudges.Key);
+			for (const TPair<FName, FNudge>& Entry : MeshNudges.Value)
+			{
+				if (Mesh)
+				{
+					SetSocket(Mesh, Entry.Key, Entry.Value);
+				}
+				else
+				{
+					GSockets.FindOrAdd(MeshNudges.Key).Add(Entry.Key, Entry.Value);
+				}
+			}
+		}
+		for (const TPair<FString, TMap<FName, FNudge>>& MeshNudges : Bones)
+		{
+			TMap<FName, FNudge>& Dest = GBones.FindOrAdd(MeshNudges.Key);
+			for (const TPair<FName, FNudge>& Entry : MeshNudges.Value)
+			{
+				Dest.Add(Entry.Key, Entry.Value);
+			}
+		}
+		RememberParty(Grips, Sockets, Bones);
+		return true;
 	}
 
 	bool Save(FString& OutWhere)
@@ -464,6 +739,39 @@ namespace DCCBench
 		{
 			WriteSocket(Mesh, Socket, Original);
 		}
+	}
+
+	const FName WraithEyesSocket(TEXT("wraithEyesSocket"));
+
+	void EnsureWraithEyesSocket(USkeletalMesh* Mesh, const FVector& ComponentForward)
+	{
+		if (!Mesh || Mesh->FindSocket(WraithEyesSocket))
+		{
+			return;
+		}
+		const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+		const int32 Head = Ref.FindBoneIndex(TEXT("Head"));
+		if (Head == INDEX_NONE)
+		{
+			return;
+		}
+		const FTransform HeadCS = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, Head);
+		const FVector Forward = FVector(ComponentForward.X, ComponentForward.Y, 0.0).GetSafeNormal(UE_SMALL_NUMBER, FVector::YAxisVector);
+		const FVector Up = FVector::UpVector;
+		const FVector Right = FVector::CrossProduct(Up, Forward);
+		const FQuat Facing = FRotationMatrix::MakeFromXZ(Right, Up).ToQuat();
+		USkeletalMeshSocket* Sock = NewObject<USkeletalMeshSocket>(Mesh);
+		Sock->SocketName = WraithEyesSocket;
+		Sock->BoneName = Ref.GetBoneName(Head);
+		Sock->RelativeLocation = HeadCS.InverseTransformPositionNoScale(HeadCS.GetLocation() + Forward * 12.0 + Up * 11.0);
+		Sock->RelativeRotation = (HeadCS.GetRotation().Inverse() * Facing).Rotator();
+		Sock->RelativeScale = FVector::OneVector;
+#if WITH_EDITOR
+		Mesh->AddSocket(Sock);
+#else
+		Mesh->GetMeshOnlySocketList().Add(Sock);
+#endif
+		ApplySockets(Mesh);
 	}
 
 	void ApplySockets(USkeletalMesh* Mesh)

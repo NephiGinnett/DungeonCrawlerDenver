@@ -1,4 +1,6 @@
 #include "Arcade/DCCFortTiner.h"
+#include "Characters/DCCRetargetFix.h"
+#include "Characters/DCCRivalLook.h"
 
 #include "Arcade/DCCWalletComponent.h"
 #include "Session/DCCProfile.h"
@@ -119,7 +121,21 @@ void ADCCFortTinerNPC::BeginPlay()
 	if (const FCastSpeaker* Speaker = Speakers.FindByPredicate([this](const FCastSpeaker& S) { return Who == FName(*S.Id); }))
 	{
 		DisplayName = FText::FromString(Speaker->Name);
-		if (Speaker->Body.Equals(TEXT("Quinn"), ESearchCase::IgnoreCase) && Mesh)
+		// A forged townsperson (2026-11-30, Tools/npc_forge.py --cast SourceArt/Townsfolk/cast.json): a body given as a path,
+		// on the shared crawler skeleton, so it stands and talks with the crawlers' own clips, and wears its hat on the
+		// same head socket every crawler has.
+		if (Speaker->Body.StartsWith(TEXT("/Game/")) && Mesh)
+		{
+			if (USkeletalMesh* Townsperson = LoadObject<USkeletalMesh>(nullptr, *Speaker->Body))
+			{
+				DCCRivalLook::EnsureGearSockets(Townsperson);
+				Mesh->SetSkeletalMeshAsset(Townsperson);
+				DCCRetarget::EnsureForMesh(Mesh);
+				IdleAnimation = LoadObject<UAnimationAsset>(nullptr, TEXT("/Game/DCC/Characters/Shared/AnimsFixed/A_DCC_OA_Alert.A_DCC_OA_Alert"));
+				TalkAnimation = LoadObject<UAnimationAsset>(nullptr, TEXT("/Game/DCC/Characters/Shared/AnimsFixed/A_DCC_HW_AgreeGesture.A_DCC_HW_AgreeGesture"));
+			}
+		}
+		else if (Speaker->Body.Equals(TEXT("Quinn"), ESearchCase::IgnoreCase) && Mesh)
 		{
 			if (USkeletalMesh* Quinn = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Characters/Mannequins/Meshes/SKM_Quinn_Simple.SKM_Quinn_Simple")))
 			{

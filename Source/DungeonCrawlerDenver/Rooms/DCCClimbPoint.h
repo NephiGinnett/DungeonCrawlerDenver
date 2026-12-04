@@ -76,6 +76,10 @@ public:
 	 * was capped at 18 m above the grab, which is what "glitching at the top"
 	 * and the camera going into the wall were.
 	 */
+	/** A hanging rope (the Mountain's rope rivals, 2026-11-30): taken with E, climbed with W and S, needs no Climbing skill. */
+	UPROPERTY(Replicated)
+	bool bRope = false;
+
 	UPROPERTY(Replicated)
 	FVector WallNormal = FVector::ZeroVector;
 

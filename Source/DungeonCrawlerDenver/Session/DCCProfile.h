@@ -117,6 +117,14 @@ namespace DCCProfile
 	/** Writes a stat outright, by save key (the Chop Shop's levels and scrap). */
 	void SetForKey(const FString& Key, FName Game, FName Stat, float Value);
 
+	/**
+	 * Dev panel (2026-12-03): wipe this player's arcade records (stats, tickets, cosmetics, trophies, posts). The password is
+	 * kept. The revision goes up, so a visiting copy of the old records does not win the next merge.
+	 */
+	void ResetForKey(const FString& Key);
+	/** Every player with a profile or a crawler save on this machine (backups not counted). */
+	TArray<FString> KeysOnDisk();
+
 	// --- Crawler passwords (2026-11-14, Zoe: "password protect their characters so that friends can't hijack
 	// them. Set all base passwords to bidet") -------------------------------------
 	// The password belongs to the crawler's save, so it lives here, on the host. Only a hash is stored, and only a

@@ -1,4 +1,5 @@
 #include "Progression/DCCAchievementComponent.h"
+#include "Progression/DCCFloorTally.h"
 #include "Arcade/DCCAudience.h"
 #include "Characters/DCCReactions.h"
 
@@ -66,6 +67,98 @@ namespace
 			EDCCAchievementStat::CasinoJackpot, 1, 80, 20);
 	}
 
+	/**
+	 * The crawl's achievements (2026-12-03, Zoe: "if you can, think out quite a few more achievements"). Written in code like the
+	 * casino's, so they need no table import. The System's voice: dry, delighted by suffering, always thinking about ratings
+	 * (Docs/dungeon-tone-bible.md). Bigger milestones on the old stats, then the mine's own: loot boxes, explosives, drinks,
+	 * revives, spells, falls, lava, rivals, cave creatures, the undead, golems, the hum, the old miner, and the Resinator.
+	 */
+	void AppendCrawlAchievements(TArray<FDCCAchievementDef>& Out)
+	{
+		auto Add = [&Out](const TCHAR* Id, const TCHAR* Name, const TCHAR* Line, EDCCAchievementStat Stat, int32 Threshold, int32 Experience, int32 Favor, bool bSecret = false)
+		{
+			for (const FDCCAchievementDef& Existing : Out)
+			{
+				if (Existing.AchievementId == Id)
+				{
+					return;
+				}
+			}
+			FDCCAchievementDef Row;
+			Row.AchievementId = Id;
+			Row.DisplayName = FText::FromString(Name);
+			Row.Announcement = FText::FromString(Line);
+			Row.Stat = Stat;
+			Row.Threshold = Threshold;
+			Row.ExperienceReward = Experience;
+			Row.FavorReward = Favor;
+			Row.bSecret = bSecret;
+			Out.Add(Row);
+		};
+		using S = EDCCAchievementStat;
+
+		// Bigger numbers on the old stats.
+		Add(TEXT("CancelledForViolence"), TEXT("Cancelled For Violence"), TEXT("Five hundred kills. Three sponsors have pulled out. Eleven have pulled in. The math favors you."), S::Kills, 500, 3000, 80);
+		Add(TEXT("CleaningCrew"), TEXT("Cleaning Crew"), TEXT("Twenty-five rooms cleared. Facilities would like to know if you are hiring."), S::EncountersCleared, 25, 800, 30);
+		Add(TEXT("Collateral"), TEXT("Collateral"), TEXT("Ten thousand points of damage dealt. Insurance has stopped returning our calls."), S::DamageDealt, 10000, 800, 25);
+		Add(TEXT("DemolitionDerby"), TEXT("Demolition Derby"), TEXT("Fifty thousand damage. Somewhere, a structural engineer felt that."), S::DamageDealt, 50000, 2500, 60);
+		Add(TEXT("LoadBearing"), TEXT("Load-Bearing"), TEXT("Ten thousand damage taken, and still upright. The audience has started a pool on how."), S::DamageTaken, 10000, 1500, 40);
+		Add(TEXT("Polymath"), TEXT("Polymath"), TEXT("Twenty-five skill ranks. You are now good at several things, which in here mostly means several ways to die."), S::SkillRanksGained, 25, 1000, 30);
+		Add(TEXT("DoubleDigits"), TEXT("Double Digits"), TEXT("Ten levels. The System has moved your file from the stack marked 'soon' to the stack marked 'later'."), S::LevelsGained, 10, 0, 40);
+		Add(TEXT("PeakProgramming"), TEXT("Peak Programming"), TEXT("Level twenty. There is nowhere higher to go, which is exactly what we tell the ones who climb."), S::LevelsGained, 19, 0, 100);
+		Add(TEXT("VerticalIntegration"), TEXT("Vertical Integration"), TEXT("A kilometre of climbing. Your hands have filed a complaint. It has been denied."), S::MetresClimbed, 1000, 1500, 40);
+		Add(TEXT("HandSanitizer"), TEXT("Sponsored By Hand Sanitizer"), TEXT("Twenty-five fist bumps. A sponsor has noticed. It sells soap."), S::FistBumps, 25, 600, 50);
+		Add(TEXT("FrequentFlyer"), TEXT("Frequent Flyer"), TEXT("Twenty-five deaths. You have earned a loyalty card. It does nothing. Neither, apparently, do you."), S::Deaths, 25, 0, 30, true);
+		Add(TEXT("Hoarder"), TEXT("Hoarder"), TEXT("A hundred containers emptied. A reality show about your inventory is in development."), S::ContainersLooted, 100, 1200, 35);
+		Add(TEXT("HighRoller"), TEXT("High Roller"), TEXT("Fifty hands off the house. The casino has assigned you a personal greeter. The greeter is armed."), S::CasinoWins, 50, 400, 30);
+		Add(TEXT("WhaleWatching"), TEXT("Whale Watching"), TEXT("Twenty-five hundred tickets won. The house has opened a file. It is thick already."), S::CasinoTicketsWon, 2500, 300, 40);
+
+		// The boss.
+		Add(TEXT("RockBottom"), TEXT("Rock Bottom"), TEXT("The Red Rock Resinator is gravel. Floor One has no landlord. Ratings for the hum segment were extraordinary."), S::BossesDefeated, 1, 1500, 60);
+		Add(TEXT("BossRush"), TEXT("Boss Rush"), TEXT("Five bosses down. Management has started writing them smaller contracts."), S::BossesDefeated, 5, 4000, 100);
+		Add(TEXT("RequiredReading"), TEXT("Required Reading"), TEXT("You read a dead man's note before the fight. Most crawlers read it after, as a ghost."), S::MinersNoteRead, 1, 100, 10);
+		Add(TEXT("SignalJammer"), TEXT("Signal Jammer"), TEXT("A channel broken mid-hum. The golem looked betrayed. Golems do not have faces. It managed."), S::ChannelsBroken, 1, 150, 15);
+		Add(TEXT("FeedbackLoop"), TEXT("Feedback Loop"), TEXT("Ten channels broken. The hum has started humming nervously."), S::ChannelsBroken, 10, 600, 30);
+		Add(TEXT("RockPaperCrawler"), TEXT("Rock, Paper, Crawler"), TEXT("A golem, broken. Rock loses to you. We are updating the rules."), S::GolemsKilled, 1, 200, 15);
+		Add(TEXT("QuarryForeman"), TEXT("Quarry Foreman"), TEXT("Five golems in pieces. You could build a nice patio out of what is left."), S::GolemsKilled, 5, 800, 30);
+
+		// The people (2026-12-03: NPCs are targetable now, and they come back).
+		Add(TEXT("MemoryHole"), TEXT("Memory Hole"), TEXT("You killed someone who was only ever trying to sell you things. They will be back. They will not remember. You will."), S::NpcsKilled, 1, 0, 25, true);
+		Add(TEXT("NoWitnesses"), TEXT("No Witnesses"), TEXT("Five townsfolk. The System has reclassified you from 'contestant' to 'weather event'."), S::NpcsKilled, 5, 0, 40, true);
+		Add(TEXT("LightFingers"), TEXT("Light Fingers"), TEXT("A pocket picked clean. The audience gasped, then checked its own pockets."), S::PocketsPicked, 1, 50, 10);
+		Add(TEXT("CareerCriminal"), TEXT("Career Criminal"), TEXT("Ten pockets picked. Somewhere a sponsor that sells gloves just sat up."), S::PocketsPicked, 10, 400, 25);
+
+		// The mine's residents.
+		Add(TEXT("PestControl"), TEXT("Pest Control"), TEXT("Ten cave creatures cleared. The spiders have hired a lawyer."), S::CaveCreaturesKilled, 10, 300, 15);
+		Add(TEXT("ExterminationContract"), TEXT("Extermination Contract"), TEXT("Fifty cave creatures. The ecosystem down there is now just you."), S::CaveCreaturesKilled, 50, 1200, 35);
+		Add(TEXT("StillDead"), TEXT("Still Dead"), TEXT("You killed something that was already dead. It is now more dead. The paperwork is confusing."), S::UndeadKilled, 1, 120, 10);
+		Add(TEXT("GraveShift"), TEXT("Grave Shift"), TEXT("Twenty-five of the mine's dead, put back down. The union would like a word about overtime."), S::UndeadKilled, 25, 900, 30);
+		Add(TEXT("CompetitiveEdge"), TEXT("Competitive Edge"), TEXT("Another crawler, retired by your hand. Their fans are furious. Your fans are multiplying."), S::RivalsKilled, 1, 250, 20);
+		Add(TEXT("ThinningTheHerd"), TEXT("Thinning The Herd"), TEXT("Ten rival crawlers. The System thanks you for helping with the budget."), S::RivalsKilled, 10, 1200, 45);
+
+		// Your toys.
+		Add(TEXT("UnboxingVideo"), TEXT("Unboxing Video"), TEXT("A loot box, opened on camera. The reaction shot is being cut into an ad."), S::LootBoxesOpened, 1, 50, 10);
+		Add(TEXT("BrandLoyalty"), TEXT("Brand Loyalty"), TEXT("Ten loot boxes. The sponsors are thrilled. Your therapist will be too, eventually."), S::LootBoxesOpened, 10, 300, 20);
+		Add(TEXT("GachaGremlin"), TEXT("Gacha Gremlin"), TEXT("Fifty boxes. You are no longer opening them. They are opening you."), S::LootBoxesOpened, 50, 1000, 40);
+		Add(TEXT("FireInTheHole"), TEXT("Fire In The Hole"), TEXT("Something thrown, something exploded. Mining as it was always meant to be."), S::ExplosivesThrown, 1, 75, 10);
+		Add(TEXT("PermitRevoked"), TEXT("Mining Permit Revoked"), TEXT("Twenty-five explosives thrown. The mine has asked you to stop improving it."), S::ExplosivesThrown, 25, 700, 30);
+		Add(TEXT("HydrationCheck"), TEXT("Hydration Check"), TEXT("A drink, downed. Remember to stay hydrated between near-death experiences."), S::DrinksDowned, 1, 25, 5);
+		Add(TEXT("TabOpen"), TEXT("Keep The Tab Open"), TEXT("Twenty drinks. The bartender knows your order. The bartender fears your order."), S::DrinksDowned, 20, 400, 20);
+		Add(TEXT("HedgeWizard"), TEXT("Hedge Wizard"), TEXT("Ten spells cast. Not all of them on purpose."), S::SpellsCast, 10, 150, 10);
+		Add(TEXT("ManaJunkie"), TEXT("Mana Junkie"), TEXT("A hundred spells. Your blood is mostly sparkles now. This is not covered."), S::SpellsCast, 100, 800, 30);
+		Add(TEXT("ArcaneOverexposure"), TEXT("Arcane Overexposure"), TEXT("Five hundred spells. The System's lawyers have started using the word 'phenomenon'."), S::SpellsCast, 500, 2500, 60);
+
+		// Your friends.
+		Add(TEXT("NotOnMyWatch"), TEXT("Not On My Watch"), TEXT("A downed crawler, back on their feet because of you. The audience pretended not to cry."), S::RevivesGiven, 1, 150, 20);
+		Add(TEXT("FieldMedic"), TEXT("Field Medic"), TEXT("Ten revivals. You are now the reason the death count is disappointing. Management is torn."), S::RevivesGiven, 10, 900, 45);
+
+		// Your mistakes.
+		Add(TEXT("GravitysRegular"), TEXT("Gravity's Regular"), TEXT("Ten falls that hurt and did not kill. Gravity is starting to take it personally."), S::FallsSurvived, 10, 300, 15);
+		Add(TEXT("StuckTheLanding"), TEXT("Stuck The Landing"), TEXT("Fifteen metres, straight down, and you walked it off. Mostly walked."), S::BigFallsSurvived, 1, 250, 25, true);
+		Add(TEXT("TheFloorWasLava"), TEXT("The Floor Was, In Fact, Lava"), TEXT("You stepped in lava. On purpose? The replay says no. The replay is being shown on loop."), S::LavaDips, 1, 0, 15, true);
+		Add(TEXT("HeatResistant"), TEXT("Heat Resistant"), TEXT("Ten trips into the lava. You are not resistant. You are just stubborn."), S::LavaDips, 10, 0, 30, true);
+	}
+
 	void CollectAchievements(const UDataTable* Table, TArray<FDCCAchievementDef>& Out)
 	{
 		Out.Reset();
@@ -83,6 +176,8 @@ namespace
 			}
 		}
 		AppendCasinoAchievements(Out);
+		AppendCrawlAchievements(Out);
+		DCCFloorTally::AppendDefs(Out); // the floor's superlatives (2026-12-03)
 	}
 }
 
@@ -178,6 +273,7 @@ void UDCCAchievementComponent::Record(EDCCAchievementStat Stat, int32 Amount)
 	}
 
 	StatTotals[Index] += Amount;
+	DCCFloorTally::Add(GetOwner(), Stat, Amount); // Hiss's floor awards
 
 	EvaluateUnlocks(Stat);
 }
@@ -224,6 +320,33 @@ void UDCCAchievementComponent::EvaluateUnlocks(EDCCAchievementStat Stat)
 		Entry.UnlockedAtSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
 
 		Unlock(Row);
+	}
+}
+
+void UDCCAchievementComponent::Grant(FName AchievementId)
+{
+	if (GetOwnerRole() != ROLE_Authority || !bTracksAchievements)
+	{
+		return;
+	}
+	TArray<FDCCAchievementDef> Rows;
+	CollectAchievements(AchievementTable, Rows);
+	for (const FDCCAchievementDef& Row : Rows)
+	{
+		if (Row.AchievementId != AchievementId)
+		{
+			continue;
+		}
+		FDCCAchievementProgress& Entry = FindOrAddProgress(Row.AchievementId);
+		if (Entry.bUnlocked)
+		{
+			return;
+		}
+		Entry.Progress = Row.Threshold;
+		Entry.bUnlocked = true;
+		Entry.UnlockedAtSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
+		Unlock(Row);
+		return;
 	}
 }
 

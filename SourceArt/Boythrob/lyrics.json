@@ -1,0 +1,272 @@
+{
+ "song": "Five One - If the Mountain",
+ "file": "FiveOne_IfTheMountain.m4a",
+ "duration_s": 214.9,
+ "bpm_estimate": 112,
+ "note": "Section starts in seconds, from Zoe 2026-12-02 (Final Chorus ends at 3:01, Outro 3:06).",
+ "sections": [
+  {
+   "name": "Intro",
+   "start": 0,
+   "lines": [
+    {
+     "who": [
+      "Scott",
+      "Zoe"
+     ],
+     "text": "Hey, hey"
+    },
+    {
+     "who": [
+      "Scott"
+     ],
+     "text": "We're still here"
+    }
+   ]
+  },
+  {
+   "name": "Verse 1",
+   "start": 26,
+   "lines": [
+    {
+     "who": [
+      "Scott"
+     ],
+     "text": "You said the hillside used to hold its shape / Now every spring, the river takes more stone"
+    },
+    {
+     "who": [
+      "Kyle"
+     ],
+     "text": "I watched you trace the lines across the map / Then ask me if we're"
+    },
+    {
+     "who": [
+      "Scott",
+      "Kyle",
+      "Zoe"
+     ],
+     "text": "changing just as slow"
+    }
+   ]
+  },
+  {
+   "name": "Pre-Chorus",
+   "start": 43,
+   "lines": [
+    {
+     "who": [
+      "All"
+     ],
+     "text": "We keep our hands together"
+    },
+    {
+     "who": [
+      "Scott"
+     ],
+     "text": "Together"
+    },
+    {
+     "who": [
+      "All"
+     ],
+     "text": "Even when the ground gives way / We stay"
+    }
+   ]
+  },
+  {
+   "name": "Chorus 1",
+   "start": 52,
+   "lines": [
+    {
+     "who": [
+      "All"
+     ],
+     "text": "If the mountain's coming down, we'll meet the morning / If the earth is turning,"
+    },
+    {
+     "who": [
+      "Kyle"
+     ],
+     "text": "let it turn us toward each other"
+    },
+    {
+     "who": [
+      "All"
+     ],
+     "text": "Every heart can feel the weight, still we keep calling / Five, one,"
+    },
+    {
+     "who": [
+      "Vaughn"
+     ],
+     "text": "all in time,"
+    },
+    {
+     "who": [
+      "All"
+     ],
+     "text": "we're not alone here"
+    },
+    {
+     "who": [
+      "Vaughn"
+     ],
+     "text": "We're not alone here"
+    }
+   ]
+  },
+  {
+   "name": "Verse 2",
+   "start": 79,
+   "lines": [
+    {
+     "who": [
+      "Zoe"
+     ],
+     "text": "You laugh, then look away before it lands / I know that little pause, I know it well"
+    },
+    {
+     "who": [
+      "Marcel"
+     ],
+     "text": "The world can shift beneath our ordinary plans / And still there's something"
+    },
+    {
+     "who": [
+      "Zoe",
+      "Marcel"
+     ],
+     "text": "kind we get to tell"
+    }
+   ]
+  },
+  {
+   "name": "Pre-Chorus 2",
+   "start": 95,
+   "lines": [
+    {
+     "who": [
+      "All"
+     ],
+     "text": "We keep our hands together"
+    },
+    {
+     "who": [
+      "Vaughn"
+     ],
+     "text": "Together"
+    },
+    {
+     "who": [
+      "Zoe"
+     ],
+     "text": "Even when the ground gives way"
+    },
+    {
+     "who": [
+      "Marcel"
+     ],
+     "text": "We stay"
+    }
+   ]
+  },
+  {
+   "name": "Chorus 2",
+   "start": 104,
+   "lines": [
+    {
+     "who": [
+      "All"
+     ],
+     "text": "If the mountain's coming down, we'll meet the morning / If the earth is turning, let it turn us toward each other / Every heart can feel the weight, still we keep calling / Five, one, all in time, we're not alone here / We're not alone here"
+    }
+   ]
+  },
+  {
+   "name": "Bridge",
+   "start": 122,
+   "lines": [
+    {
+     "who": [
+      "Zoe"
+     ],
+     "text": "I feel the fear, I feel the wonder"
+    },
+    {
+     "who": [
+      "Vaughn"
+     ],
+     "text": "We feel it too"
+    },
+    {
+     "who": [
+      "Zoe"
+     ],
+     "text": "If all we know is changing under"
+    },
+    {
+     "who": [
+      "All"
+     ],
+     "text": "I'll stand with you"
+    },
+    {
+     "who": [
+      "Zoe"
+     ],
+     "text": "A little care can carry farther / Than we can see"
+    }
+   ]
+  },
+  {
+   "name": "Final Chorus",
+   "start": 138,
+   "lines": [
+    {
+     "who": [
+      "All"
+     ],
+     "text": "If the mountain's coming down, we'll meet the morning / If the earth is turning,"
+    },
+    {
+     "who": [
+      "Scott"
+     ],
+     "text": "let it turn us toward each other"
+    },
+    {
+     "who": [
+      "All"
+     ],
+     "text": "Every heart can feel the weight, still we keep calling / Five, one,"
+    },
+    {
+     "who": [
+      "Kyle"
+     ],
+     "text": "all in time, we're not alone here"
+    },
+    {
+     "who": [
+      "All"
+     ],
+     "text": "If the mountain's coming down, keep reaching for me / When the ground is moving, let your hand be where I'll be / Every heart can feel the weight, still we keep calling / Five, one, all in time, we're not alone here / We're not alone here"
+    }
+   ]
+  },
+  {
+   "name": "Outro",
+   "start": 186,
+   "lines": [
+    {
+     "who": [
+      "All"
+     ],
+     "text": "Five, one / Still together"
+    }
+   ]
+  }
+ ],
+ "final_chorus_ends": 181
+}

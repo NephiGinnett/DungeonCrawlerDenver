@@ -25,6 +25,9 @@ ap.add_argument('--seed', type=int, default=100)
 ap.add_argument('--preview', default='')
 ap.add_argument('--export', default='')
 ap.add_argument('--spacing', type=float, default=0.9)
+# A named cast (2026-11-30): a JSON list of people, each given exactly (body, skin, hair, clothes, dyes, shape tweaks)
+# instead of drawn by role. Each one's "seed" is its number in the file names. See SourceArt/Townsfolk/cast.json.
+ap.add_argument('--cast', default='')
 args = ap.parse_args(argv)
 
 MPFB = 'bl_ext.user_default.mpfb'
@@ -191,6 +194,37 @@ def make_info(role, seed):
     return info, summary
 
 
+def make_cast_info(c):
+    """One person given exactly (--cast). The same fields make_info draws at random, written out."""
+    macro = Rand.randomize_macro_info_dict(Rand.get_default_phenotype_spec(), random.Random(c['seed']))
+    macro['gender'] = 1.0 if c['sex'] == 'male' else 0.0
+    for k in ('age', 'height', 'weight', 'muscle', 'proportions'):
+        if k in c:
+            macro[k] = c[k]
+    macro['race'] = {r: (1.0 if r == c.get('race', 'caucasian') else 0.0) for r in RACES}
+    clothes = [x for x in c['clothes'] if exists('clothes', x)]
+    info = HumanService._create_default_human_info_dict()
+    info['phenotype'] = macro
+    info['rig'] = 'game_engine'
+    info['skin_mhmat'] = '%s/%s.mhmat' % (c['skin'], c['skin'])
+    info['skin_material_type'] = 'MAKESKIN'
+    info['eyes'] = 'low-poly/low-poly.mhclo'
+    info['eyes_material_type'] = 'MAKESKIN'
+    eb = c.get('eyebrows', '')
+    info['eyebrows'] = '%s/%s.mhclo' % (eb, eb) if eb and exists('eyebrows', eb) else ''
+    info['eyelashes'] = 'eyelashes02/eyelashes02.mhclo'
+    info['teeth'] = 'teeth_base/teeth_base.mhclo'
+    info['hair'] = '%s/%s.mhclo' % (c['hair'], c['hair']) if c.get('hair') and exists('hair', c['hair']) else ''
+    info['clothes'] = ['%s/%s.mhclo' % (x, x) for x in clothes]
+    info['clothes_material_type'] = 'MAKESKIN'
+    info['alternative_materials'] = {}
+    info['targets'] = [{'target': t, 'value': v} for t, v in c.get('targets', {}).items()]
+    summary = {'role': 'town', 'seed': c['seed'], 'id': c['id'], 'name': c.get('name', c['id']), 'hair_colour': c.get('hair_colour', [0.1, 0.07, 0.05]),
+               'dyes': c.get('dyes', {}), 'sex': c['sex'], 'race': c.get('race', 'caucasian'), 'skin': c['skin'], 'hair': c.get('hair', ''),
+               'clothes': clothes, 'eye_colour': c.get('eyes', 'brown'), 'macro': {k: round(v, 3) for k, v in macro.items() if isinstance(v, float)}}
+    return info, summary
+
+
 def build(info):
     settings = HumanService.get_default_deserialization_settings()
     settings['subdiv_levels'] = 0
@@ -221,10 +255,17 @@ def main():
         bpy.data.objects.remove(o)
     roles = [r.strip() for r in args.roles.split(',') if r.strip()]
     people = []
+    cast = json.load(open(args.cast, encoding='utf-8')) if args.cast else []
+    if cast:
+        args.count = len(cast)
     for i in range(args.count):
-        role = roles[i % len(roles)]
-        seed = args.seed + i
-        info, summary = make_info(role, seed)
+        if cast:
+            info, summary = make_cast_info(cast[i])
+            role, seed = 'town', cast[i]['seed']
+        else:
+            role = roles[i % len(roles)]
+            seed = args.seed + i
+            info, summary = make_info(role, seed)
         basemesh, rig, made = build(info)
         set_eye_colour(made, summary['eye_colour'])
         for o in made:

@@ -3,25 +3,25 @@
     {
       "id": "Dusty",
       "name": "Sheriff Dusty",
-      "body": "Manny",
+      "body": "/Game/DCC/Characters/Townsfolk/Dusty/SK_Town_600.SK_Town_600",
       "hat": "TenGallon"
     },
     {
       "id": "MaOre",
       "name": "Ma Ore",
-      "body": "Quinn",
+      "body": "/Game/DCC/Characters/Townsfolk/MaOre/SK_Town_601.SK_Town_601",
       "hat": "MinersHelmet"
     },
     {
       "id": "Gus",
       "name": "Old Gus",
-      "body": "Manny",
+      "body": "/Game/DCC/Characters/Townsfolk/Gus/SK_Town_602.SK_Town_602",
       "hat": "MinersHelmet"
     },
     {
       "id": "Bea",
       "name": "Banjo Bea",
-      "body": "Quinn",
+      "body": "/Game/DCC/Characters/Townsfolk/Bea/SK_Town_603.SK_Town_603",
       "hat": "TenGallon"
     }
   ],

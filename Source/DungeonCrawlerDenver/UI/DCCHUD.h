@@ -81,6 +81,9 @@ enum class EDCCMenuTab : uint8
 	/** Dead Air posts, the channel, and the old party / allies / whisper threads. */
 	Social,
 
+	/** Who you have met: the party's own pages, and every crawler you have run into (2026-11-30). */
+	Crawlers,
+
 	MAX
 };
 
@@ -90,6 +93,7 @@ enum class EDCCAdminTab : uint8
 	Self,
 	Skills,
 	Spawn,
+	Saves, // reset progress (2026-12-03)
 
 	MAX
 };
@@ -199,6 +203,8 @@ public:
 	 */
 	bool DismissOverlay();
 	/** Opens the Tab menu on a given page (dev command DCC.MenuTab). */
+	/** Opens the Crawlers page on this person's file. */
+	void OpenCrawlerPage(ADCCCharacterBase* Who);
 	void OpenMenuTab(EDCCMenuTab Tab) { MenuTab = Tab; if (!bShowMenu) { ToggleMenu(); } }
 	/** Opens SOCIAL on one friend's whisper thread. */
 	void OpenSocialFriend(const FString& Name);
@@ -211,6 +217,9 @@ public:
 	 * is clicked. Used for the achievement list; the box name is the achievement id.
 	 */
 	virtual void NotifyHitBoxClick(FName BoxName) override;
+
+	/** The Tab menu's quick buttons (label, command after "Quick|"), and the line to show under them, if any. */
+	void GetQuickActions(TArray<TPair<FString, FString>>& Out, FString& OutHint) const;
 
 	UFUNCTION(BlueprintPure, Category = "DCC|UI")
 	bool IsMenuVisible() const { return bShowMenu; }
@@ -287,6 +296,10 @@ public:
 	/** The Den shop (prize counter): spend arcade tickets on cosmetics. */
 	/** Tab: 0 prizes, 1 trophies, 2 chop shop. */
 	void OpenCosmeticShop(int32 Tab = 0);
+	/** The Safe Room's suggestion box (Arcade/DCCFeatureVote.h): opens on stepping onto its pad. */
+	void OpenFeatureVote() { bFeatureVoteOpen = true; }
+	bool bFeatureVoteOpen = false;
+	void DrawFeatureVote(class ADCCCharacterBase* Crawler);
 
 	/** Guides that show once per player, ever (DCCSession::HasSeenGuide), cached so the HUD can ask every frame. */
 	bool IsGuideSeen(FName Guide);
@@ -301,6 +314,32 @@ public:
 	void ShowBroadcast(const FString& Speaker, const FString& Text, float Seconds);
 	/** PRIMETIME's own HUD (UI/DCCHUD_Primetime.cpp): the level banner, the goal markers, the couch buttons, the verdict. */
 	void DrawPrimetime();
+	/** The Center (UI/DCCHUD_Center.cpp): the screen shimmer and the Resinator's bar; and the intel line under an enemy's bar. */
+	void DrawCenterFx();
+	/** The boss battle HUD (UI/DCCHUD_Boss.cpp): one panel for every boss, fed by ADCCArcadeArena::GetBossPanel. */
+	void DrawBossBattle();
+	void DrawBossIntroCard(const FString& Kicker, const FString& Name, const FString& Title, const FLinearColor& Accent, float Alpha, float Grow);
+	/** What this viewer may learn about this enemy: 0 nothing, 1 exact hit points, 2 weaknesses, 3 resistances and immunities. */
+	int32 IntelTierFor(class ADCCCharacterBase* Viewer, class ADCCCharacterBase* Target);
+	class ADCCArcadeArena* FindArcadeArena();
+	TWeakObjectPtr<class ADCCArcadeArena> CachedArena;
+	float NextArenaLookup = 0.0f;
+	bool bBossPanelUp = false;
+	double BossWonAt = -1.0;
+	float BossPanelBottom = 0.0f; // screen pixels: notices drop below the boss panel
+	FString BossIntroKey;
+	double BossIntroAt = 0.0, BossPanelAt = 0.0, BossFlashAt = -10.0, BossChipHoldUntil = 0.0, BossLastTick = 0.0;
+	float BossChip = -1.0f, BossLastFrac = -1.0f;
+	void DrawIntelFor(class ADCCCharacterBase* Viewer, class ADCCCharacterBase* Target, const FVector2D& BarPos, float BarWidth);
+	class ADCCArcadeClimb* FindClimbArena();
+	TWeakObjectPtr<class ADCCArcadeClimb> CachedClimb;
+	float NextClimbLookup = 0.0f;
+	/** The Mountain: the talk panel at a cage stop a rival crew holds (end of UI/DCCHUD.cpp). */
+	void DrawMineTalk();
+	/** Floor 2's lane duel: the loaner kiosk, open while you stand at your own (Arcade/DCCRiftDuel). */
+	void DrawRiftKiosk();
+	bool bRiftCursor = false;
+	bool bMineCursor = false;
 	FString BroadcastSpeaker;
 	FString BroadcastText;
 	double BroadcastUntil = 0.0;
@@ -636,6 +675,9 @@ protected:
 	/** The DM panel's audit button: armed by the first click, fired by the second within five seconds. */
 	FString AuditArmed;
 	double AuditArmedUntil = 0.0;
+	/** The DM panel's Saves tab: who has a save on this machine, read from disk every few seconds. */
+	TArray<FString> AdminSaveKeys;
+	double AdminSaveKeysAt = -100.0;
 	// The ten-pull's pick screen.
 	void DrawSummonTen();
 	bool bTenOpen = false;
@@ -710,6 +752,30 @@ protected:
 	 */
 	float DrawTalk(float X, float Y, ADCCCharacterBase* Crawler);
 
+	/** The CRAWLERS page (UI/DCCHUD_Crawlers.cpp). */
+	float DrawCrawlers(float X, float Y, ADCCCharacterBase* Crawler);
+	void HandleCrawlersClick(const FString& Id);
+	/** The trade screen's rows (Buy/Sell buttons), drawn inside DrawInspectedGear. */
+	void DrawTradePanel(ADCCCharacterBase* Crawler, ADCCCharacterBase* Subject, float X, float Y);
+	/** The "allies in range, cast anyway?" panel (friendly-fire check). */
+	void DrawFriendlyFirePrompt(ADCCCharacterBase* Crawler);
+	/** The polished panel frame (the System window's look). Every Canvas panel uses it; see DCCHUD.cpp. */
+	void DrawPolishedPanel(float X, float Y, float W, float H, const FLinearColor& Accent = FLinearColor(1.0f, 0.78f, 0.22f));
+	/** A button in that style; register its hit box with AddUiHitBox on the same rectangle. */
+	void DrawPolishedButton(float X, float Y, float W, float H, const FString& Label, const FLinearColor& Accent, bool bLit);
+	/** Any open panel that needs the mouse (checked every frame). */
+	bool WantsCursorNow() const;
+	bool bCursorWanted = false;
+	/** The first floor's opening (Arcade/DCCMountainIntro.cpp): true while it owns the screen. */
+	bool DrawMountainIntro();
+	/** The hold-B emote wheel (2026-11-30): held, and where the mouse has been flicked from the middle, in wheel pixels. */
+	bool bEmoteWheelHeld = false;
+	FVector2D EmoteWheelCursor = FVector2D::ZeroVector;
+	/** Which row the cursor points at: inner ring the reactions, outer ring the cameras and moves. -1 none. */
+	int32 EmoteWheelPick(const ADCCCharacterBase* Crawler) const;
+	/** A built workbench's recipe list (Arcade/DCCCrafting). */
+	void DrawBenchPanel(ADCCCharacterBase* Crawler);
+
 	/** Equipment page content, folded into the Character tab. */
 	float DrawEquipment(float X, float Y, ADCCCharacterBase* Crawler);
 
@@ -746,6 +812,13 @@ protected:
 
 	/** 0 home, 1 party, 2 allies, 3 whisper, 4 your post, 5 a friend's posts, 6 one of theirs. */
 	int32 SocialView = 0;
+	/** SOCIAL's CHATTER dropdown: the audience's chat, scrolling, beside the friends list (2026-11-28). */
+	bool bSocialChatterOpen = false;
+	/** The chatter was on screen last frame (the CHATTER tab, or SOCIAL's dropdown): the next showing opens with a burst. */
+	bool bChatterWasShown = false;
+	/** Inside the Steel shell the Canvas pages get two columns: where the second starts, and the top of both. 0: one column. */
+	float MenuColumn2X = 0.0f;
+	float MenuColumnTopY = 0.0f;
 	int32 SocialPost = -1;
 	FString SocialFriend;
 
@@ -947,6 +1020,16 @@ private:
 	/** The loot screen's photo studio, and the picture of each item in the current reveal. */
 	UPROPERTY(Transient)
 	TObjectPtr<class ADCCLootStage> LootStage;
+
+	/** The Crawlers page's photo booth, and which person it is showing. */
+	UPROPERTY(Transient)
+	TObjectPtr<class ADCCPortraitStage> PortraitStage;
+	class ADCCPortraitStage* GetPortraitStage();
+	FString PortraitShownKey;
+	/** Which row of the Crawlers page is open: P<name> for the party, M<look code> for someone met. */
+	FString CrawlerPick;
+	/** The Crawlers tab's WITH YOU NOW rows that take orders, as drawn this frame (2026-12-03, the party). */
+	TArray<TWeakObjectPtr<class ADCCEnemyCharacter>> PartyRows;
 	TArray<TWeakObjectPtr<class UTexture>> RevealPictures;
 	class ADCCLootStage* GetLootStage();
 	void DrawLootReveal(double Now);
@@ -1165,4 +1248,20 @@ private:
 
 	/** Finds (and caches) the level's ADCCIntroDirector, or null if none is placed. */
 	ADCCIntroDirector* GetIntroDirector();
+};
+
+/**
+ * Draws a panel bigger on a big screen: scales the canvas, shrinks its reported size to match, and scales the panel's click
+ * boxes (ADCCHUD::AddUiHitBox). Nested scopes do nothing, so a panel inside a panel is not doubled. (Moved here from
+ * DCCHUD.cpp on 2026-11-29 so the boss HUD, and any new panel in its own file, can use the same one.)
+ */
+struct DUNGEONCRAWLERDENVER_API FDCCUiScaleScope
+{
+	ADCCHUD* Hud = nullptr;
+	class UCanvas* C = nullptr;
+	float S = 1.0f;
+	int32 OldX = 0, OldY = 0;
+	float OldClipX = 0.0f, OldClipY = 0.0f;
+	explicit FDCCUiScaleScope(ADCCHUD* InHud);
+	~FDCCUiScaleScope();
 };

@@ -207,6 +207,17 @@ namespace DCCClassPerks
 		{
 			return;
 		}
+		// A crawler's spells cast twice as often and land half again as hard (2026-12-03, Zoe: "I have never run out
+		// of mana. Maybe it's bc my spells are too weak still or maybe the cool down is too slow"). Mana now refills
+		// in a minute, not 25 s (UDCCRuleset::GetManaRegenRate), so casting freely drains the pool.
+		if (Skill.ManaCost > 0 && !Skill.bIsPassive)
+		{
+			Skill.CooldownSeconds = FMath::Max(2.0f, Skill.CooldownSeconds * 0.5f);
+			if (Skill.PowerDie > 0)
+			{
+				Skill.PowerDie = FMath::RoundToInt(Skill.PowerDie * 1.5f);
+			}
+		}
 		const int32 Mana = Sum(Crawler, &FPerk::Mana);
 		const int32 Cooldown = Sum(Crawler, &FPerk::Cooldown);
 		const int32 Radius = Sum(Crawler, &FPerk::Radius);

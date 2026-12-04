@@ -228,6 +228,12 @@ namespace DCCAudience
 		}
 		State->LiveViewers += FMath::RoundToInt(Viewers * FMath::FRandRange(0.7f, 1.3f));
 		State->Hype = FMath::Min(1.0f, State->Hype + Hype);
+		if (Kind == EMoment::BossDown)
+		{
+			// The peak of the show: the room fills to the top and stays there for a while before it starts to drift off.
+			State->Hype = 1.0f;
+			State->HypeHoldUntil = World->GetTimeSeconds() + 45.0;
+		}
 
 		if (Who && Who->Favor && Favor > 0)
 		{
@@ -280,7 +286,10 @@ namespace DCCAudience
 			return;
 		}
 		// Hype cools. Viewers drift toward what the hype deserves: a quiet room still has its regulars.
-		State->Hype = FMath::Max(0.0f, State->Hype - 0.025f * DeltaSeconds);
+		if (State->GetWorld()->GetTimeSeconds() >= State->HypeHoldUntil)
+		{
+			State->Hype = FMath::Max(0.0f, State->Hype - 0.025f * DeltaSeconds);
+		}
 		const float Target = 900.0f * Crawlers * (1.0f + 5.0f * State->Hype);
 		const float Drift = (Target - State->LiveViewers) * FMath::Min(1.0f, 0.08f * DeltaSeconds);
 		State->LiveViewers = FMath::Max(37, State->LiveViewers + FMath::RoundToInt(Drift + FMath::FRandRange(-6.0f, 6.0f) * Crawlers));

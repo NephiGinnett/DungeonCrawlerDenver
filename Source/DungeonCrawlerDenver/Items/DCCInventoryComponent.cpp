@@ -5,6 +5,7 @@
 #include "Items/DCCLootTypes.h"
 #include "Equipment/DCCEquipmentTypes.h"
 #include "Characters/DCCCharacterBase.h"
+#include "Characters/DCCEnemyCharacter.h"
 #include "Equipment/DCCEquipmentComponent.h"
 #include "Skills/DCCSkillComponent.h"
 #include "Engine/World.h"
@@ -208,7 +209,7 @@ bool UDCCInventoryComponent::AddItemRecord(TSubclassOf<ADCCPickup> PickupClass, 
 		return false;
 	}
 
-	if (!PickupClass || IsFull())
+	if (!PickupClass || (IsFull() && !HasGearStack(EquipmentItemId)))
 	{
 		return false;
 	}
@@ -250,6 +251,7 @@ bool UDCCInventoryComponent::EquipItem(int32 Index)
 	// Equip puts whatever already held the slot back in the bag. Doing it here too would add a second copy.
 	if (!CharacterOwner->Equipment->Equip(Item.EquipmentItemId))
 	{
+		UE_LOG(LogTemp, Log, TEXT("[DCC Equip] equipping bag item %d '%s' was refused"), Index, *Item.EquipmentItemId.ToString());
 		return false;
 	}
 
@@ -257,6 +259,30 @@ bool UDCCInventoryComponent::EquipItem(int32 Index)
 	OnInventoryChanged.Broadcast(this);
 
 	return true;
+}
+
+int32 UDCCInventoryComponent::UsedSlots() const
+{
+	int32 Used = StowedConsumables.Num() + StowedRemains.Num();
+	TSet<FName> Stacks;
+	for (const FDCCInventoryItem& Row : Items)
+	{
+		if (Row.EquipmentItemId.IsNone())
+		{
+			++Used;
+		}
+		else if (!Stacks.Contains(Row.EquipmentItemId))
+		{
+			Stacks.Add(Row.EquipmentItemId);
+			++Used;
+		}
+	}
+	return Used;
+}
+
+bool UDCCInventoryComponent::HasGearStack(FName EquipmentItemId) const
+{
+	return !EquipmentItemId.IsNone() && Items.ContainsByPredicate([EquipmentItemId](const FDCCInventoryItem& Row) { return Row.EquipmentItemId == EquipmentItemId; });
 }
 
 bool UDCCInventoryComponent::AddGearRecord(FName EquipmentItemId)
@@ -344,7 +370,7 @@ void UDCCInventoryComponent::OnRep_Items()
 	OnInventoryChanged.Broadcast(this);
 }
 
-void UDCCInventoryComponent::StowRemains(const FText& SourceName, const TArray<FDCCRolledLoot>& Contents)
+void UDCCInventoryComponent::StowRemains(const FText& SourceName, const TArray<FDCCRolledLoot>& Contents, TSubclassOf<ADCCCharacterBase> SourceClass, int32 LookCode)
 {
 	if (GetOwnerRole() != ROLE_Authority)
 	{
@@ -359,6 +385,8 @@ void UDCCInventoryComponent::StowRemains(const FText& SourceName, const TArray<F
 	FDCCStowedRemains Remains;
 	Remains.DisplayName = SourceName;
 	Remains.Contents = Contents;
+	Remains.SourceClass = SourceClass.Get();
+	Remains.LookCode = LookCode;
 
 	StowedRemains.Add(MoveTemp(Remains));
 
@@ -411,16 +439,53 @@ bool UDCCInventoryComponent::LootAllFromStowed(int32 RemainsIndex, const FVector
 		return false;
 	}
 
-	UWorld* World = GetWorld();
-	ADCCCharacterBase* Looter = Cast<ADCCCharacterBase>(GetOwner());
-	for (const FDCCRolledLoot& Rolled : StowedRemains[RemainsIndex].Contents)
+	// Dumping a stowed body puts that body back on the ground, in front of you.
+	// It does not pour the contents into the bag (which is what made a full bag eat them).
+	const FDCCStowedRemains Remains = StowedRemains[RemainsIndex];
+	ADCCCharacterBase* OwnerChar = Cast<ADCCCharacterBase>(GetOwner());
+	FVector At = WorldLocation + FVector(0.0f, 0.0f, 20.0f);
+	if (OwnerChar)
 	{
-		DCCLoot::SpawnRolledLoot(World, Rolled, WorldLocation, Looter);
+		At = OwnerChar->GetActorLocation() + OwnerChar->GetActorForwardVector() * 180.0f;
+		At.Z = OwnerChar->GetActorLocation().Z - 40.0f;
+	}
+	// A body comes back as itself: the same kind of character, lying there dead with what was left on it (looted
+	// with E, as at the first kill). Only when the body cannot be made (a chest, or a class that no longer loads) do
+	// the contents go in a crate.
+	bool bPlaced = false;
+	if (UClass* BodyClass = Remains.SourceClass.LoadSynchronous())
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+		const FVector BodyAt = At + FVector(0.0f, 0.0f, 100.0f);
+		const FRotator Facing = OwnerChar ? FRotator(0.0f, OwnerChar->GetActorRotation().Yaw + 180.0f, 0.0f) : FRotator::ZeroRotator;
+		// Deferred, so it is the same person (its look) before BeginPlay dresses it, and it never runs a frame alive.
+		if (ADCCCharacterBase* Body = GetWorld()->SpawnActorDeferred<ADCCCharacterBase>(BodyClass, FTransform(Facing, BodyAt), nullptr, nullptr,
+			ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn))
+		{
+			if (ADCCEnemyCharacter* Rival = Cast<ADCCEnemyCharacter>(Body))
+			{
+				Rival->RivalLookCode = Remains.LookCode;
+			}
+			Body->AutoPossessAI = EAutoPossessAI::Disabled; // a body, not a fighter: no brain to wake up
+			Body->FinishSpawning(FTransform(Facing, BodyAt));
+			Body->BecomeDumpedBody(Remains.DisplayName, Remains.Contents);
+			bPlaced = true;
+		}
+	}
+	if (!bPlaced && !Remains.Contents.IsEmpty() && !DCCLoot::DropCarryBag(GetWorld(), Remains.Contents, At, Remains.DisplayName))
+	{
+		return false;
 	}
 
 	StowedRemains.RemoveAt(RemainsIndex);
-
 	OnInventoryChanged.Broadcast(this);
+	if (OwnerChar)
+	{
+		OwnerChar->ShowLocalNotice(FText::Format(
+			NSLOCTEXT("DCC", "DumpedBody", "{0} is on the ground in front of you."),
+			Remains.DisplayName));
+	}
 	return true;
 }
 
@@ -569,6 +634,21 @@ bool UDCCInventoryComponent::TryOpenLootBox(EDCCLootBoxTier Tier, const FVector&
 	TArray<FDCCLootDrop> Entries = Row->ItemEntries;
 	BiasLootBoxForSkills(Entries, Opener, LootBoxLeanSkill, LootBoxLeanRank);
 	DCCLoot::RollLootTable(Entries, OutResult.Items);
+	// A box gives 1-3 things (2026-11-29, Zoe: five to eight was convoluted). Independent rolls can overshoot, so trim
+	// the extras at random, gear before coins.
+	constexpr int32 MaxBoxItems = 3;
+	while (OutResult.Items.Num() > MaxBoxItems)
+	{
+		TArray<int32> Gear;
+		for (int32 i = 0; i < OutResult.Items.Num(); ++i)
+		{
+			if (!OutResult.Items[i].EquipmentItemId.IsNone())
+			{
+				Gear.Add(i);
+			}
+		}
+		OutResult.Items.RemoveAt(Gear.Num() > 0 ? Gear[FMath::RandRange(0, Gear.Num() - 1)] : OutResult.Items.Num() - 1);
+	}
 	// With a looter, gear goes into their bag and gold into their purse (the
 	// loot box screen); without one, everything lands on the floor as before.
 	SpawnLootBoxItems(OutResult.Items, WorldLocation, Looter);

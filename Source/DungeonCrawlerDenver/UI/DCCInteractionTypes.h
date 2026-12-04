@@ -42,11 +42,26 @@ enum class EDCCInteractionOption : uint8
 	/** Look at what they are carrying and wearing. */
 	Inventory    UMETA(DisplayName = "Look At Their Gear"),
 
+	/** Opens the question list: this place, their past, their gear, a trade. */
+	Questions    UMETA(DisplayName = "Ask Something"),
+
+	/** Ask who they were before the System: opens their page on the Crawlers tab. */
+	AskPast      UMETA(DisplayName = "Ask About Their Past"),
+
+	/** The trade screen: buy what they carry, sell what you do. */
+	Trade        UMETA(DisplayName = "Trade"),
+
+	/** Back out of the question list. */
+	Back         UMETA(DisplayName = "Back"),
+
 	/** Party command: resume escorting. */
 	FollowMe     UMETA(DisplayName = "Follow Me"),
 
 	/** Party command: stay put, whatever happens nearby. */
 	HoldPosition UMETA(DisplayName = "Hold Position"),
+
+	/** Party command: they leave your party and stay where they are (2026-12-03). */
+	Dismiss      UMETA(DisplayName = "Leave The Party"),
 
 	/** Pick a downed crawler back up before they bleed out. */
 	Revive       UMETA(DisplayName = "Help Them Up"),

@@ -1,4 +1,6 @@
 #include "Arcade/DCCArcadeArena.h"
+#include "Arcade/DCCPets.h"
+#include "Skills/DCCSkillComponent.h"
 #include "Arcade/DCCSummons.h"
 #include "Arcade/DCCSpray.h"
 #include "NavigationSystem.h"
@@ -22,11 +24,23 @@
 #include "Engine/PointLight.h"
 #include "Engine/SkyLight.h"
 #include "Engine/PostProcessVolume.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/LocalFogVolumeComponent.h"
+#include "Engine/LocalFogVolume.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/TextRenderActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Characters/DCCEnemyCharacter.h"
+#include "Stats/DCCNoDamage.h"
+#include "Engine/GameInstance.h"
+#include "GameFramework/GameModeBase.h"
+#include "Kismet/GameplayStatics.h"
+#include "Progression/DCCPopulationSubsystem.h"
+#include "Session/DCCSaveSystem.h"
+#include "Arcade/DCCWalletComponent.h"
+#include "Characters/DCCRivalDeeds.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Misc/Paths.h"
@@ -242,7 +256,47 @@ void ADCCArcadeArena::Tick(float DeltaSeconds)
 		return;
 	}
 	ServerTick(DeltaSeconds);
+	// Perception is trained by seeing new places: once a second, tell each living player's skills where they are.
+	TickResume();
+	if (ServerTime() >= NextPlaceCheck)
+	{
+		NextPlaceCheck = ServerTime() + 1.0;
+		for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
+		{
+			if (It->IsPlayerControlled() && It->Skills && It->IsAlive())
+			{
+				FString Label;
+				const FName Place = PlaceFor(*It, Label);
+				if (!Place.IsNone())
+				{
+					It->Skills->NoticePlace(Place, Label);
+				}
+				// Crawlers you can see are crawlers you have met (the Crawlers page keeps where, and rebuilds their face).
+				for (TActorIterator<ADCCEnemyCharacter> Other(GetWorld()); Other; ++Other)
+				{
+					if (Other->RivalLookCode <= 0 || !Other->IsAlive() || FVector::DistSquared(Other->GetActorLocation(), It->GetActorLocation()) > FMath::Square(4000.0f))
+					{
+						continue;
+					}
+					// Met means seen: a clear line between you, the way a witness would need one.
+					FCollisionQueryParams Sight(SCENE_QUERY_STAT(MeetRival), false);
+					Sight.AddIgnoredActor(*It);
+					Sight.AddIgnoredActor(*Other);
+					FHitResult Blocked;
+					if (GetWorld()->LineTraceSingleByChannel(Blocked, It->GetActorLocation() + FVector(0, 0, 60), Other->GetActorLocation() + FVector(0, 0, 60), ECC_Visibility, Sight))
+					{
+						continue;
+					}
+					const FString Full = Other->DisplayName.ToString();
+					int32 Cut = INDEX_NONE;
+					Full.FindChar(TEXT('\n'), Cut);
+					It->Skills->MeetCrawler(Other->RivalLookCode, Cut > 0 ? Full.Left(Cut) : Full, Label.IsEmpty() ? Title : Label);
+				}
+			}
+		}
+	}
 	DCCSummons::TickArena(this); // the allies summoned in the Den follow their crawler into the next game
+	DCCPets::TickArena(this); // pets won from bosses follow their crawler everywhere (2026-12-03)
 
 	// Minigames respawn the dead: nothing else in the project does, and a
 	// player stuck with no body for the rest of a round is not a minigame.
@@ -306,6 +360,8 @@ void ADCCArcadeArena::ReturnToLobbyIn(float Seconds)
 	}
 	ReturnAt = ServerTime() + FMath::Max(20.0f, Seconds);
 	bRoundOver = true;
+	DCCRivalDeeds::EndOfFloor(GetWorld()); // who made it, for the ledger and every player's Crawlers page
+	DCCContinue::Clear();                  // the crawl is over: nothing to continue
 	for (TActorIterator<ADCCRover> It(GetWorld()); It; ++It)
 	{
 		if (It->IsOccupied())
@@ -353,6 +409,14 @@ void ADCCArcadeArena::TickRoundOver()
 		const bool bAgain = VotesAgain > VotesDen;
 		DCCArcade::Travel(GetWorld(), bAgain ? GetGameId() : FName(TEXT("Lobby")));
 	}
+}
+
+FName ADCCArcadeArena::PlaceFor(const ADCCCharacterBase* Who, FString& OutLabel) const
+{
+	(void)Who;
+	const FName Game = GetGameId();
+	OutLabel = Title;
+	return Game.IsNone() ? FName(*FString::Printf(TEXT("place_%s"), *GetClass()->GetName())) : FName(*FString::Printf(TEXT("place_%s"), *Game.ToString()));
 }
 
 double ADCCArcadeArena::ServerTime() const
@@ -691,6 +755,57 @@ ATextRenderActor* ADCCArcadeArena::Sign(const FVector& Location, float Yaw, cons
 	{
 		return nullptr;
 	}
+	// Long lines wrap at a word (2026-12-03, Zoe: the signs "are starting to cut out"). A line of about 34 big letters or
+	// 46 small ones is the most a board reads well at; anything longer used to run off its board.
+	FString Wrapped;
+	{
+		const int32 MaxLine = Size >= 30.0f ? 34 : 46;
+		// Greedy wrap at a given width.
+		auto WrapAt = [](const TArray<FString>& Words, int32 Limit)
+		{
+			TArray<FString> Out;
+			FString Run;
+			for (const FString& Word : Words)
+			{
+				if (!Run.IsEmpty() && Run.Len() + 1 + Word.Len() > Limit)
+				{
+					Out.Add(Run);
+					Run.Reset();
+				}
+				Run += Run.IsEmpty() ? Word : TEXT(" ") + Word;
+			}
+			if (!Run.IsEmpty())
+			{
+				Out.Add(Run);
+			}
+			return Out;
+		};
+		TArray<FString> Lines;
+		Text.ParseIntoArray(Lines, TEXT("\n"), false);
+		for (int32 L = 0; L < Lines.Num(); ++L)
+		{
+			FString Piece = Lines[L]; // deliberate double spaces ("THE CAGE  -  DOWN") survive when no wrap is needed
+			if (Lines[L].Len() > MaxLine)
+			{
+				TArray<FString> Words;
+				Lines[L].ParseIntoArray(Words, TEXT(" "), true);
+				// Even lines, not a full line and a lonely last word: the narrowest width that needs no more lines than
+				// the widest allowed one does.
+				const int32 Need = WrapAt(Words, MaxLine).Num();
+				TArray<FString> Best;
+				for (int32 Limit = FMath::DivideAndRoundUp(Lines[L].Len(), Need); Limit <= MaxLine; ++Limit)
+				{
+					Best = WrapAt(Words, Limit);
+					if (Best.Num() <= Need)
+					{
+						break;
+					}
+				}
+				Piece = FString::Join(Best, TEXT("\n"));
+			}
+			Wrapped += Piece + (L + 1 < Lines.Num() ? TEXT("\n") : TEXT(""));
+		}
+	}
 	const FTransform Transform(FRotator(0.0f, Yaw, 0.0f), Location);
 	ATextRenderActor* Actor = World->SpawnActorDeferred<ATextRenderActor>(ATextRenderActor::StaticClass(), Transform);
 	if (!Actor)
@@ -698,52 +813,224 @@ ATextRenderActor* ADCCArcadeArena::Sign(const FVector& Location, float Yaw, cons
 		return nullptr;
 	}
 	Actor->SetReplicates(false);
-	if (UTextRenderComponent* Render = Actor->GetTextRender())
+	UTextRenderComponent* Render = Actor->GetTextRender();
+	if (Render)
 	{
-		Render->SetText(FText::FromString(Text));
+		Render->SetText(FText::FromString(Wrapped));
 		Render->SetTextRenderColor(Colour);
 		Render->SetHorizontalAlignment(EHTA_Center);
 		Render->SetVerticalAlignment(EVRTA_TextCenter);
 		Render->SetWorldSize(Size);
-	}
-	Actor->FinishSpawning(Transform);
-	(BlockSink ? *BlockSink : LocalActors).Add(Actor);
-	// The board: weathered and dark, a little bigger than the text, just behind it (text faces along its own +X).
-	if (bBoard)
-	{
-		int32 Lines = 1;
-		int32 Longest = 0, Run = 0;
-		for (const TCHAR C : Text)
+		// Letters glow softly instead of taking the scene's light, so a sign facing away from the sun or into a dark
+		// tunnel reads the same as one in full light (they went grey and muddy before). Kept low: the mine and the
+		// cavern pin their exposure, and a strong glow there blazes.
+		static TWeakObjectPtr<UMaterialInterface> GlowText;
+		if (!GlowText.IsValid())
 		{
-			if (C == TEXT('\n')) { ++Lines; Run = 0; continue; }
-			Longest = FMath::Max(Longest, ++Run);
+			GlowText = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DCC/Sets/Venue/Backdrops/M_FiveOneText.M_FiveOneText"));
 		}
-		const float Width = Longest * Size * 0.56f + Size * 1.2f;
-		const float Height = Lines * Size * 1.15f + Size * 0.8f;
-		const FVector Back = FRotator(0.0f, Yaw, 0.0f).Vector();
-		// Set back in proportion to the text, so a title's board and its subtitle's board never share a plane (no flicker
-		// where stacked signs overlap; they read as one panel).
-		const FVector BoardAt = Location - Back * (3.0f + Size * 0.06f);
-		Block(BoardAt, FVector(4.0f, Width, Height), FLinearColor(0.07f, 0.055f, 0.045f), Yaw, false);
-		// Standing free? Then it stands on two posts down to whatever is below, rather than hanging in the air. A board
-		// already against a wall or resting on something finds the ground close and gets none.
-		const FVector Bottom = BoardAt - Back * 6.0f - FVector(0.0f, 0.0f, Height * 0.5f);
-		FHitResult Hit;
-		FCollisionQueryParams Params(SCENE_QUERY_STAT(DCCSignPosts), false);
-		FHitResult Wall;
-		const bool bOnWall = World->LineTraceSingleByChannel(Wall, BoardAt, BoardAt - Back * 80.0f, ECC_WorldStatic, Params);
-		if (!bOnWall && World->LineTraceSingleByChannel(Hit, Bottom, Bottom - FVector(0.0f, 0.0f, 1500.0f), ECC_WorldStatic, Params) && Hit.Distance > 25.0f)
+		if (UMaterialInterface* Mat = GlowText.Get())
 		{
-			const FVector Side = FRotator(0.0f, Yaw + 90.0f, 0.0f).Vector();
-			const float Post = Hit.Distance + Height * 0.6f;
-			for (const float S : { -1.0f, 1.0f })
+			if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Mat, Actor))
 			{
-				const FVector Foot = Bottom + Side * S * (Width * 0.5f - 12.0f);
-				Block(FVector(Foot.X, Foot.Y, Hit.ImpactPoint.Z + Post * 0.5f), FVector(9.0f, 9.0f, Post), FLinearColor(0.045f, 0.035f, 0.03f), Yaw, false);
+				Mid->SetScalarParameterValue(TEXT("Glow"), 1.0f);
+				Render->SetTextMaterial(Mid);
 			}
 		}
 	}
+	Actor->FinishSpawning(Transform);
+	(BlockSink ? *BlockSink : LocalActors).Add(Actor);
+	if (!bBoard)
+	{
+		return Actor;
+	}
+
+	// The plaque: sized to the text as it actually renders (falls back to a letter-count guess), a dark panel, a thin
+	// frame in a dimmed shade of the text colour, and a brighter bar along the top. Text faces along its own +X.
+	int32 Lines = 1, Longest = 0, Run = 0;
+	for (const TCHAR C : Wrapped)
+	{
+		if (C == TEXT('\n')) { ++Lines; Run = 0; continue; }
+		Longest = FMath::Max(Longest, ++Run);
+	}
+	float TextW = Longest * Size * 0.56f;
+	float TextH = Lines * Size * 1.15f;
+	if (Render)
+	{
+		const FVector Measured = Render->GetTextLocalSize();
+		if (Measured.Y > 1.0f && Measured.Z > 1.0f)
+		{
+			TextW = Measured.Y;
+			TextH = Measured.Z;
+		}
+	}
+	const float Pad = Size * 0.55f;
+	const float Width = TextW + Pad * 2.0f;
+	const float Height = TextH + Pad * 1.3f;
+	const FVector Back = FRotator(0.0f, Yaw, 0.0f).Vector();
+	const FVector Side = FRotator(0.0f, Yaw + 90.0f, 0.0f).Vector();
+	// Set back in proportion to the text, so a title's board and its subtitle's board never share a plane (no flicker
+	// where stacked signs overlap; they read as one panel).
+	const FVector BoardAt = Location - Back * (4.0f + Size * 0.06f);
+	Block(BoardAt, FVector(4.0f, Width, Height), FLinearColor(0.035f, 0.032f, 0.04f), Yaw, false);
+	const FLinearColor Ink = FLinearColor(Colour);
+	const FLinearColor Trim = Ink * 0.35f + FLinearColor(0.02f, 0.02f, 0.02f);
+	const float Bar = FMath::Clamp(Size * 0.07f, 1.5f, 6.0f);
+	const FVector FrameAt = BoardAt + Back * 2.5f;
+	for (const float S : { -1.0f, 1.0f })
+	{
+		Block(FrameAt + Side * S * (Width * 0.5f - Bar * 0.5f), FVector(1.5f, Bar, Height), Trim, Yaw, false);
+		Block(FrameAt + FVector(0.0f, 0.0f, S * (Height * 0.5f - Bar * 0.5f)), FVector(1.5f, Width, Bar), S > 0.0f ? Ink * 0.8f : Trim, Yaw, false);
+	}
+	// Standing free? Then it stands on two posts down to whatever is below, rather than hanging in the air. A board
+	// already against a wall or resting on something finds the ground close and gets none.
+	const FVector Bottom = BoardAt - Back * 6.0f - FVector(0.0f, 0.0f, Height * 0.5f);
+	FHitResult Hit;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(DCCSignPosts), false);
+	FHitResult Wall;
+	const bool bOnWall = World->LineTraceSingleByChannel(Wall, BoardAt, BoardAt - Back * 80.0f, ECC_WorldStatic, Params);
+	if (!bOnWall && World->LineTraceSingleByChannel(Hit, Bottom, Bottom - FVector(0.0f, 0.0f, 1500.0f), ECC_WorldStatic, Params) && Hit.Distance > 25.0f)
+	{
+		const float Post = Hit.Distance + Height * 0.6f;
+		for (const float S : { -1.0f, 1.0f })
+		{
+			const FVector Foot = Bottom + Side * S * (Width * 0.5f - 12.0f);
+			Block(FVector(Foot.X, Foot.Y, Hit.ImpactPoint.Z + Post * 0.5f), FVector(9.0f, 9.0f, Post), FLinearColor(0.045f, 0.035f, 0.03f), Yaw, false);
+		}
+	}
 	return Actor;
+}
+
+namespace DCCGloom
+{
+	TArray<TWeakObjectPtr<UPostProcessComponent>> Pinned[2];
+	void Repin(int32 Kind, float Ev)
+	{
+		for (const TWeakObjectPtr<UPostProcessComponent>& W : Pinned[Kind])
+		{
+			if (UPostProcessComponent* Post = W.Get())
+			{
+				Post->Settings.AutoExposureMinBrightness = Ev;
+				Post->Settings.AutoExposureMaxBrightness = Ev;
+			}
+		}
+	}
+	// EV100: lower is a brighter picture. Repo Rally's night city is -0.5.
+	TAutoConsoleVariable<float> CVarCenter(TEXT("DCC.CenterExposure"), -2.5f, TEXT("The Center cavern's pinned exposure, EV100 (lower is brighter)."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Repin(0, Var->GetFloat()); }), ECVF_Default);
+	TAutoConsoleVariable<float> CVarMine(TEXT("DCC.MineExposure"), -1.0f, /* darker since 2026-12-03 (was -2.0): carry a torch */ TEXT("The mine tunnels' pinned exposure, EV100 (lower is brighter)."),
+		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Repin(1, Var->GetFloat()); }), ECVF_Default);
+}
+
+void ADCCArcadeArena::CastShadowsSince(int32 Mark)
+{
+	TArray<TObjectPtr<AActor>>& Sink = BlockSink ? *BlockSink : LocalActors;
+	for (int32 i = FMath::Max(0, Mark); i < Sink.Num(); ++i)
+	{
+		if (AActor* Actor = Sink[i].Get())
+		{
+			TArray<UStaticMeshComponent*> Meshes;
+			Actor->GetComponents<UStaticMeshComponent>(Meshes);
+			for (UStaticMeshComponent* Mesh : Meshes)
+			{
+				Mesh->SetCastShadow(true);
+				Mesh->bCastFarShadow = false;
+			}
+		}
+	}
+}
+
+void ADCCArcadeArena::GloomPinned(const FBox& Box, int32 Kind, float Bloom, float Vignette, float Priority)
+{
+	const int32 Before = LocalActors.Num() + (BlockSink ? BlockSink->Num() : 0);
+	Gloom(Box, 0.0f, Bloom, Vignette, Priority);
+	TArray<TObjectPtr<AActor>>& Sink = BlockSink ? *BlockSink : LocalActors;
+	if (Sink.Num() == 0 || LocalActors.Num() + (BlockSink ? BlockSink->Num() : 0) == Before)
+	{
+		return;
+	}
+	if (UPostProcessComponent* Post = Sink.Last() ? Sink.Last()->FindComponentByClass<UPostProcessComponent>() : nullptr)
+	{
+		const float Ev = (Kind == 0 ? DCCGloom::CVarCenter : DCCGloom::CVarMine).GetValueOnGameThread();
+		Post->Settings.bOverride_AutoExposureMinBrightness = true;
+		Post->Settings.AutoExposureMinBrightness = Ev;
+		Post->Settings.bOverride_AutoExposureMaxBrightness = true;
+		Post->Settings.AutoExposureMaxBrightness = Ev;
+		DCCGloom::Pinned[FMath::Clamp(Kind, 0, 1)].Add(Post);
+	}
+}
+
+void ADCCArcadeArena::Gloom(const FBox& Box, float ExposureBias, float Bloom, float Vignette, float Priority)
+{
+	UWorld* World = GetWorld();
+	if (!World || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	AActor* Actor = World->SpawnActor<AActor>(AActor::StaticClass(), FTransform(Box.GetCenter()), Params);
+	if (!Actor)
+	{
+		return;
+	}
+	// A post-process component takes its bounds from the shape it is attached to.
+	UBoxComponent* Shape = NewObject<UBoxComponent>(Actor);
+	Shape->SetBoxExtent(Box.GetExtent());
+	// A post-process component asks its shape how far the camera is from its collision, so the shape needs a body: query
+	// only, ignoring every channel (with no collision at all it reads as "outside" everywhere and does nothing).
+	Shape->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	Shape->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Shape->SetGenerateOverlapEvents(false);
+	Shape->SetCanEverAffectNavigation(false);
+	Shape->SetHiddenInGame(true);
+	Actor->SetRootComponent(Shape);
+	Shape->RegisterComponent();
+	Actor->SetActorLocation(Box.GetCenter());
+	UPostProcessComponent* Post = NewObject<UPostProcessComponent>(Actor);
+	Post->SetupAttachment(Shape);
+	Post->bUnbound = false;
+	Post->BlendRadius = 400.0f;
+	Post->BlendWeight = 1.0f;
+	Post->Priority = Priority;
+	Post->Settings.bOverride_AutoExposureBias = true;
+	Post->Settings.AutoExposureBias = ExposureBias;
+	Post->Settings.bOverride_BloomIntensity = true;
+	Post->Settings.BloomIntensity = Bloom;
+	Post->Settings.bOverride_VignetteIntensity = true;
+	Post->Settings.VignetteIntensity = Vignette;
+	Post->RegisterComponent();
+	(BlockSink ? *BlockSink : LocalActors).Add(Actor);
+}
+
+void ADCCArcadeArena::Haze(const FVector& Center, const FVector& Radii, const FLinearColor& Albedo, float Density, const FLinearColor& Emissive)
+{
+	UWorld* World = GetWorld();
+	if (!World || GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	const float Base = ULocalFogVolumeComponent::GetBaseVolumeSize();
+	ALocalFogVolume* Fog = World->SpawnActor<ALocalFogVolume>(ALocalFogVolume::StaticClass(), FTransform(FRotator::ZeroRotator, Center, Radii / Base), Params);
+	if (!Fog)
+	{
+		return;
+	}
+	if (ULocalFogVolumeComponent* Comp = Fog->FindComponentByClass<ULocalFogVolumeComponent>())
+	{
+		Comp->SetMobility(EComponentMobility::Movable);
+		Comp->SetRadialFogExtinction(Density);
+		Comp->SetHeightFogExtinction(Density * 1.6f);
+		Comp->SetHeightFogFalloff(600.0f);
+		Comp->SetHeightFogOffset(-0.4f);
+		Comp->SetFogAlbedo(Albedo);
+		Comp->SetFogEmissive(Emissive);
+		Comp->SetFogPhaseG(0.35f);
+	}
+	Fog->SetActorScale3D(Radii / Base);
+	(BlockSink ? *BlockSink : LocalActors).Add(Fog);
 }
 
 void ADCCArcadeArena::Light(const FVector& Location, const FLinearColor& Colour, float Intensity, float Radius)
@@ -846,4 +1133,104 @@ void ADCCArcadeArena::ApplyCharacterShade()
 	for (TActorIterator<ADCCCharacterBase> It(World); It; ++It) { Shade(*It); }
 	for (TActorIterator<ADCCDialogueNPC> It(World); It; ++It) { Shade(*It); }
 	for (TActorIterator<ADCCRallyThug> It(World); It; ++It) { Shade(*It); }
+}
+
+bool ADCCArcadeArena::GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const
+{
+	if (BossName.IsEmpty() || BossHealth < 0.0f)
+	{
+		return false;
+	}
+	Out.bActive = true;
+	Out.Kicker = TEXT("BOSS");
+	Out.Name = BossName;
+	Out.Fraction = FMath::Clamp(BossHealth, 0.0f, 1.0f);
+	Out.Accent = Accent;
+	Out.Marks = { 0.33f, 0.66f };
+	Out.bIntro = false;
+	Out.bTakesTopSlot = false; // the game's own status strip stays
+	return true;
+}
+
+
+bool DCCNoDamage::Active(const UWorld* World, const FVector& Where)
+{
+	if (!World)
+	{
+		return false;
+	}
+	for (TActorIterator<ADCCArcadeArena> It(const_cast<UWorld*>(World)); It; ++It)
+	{
+		return It->IsHarmlessAt(Where);
+	}
+	return false;
+}
+
+
+bool ADCCArcadeArena::SaveContinue()
+{
+	if (!HasAuthority() || !CanContinueLater())
+	{
+		return false;
+	}
+	return DCCContinue::Save(GetWorld(), ContinueGameId(), GetActorLocation(), ContinueElapsed());
+}
+
+bool ADCCArcadeArena::IsResuming()
+{
+	if (!bResumeChecked)
+	{
+		bResumeChecked = true;
+		const AGameModeBase* Mode = GetWorld() ? GetWorld()->GetAuthGameMode() : nullptr;
+		if (Mode && UGameplayStatics::HasOption(Mode->OptionsString, TEXT("Resume")) && DCCContinue::Load(ResumeState) && ResumeState.GameId == ContinueGameId())
+		{
+			bResuming = true;
+			// Rivals who died before the break stay dead (the ledger outlives a level load, but not an app restart).
+			if (UGameInstance* GI = GetGameInstance())
+			{
+				if (UDCCPopulationSubsystem* Population = GI->GetSubsystem<UDCCPopulationSubsystem>())
+				{
+					Population->SetRivalDead(ResumeState.DeadRivals);
+				}
+			}
+			UE_LOG(LogTemp, Log, TEXT("[DCC Continue] resuming %s at %.0f s, %d players"), *ResumeState.GameId.ToString(), ResumeState.Elapsed, ResumeState.Players.Num());
+		}
+	}
+	return bResuming;
+}
+
+void ADCCArcadeArena::TickResume()
+{
+	if (!IsResuming())
+	{
+		return;
+	}
+	if (ResumeStartedAt < 0.0)
+	{
+		ResumeStartedAt = ServerTime();
+	}
+	if (ServerTime() - ResumeStartedAt > 40.0)
+	{
+		return; // anyone who joins later than this just starts where the floor starts
+	}
+	for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
+	{
+		if (!It->IsPlayerControlled() || !It->IsAlive())
+		{
+			continue;
+		}
+		const FString Key = DCCSave::SaveKeyFor(*It);
+		const int32 At = ResumeState.IndexOf(Key);
+		if (At == INDEX_NONE || ResumePlaced.Contains(Key) || ServerTime() - ResumeStartedAt < 1.5)
+		{
+			continue;
+		}
+		ResumePlaced.Add(Key);
+		It->TeleportTo(GetActorLocation() + ResumeState.Spots[At] + FVector(0, 0, 20.0f), FRotator(0.0f, ResumeState.Yaws[At], 0.0f), false, true);
+		It->ForgetFall(2.0);
+		if (It->Wallet)
+		{
+			It->Wallet->Tell(TEXT("Back where you left off."));
+		}
+	}
 }

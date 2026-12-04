@@ -5,8 +5,15 @@
 #include "Characters/DCCAllyCharacters.h"
 #include "Characters/DCCCharacterBase.h"
 #include "GameFramework/PlayerState.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
 #include "UI/DCCDamageSkins.h"
+
+// Everything a player deals is green until they buy a damage skin (2026-11-29, Zoe: "make player inflicted damage numbers
+// green from the start just so we can tell things apart"; Marcel could not tell his own from the rest). The old per-player
+// colours (DCCDamageSkins::PlayerColour) are behind this switch: dcc.DamageColourByPlayer 1.
+static TAutoConsoleVariable<int32> CVarDamageColourByPlayer(TEXT("dcc.DamageColourByPlayer"), 0,
+	TEXT("1: damage numbers come out in each player's own colour. 0 (default): every player's are green."));
 
 #include "Components/TextRenderComponent.h"
 #include "Engine/World.h"
@@ -127,7 +134,8 @@ void ADCCFloatingText::ApplyStyle(const ADCCCharacterBase* Dealer, int32 Amount)
 	const APlayerController* Local = GEngine ? GEngine->GetFirstLocalPlayerController(GetWorld()) : nullptr;
 	const bool bMine = Local && Player && Local->GetPawn() == Player;
 	const bool bAlly = Player == nullptr;
-	BaseColor = DCCDamageSkins::PlayerColour(OwnerName) * (bAlly ? 0.75f : 1.0f);
+	const FLinearColor Green(0.30f, 1.0f, 0.08f); // a hot lime, so it reads apart from the teal of a heal
+	BaseColor = (CVarDamageColourByPlayer.GetValueOnGameThread() != 0 ? DCCDamageSkins::PlayerColour(OwnerName) : Green) * (bAlly ? 0.75f : 1.0f);
 	BaseColor.A = 1.0f;
 	BaseSize = (bMine ? 62.0f : 52.0f) * (bAlly ? 0.85f : 1.0f);
 	FString Shown = FText::AsNumber(Amount).ToString();
@@ -186,11 +194,12 @@ ADCCFloatingText* ADCCFloatingText::Spawn(
 	const int32 Magnitude = FMath::Abs(Delta);
 
 	// Colour carries who it happened to, which is the thing that is hard to read
-	// in a five-player fight: red means one of us is being hurt, white means we
-	// are hurting something, green is always good news.
+	// in a five-player fight: red means one of us is being hurt, green is a player
+	// hurting something (ApplyStyle), white is anything else hurting something, and a
+	// heal is teal with a plus (it was green until player damage took that, 2026-11-29).
 	if (bHealing)
 	{
-		Ticker->BaseColor = FLinearColor(0.25f, 1.0f, 0.35f);
+		Ticker->BaseColor = FLinearColor(0.25f, 0.95f, 0.95f);
 	}
 	else if (bOnCrawler)
 	{
@@ -201,7 +210,7 @@ ADCCFloatingText* ADCCFloatingText::Spawn(
 		Ticker->BaseColor = FLinearColor(1.0f, 0.95f, 0.8f);
 	}
 
-	Ticker->Text->SetText(FText::AsNumber(Magnitude));
+	Ticker->Text->SetText(bHealing ? FText::FromString(TEXT("+") + FText::AsNumber(Magnitude).ToString()) : FText::AsNumber(Magnitude));
 	Ticker->Text->SetTextRenderColor(Ticker->BaseColor.ToFColor(true));
 
 	// Heals read smaller than damage so a big hit still dominates the screen.

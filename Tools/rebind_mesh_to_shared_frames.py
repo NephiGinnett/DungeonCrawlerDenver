@@ -48,12 +48,17 @@ for o in bpy.context.selected_objects:
 arm.select_set(True)
 bpy.ops.object.mode_set(mode='EDIT')
 changed = 0
+# Every joint and length first, and every bone disconnected, before any bone turns (2026-11-29): a connected child's
+# start is its parent's end, so re-aiming a parent dragged the child's joint with it (Hiss's elbows ended up 1.1 m out
+# to the side). Meshy's own files have unconnected bones, which is why the crawlers never showed it.
+heads = {eb.name: (eb.head.copy(), eb.length) for eb in arm.data.edit_bones}
+for eb in arm.data.edit_bones:
+    eb.use_connect = False
 for eb in arm.data.edit_bones:
     r = ref_rot.get(eb.name)
     if r is None:
         continue
-    eb.use_connect = False
-    head, length = eb.head.copy(), eb.length
+    head, length = heads[eb.name]
     m = r.to_4x4()
     m.translation = head
     eb.matrix = m          # sets head + orientation (Y axis = bone direction, roll from X/Z)

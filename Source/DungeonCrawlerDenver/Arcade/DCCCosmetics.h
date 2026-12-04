@@ -62,4 +62,7 @@ namespace DCCCosmetics
 		int32 Price = 0;
 	};
 	const TArray<FBoothWeapon>& BoothWeapons();
+
+	/** Potions the prize counter sells for tickets (2026-12-03). Rows in DT_DCCConsumables; they go in the pack. */
+	const TArray<FBoothWeapon>& CounterPotions();
 }

@@ -15,6 +15,10 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 #include "Sound/SoundBase.h"
+#include "FileMediaSource.h"
+#include "HAL/FileManager.h"
+#include "MediaPlayer.h"
+#include "MediaTexture.h"
 
 ADCCWallTV::ADCCWallTV()
 {
@@ -28,6 +32,8 @@ ADCCWallTV::ADCCWallTV()
 	Screen->SetupAttachment(RootComponent);
 	Caption = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Caption"));
 	Caption->SetupAttachment(RootComponent);
+	Ticker = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ticker"));
+	Ticker->SetupAttachment(RootComponent);
 }
 
 void ADCCWallTV::ApplyColour(UStaticMeshComponent* Mesh, const FLinearColor& Colour)
@@ -77,8 +83,99 @@ void ADCCWallTV::BeginPlay()
 		Caption->SetTextRenderColor(FColor(190, 230, 255));
 		Caption->SetText(FText::FromString(TEXT("STAND BY")));
 	}
+	StartVideo();
 	LoadLines();
 	NextSwap = 1.0f;
+}
+
+namespace
+{
+	// Match callouts, not Safe Room news. Tower defense used to publish these through the
+	// same ticker the casino screens read, so a lockdown line kept playing over the tables.
+	bool IsMatchCallout(const FString& Line)
+	{
+		return Line.Contains(TEXT("LOCKDOWN"))
+			|| Line.Contains(TEXT("Siege wave"))
+			|| Line.Contains(TEXT("side door"))
+			|| Line.Contains(TEXT("The wall"));
+	}
+}
+
+void ADCCWallTV::StartVideo()
+{
+	// Footage only where someone is looking: a dedicated server draws nothing.
+	if (!GetWorld() || GetWorld()->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	const FString Dir = FPaths::ProjectContentDir() / TEXT("Movies/TV");
+	TArray<FString> Found;
+	IFileManager::Get().FindFiles(Found, *(Dir / TEXT("*.mp4")), true, false);
+	for (const FString& Name : Found)
+	{
+		Clips.Add(FPaths::ConvertRelativePathToFull(Dir / Name));
+	}
+	UMaterialInterface* ScreenMat = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/DCC/TV/M_TVScreen.M_TVScreen"));
+	UStaticMesh* Plane = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Plane.Plane"));
+	if (Clips.IsEmpty() || !ScreenMat || !Plane || !Screen)
+	{
+		return; // the old dark screen and caption
+	}
+	Clips.Sort();
+	// Each TV starts on a different clip, so a wall of them is not a mirror.
+	ClipIndex = static_cast<int32>(GetTypeHash(GetActorLocation().ToString()) % static_cast<uint32>(Clips.Num()));
+
+	Player = NewObject<UMediaPlayer>(this);
+	Player->PlayOnOpen = true;
+	Player->SetLooping(false);
+	VideoTexture = NewObject<UMediaTexture>(this);
+	VideoTexture->AutoClear = true;
+	VideoTexture->SetMediaPlayer(Player);
+	VideoTexture->UpdateResource();
+	Source = NewObject<UFileMediaSource>(this);
+
+	// The screen: a plane facing out of the TV (+X), 16:9, just in front of the bezel.
+	Screen->SetStaticMesh(Plane);
+	Screen->SetRelativeLocation(FVector(7.0f, 0.0f, 0.0f));
+	// The plane's U runs along its X and V along its Y: X to the viewer's right (-Y seen from in front), Y down.
+	Screen->SetRelativeRotation(FRotationMatrix::MakeFromXZ(FVector(0.0f, -1.0f, 0.0f), FVector(1.0f, 0.0f, 0.0f)).Rotator());
+	Screen->SetRelativeScale3D(FVector(1.70f, 0.95f, 1.0f));
+	if (UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(ScreenMat, Screen))
+	{
+		Mid->SetTextureParameterValue(TEXT("Video"), VideoTexture);
+		Mid->SetScalarParameterValue(TEXT("Brightness"), 1.1f);
+		Screen->SetMaterial(0, Mid);
+	}
+	// The news becomes a ticker strip across the bottom of the picture.
+	if (Ticker)
+	{
+		if (UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")))
+		{
+			Ticker->SetStaticMesh(Cube);
+			Ticker->SetRelativeLocation(FVector(8.0f, 0.0f, -40.0f));
+			Ticker->SetRelativeScale3D(FVector(0.01f, 1.70f, 0.15f));
+			Ticker->SetCollisionProfileName(TEXT("NoCollision"));
+			ApplyColour(Ticker, FLinearColor(0.01f, 0.01f, 0.015f));
+		}
+	}
+	if (Caption)
+	{
+		Caption->SetRelativeLocation(FVector(10.0f, 0.0f, -40.0f));
+		Caption->SetWorldSize(9.0f);
+	}
+	PlayNextClip();
+}
+
+void ADCCWallTV::PlayNextClip()
+{
+	if (!Player || !Source || Clips.IsEmpty())
+	{
+		return;
+	}
+	ClipIndex = (ClipIndex + 1) % Clips.Num();
+	Source->SetFilePath(Clips[ClipIndex]);
+	Player->OpenSource(Source);
+	VideoCheck = 3.0f; // give it time to open before asking whether it is playing
 }
 
 void ADCCWallTV::LoadLines()
@@ -113,6 +210,18 @@ void ADCCWallTV::LoadLines()
 void ADCCWallTV::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	if (Player)
+	{
+		VideoCheck -= DeltaSeconds;
+		if (VideoCheck <= 0.0f)
+		{
+			VideoCheck = 1.0f;
+			if (!Player->IsPlaying() && !Player->IsPreparing())
+			{
+				PlayNextClip();
+			}
+		}
+	}
 	UWorld* World = GetWorld();
 	ADCCArcadeArena* Arena = nullptr;
 	if (World)
@@ -121,6 +230,16 @@ void ADCCWallTV::Tick(float DeltaSeconds)
 		{
 			Arena = *It;
 			break;
+		}
+	}
+	if (Arena && Arena->HasAuthority())
+	{
+		for (int32 i = Arena->NewsLines.Num() - 1; i >= 0; --i)
+		{
+			if (IsMatchCallout(Arena->NewsLines[i]))
+			{
+				Arena->NewsLines.RemoveAt(i);
+			}
 		}
 	}
 	if (Arena && Arena->HasAuthority() && !bPushedNews)
@@ -137,15 +256,20 @@ void ADCCWallTV::Tick(float DeltaSeconds)
 			{
 				for (const TSharedPtr<FJsonValue>& Value : *Arr)
 				{
-					if (Value.IsValid())
+					const FString Saved = Value.IsValid() ? Value->AsString() : FString();
+					if (!Saved.IsEmpty() && !IsMatchCallout(Saved))
 					{
-						Arena->AddNews(Value->AsString());
+						Arena->AddNews(Saved);
 					}
 				}
 			}
 		}
 	}
 
+	if (Caption && IsMatchCallout(Caption->Text.ToString()))
+	{
+		NextSwap = 0.0f;
+	}
 	NextSwap -= DeltaSeconds;
 	if (NextSwap > 0.0f || !Caption)
 	{
@@ -158,7 +282,10 @@ void ADCCWallTV::Tick(float DeltaSeconds)
 	{
 		for (const FString& News : Arena->NewsLines)
 		{
-			Show.Add(News);
+			if (!IsMatchCallout(News))
+			{
+				Show.Add(News);
+			}
 		}
 	}
 	if (Show.IsEmpty())

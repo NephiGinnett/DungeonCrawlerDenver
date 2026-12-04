@@ -1,7 +1,8 @@
 {
   "TenderiserMallet": {
     "Rarity": "Bronze",
-    "WeaponSkillId": "Club"
+    "WeaponSkillId": "Club",
+    "WeaponDamageType": "Bludgeoning"
   },
   "ChefsKnife": {
     "Rarity": "Bronze",
@@ -34,7 +35,8 @@
   },
   "CastIronSkillet": {
     "Rarity": "Silver",
-    "WeaponSkillId": "ImprovisedWeapons"
+    "WeaponSkillId": "ImprovisedWeapons",
+    "WeaponDamageType": "Bludgeoning"
   },
   "FireAxe": {
     "Rarity": "Silver",
@@ -55,7 +57,8 @@
     "WeaponSkillId": "ImprovisedWeapons"
   },
   "FlareGunEmergency": {
-    "Rarity": "Silver"
+    "Rarity": "Silver",
+    "WeaponDamageType": "Fire"
   },
   "SeveranceCheckUncashed": {
     "Rarity": "Silver"

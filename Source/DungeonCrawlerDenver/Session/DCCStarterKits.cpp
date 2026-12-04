@@ -40,6 +40,13 @@ namespace DCCStarterKits
 		return Key.IsEmpty() ? 0 : FMath::RoundToInt(DCCProfile::GetForKey(Key, TEXT("Dungeon"), TEXT("StarterKit"), 0.0f));
 	}
 
+	EDCCLootBoxTier BoxFor(const ADCCCharacterBase* Crawler)
+	{
+		const int32 Chosen_ = Chosen(Crawler); // 0 none, else index + 1
+		const int32 Index = Chosen_ > 0 ? Chosen_ - 1 : 6;
+		return static_cast<EDCCLootBoxTier>(static_cast<int32>(EDCCLootBoxTier::Brawler) + FMath::Clamp(Index, 0, 6));
+	}
+
 	bool Grant(ADCCCharacterBase* Crawler, int32 Index)
 	{
 		if (!Crawler || !Crawler->HasAuthority() || !All().IsValidIndex(Index) || Chosen(Crawler) != 0)

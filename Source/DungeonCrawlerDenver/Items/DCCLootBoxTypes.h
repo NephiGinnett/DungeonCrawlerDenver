@@ -38,6 +38,17 @@ enum class EDCCLootBoxTier : uint8
 	Legendary UMETA(DisplayName = "Legendary"),
 	Celestial UMETA(DisplayName = "Celestial"),
 
+	// Class kits (2026-11-29): one box per basic class, in the order of DCCBasicClasses::All(). Not a rarity: they sit
+	// after Celestial only so they share the box counts, the lineup and the opening screen. Each has its own row in
+	// DT_DCCLootBoxTables (named by these identifiers) holding gear and boons that class can use.
+	Brawler    UMETA(DisplayName = "Brawler Kit"),
+	Tank       UMETA(DisplayName = "Tank Kit"),
+	Caster     UMETA(DisplayName = "Caster Kit"),
+	Healer     UMETA(DisplayName = "Healer Kit"),
+	Ranger     UMETA(DisplayName = "Ranger Kit"),
+	Warden     UMETA(DisplayName = "Warden Kit"),
+	Generalist UMETA(DisplayName = "Walker Kit"),
+
 	MAX       UMETA(Hidden)
 };
 

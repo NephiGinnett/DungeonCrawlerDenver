@@ -709,8 +709,15 @@ void ADCCArcadeRing::EndTournament(int32 WinnerSeed)
 			}
 			DCCNews::Post(GetWorld(), FString::Printf(TEXT("%s is CHAMPION OF THE RING."), *State->GetPlayerName()));
 		}
+		// The only way to get the belt (it is in no loot box). It lands at the champion's feet.
+		FDCCRolledLoot Belt;
+		Belt.PickupClass = ADCCPickup_Equipment::StaticClass();
+		Belt.EquipmentItemId = TEXT("UndisputedTitleBelt");
+		const APawn* ChampionPawn = PC ? PC->GetPawn() : nullptr;
+		DCCLoot::SpawnRolledLoot(GetWorld(), Belt,
+			(ChampionPawn ? ChampionPawn->GetActorLocation() : GetActorLocation()) + FVector(0, 150, 20), nullptr);
 		Multicast_Announce(TEXT("Win"));
-		StatusLines = { TEXT("CHAMPION OF THE RING."), TEXT("750 tickets.") };
+		StatusLines = { TEXT("CHAMPION OF THE RING."), TEXT("750 tickets and the Undisputed Title Belt.") };
 	}
 	else
 	{

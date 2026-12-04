@@ -172,3 +172,24 @@ FText UDCCPopulationSubsystem::BuildPopulationAnnouncement()
 
 	return FText::GetEmpty();
 }
+
+
+void UDCCPopulationSubsystem::RecordRivalFate(int32 Code, const FString& Name, bool bSurvived, const FString& Cause)
+{
+	if (Code <= 0)
+	{
+		return;
+	}
+	if (bSurvived)
+	{
+		RivalDead.Remove(Code);
+		RivalSurvivors.AddUnique(Code);
+	}
+	else
+	{
+		RivalSurvivors.Remove(Code);
+		RivalDead.Add(Code);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Ledger] %s (%d): %s. %s (%d survivors, %d dead)"), *Name, Code, bSurvived ? TEXT("survived") : TEXT("died"), *Cause,
+		RivalSurvivors.Num(), RivalDead.Num());
+}

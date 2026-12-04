@@ -10,7 +10,7 @@ struct FSlateBrush;
  *
  * One place for the three looks the CHARACTER sheet introduced, so the sheet, the Canvas HUD (drawn through Slate by
  * UI/DCCHudPaint) and the subtitles all agree. The look is the SETTINGS > STYLE choice, saved as DCCUi.Style in
- * GameUserSettings: 0 SYSTEM GLASS, 1 NEON ARCADE, 2 BROADCAST.
+ * GameUserSettings: 0 SYSTEM GLASS, 1 NEON ARCADE, 2 BROADCAST, 3 STEEL (the default since 2026-11-28).
  *
  * Fonts are the OFL files in Content/DCC/UI/Fonts, loaded from disk (staged by DefaultGame.ini).
  */
@@ -33,7 +33,7 @@ namespace DCCLook
 		bool bSlantBars;         // TV-style hard bars rather than rounded glass
 	};
 
-	/** 0 SYSTEM GLASS, 1 NEON ARCADE, 2 BROADCAST. */
+	/** 0 SYSTEM GLASS, 1 NEON ARCADE, 2 BROADCAST, 3 STEEL. */
 	DUNGEONCRAWLERDENVER_API int32 Index();
 	DUNGEONCRAWLERDENVER_API void Set(int32 Look);
 	DUNGEONCRAWLERDENVER_API const FLook& Get();

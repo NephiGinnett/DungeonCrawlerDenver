@@ -121,6 +121,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dialogue")
 	virtual void SayNextLine();
 
+	/** A player chose Talk (the E menu). Usually the same as SayNextLine; an NPC can treat a deliberate Talk differently from
+	 *  someone walking up (Hiss's BOYTHROB event starts only from a Talk). */
+	virtual void PlayerTalk() { SayNextLine(); }
+
 	/** Everything this speaker has left to say, in table order. */
 	UFUNCTION(BlueprintCallable, Category = "Dialogue")
 	void GetRemainingLines(TArray<FDCCDialogueLine>& OutLines) const;
@@ -153,7 +157,85 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Dialogue")
 	virtual void TryPlayerInteract(ADCCCharacterBase* Interactor);
 
+	// ---- Targetable, like a crawler (2026-12-03, Zoe: "NPCs should be targetable. In Dungeon Crawler Carl a lot of the book
+	// is about it being wrong to choose who's valid as a target and who isn't. And later on it's implied that all the NPCs are
+	// living creatures and have just had their memories shortened.")
+	//
+	// Still not an ADCCCharacterBase (see the class comment): monsters and allies never pick an NPC as a target. Only a crawler
+	// who aims at one and swings, shoots, casts or throws can hurt them, by the same rules as hurting another crawler: nothing
+	// bleeds in the Safe Room. Hurt them and they, and everyone who saw it, remember you for the rest of the visit. Kill them and
+	// their pockets drop. They are back next time the place loads, with the gap where you were.
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	UPROPERTY(EditAnywhere, Category = "Dialogue|Body", meta = (ClampMin = "1"))
+	int32 MaxHealth = 30;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Dialogue|Body")
+	int32 Health = 30;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Dead, BlueprintReadOnly, Category = "Dialogue|Body")
+	bool bDead = false;
+
+	/** The System's own staff (Hiss). Hits land and do nothing; he finds it funny. */
+	UPROPERTY(EditAnywhere, Category = "Dialogue|Body")
+	bool bSystemProtected = false;
+
+	/** What they carry: DT_DCCEquipment rows. Filled by job when the server spawns them (DefaultPockets). */
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Dialogue|Body")
+	TArray<FName> Pockets;
+
+	UPROPERTY(Replicated, BlueprintReadOnly, Category = "Dialogue|Body")
+	int32 PocketGold = 0;
+
+	/** Player names this person will not deal with: they hurt someone here, robbed them, or were seen doing it. */
+	UPROPERTY(Replicated)
+	TArray<FString> WaryOf;
+
+	/** Player names that killed this person on an earlier visit. They do not remember. Not quite. */
+	UPROPERTY(Replicated)
+	TArray<FString> FaintlyRemembers;
+
+	bool IsDead() const { return bDead; }
+	bool IsWaryOf(const ADCCCharacterBase* Who) const;
+	FString GetSpeakerName() const;
+
+	/** Server. A crawler hit this person for Damage. */
+	void TakeHit(ADCCCharacterBase* By, int32 Damage);
+
+	/** Server. Someone tried their pockets. Returns the item taken, or NAME_None (caught or empty). */
+	FName PickPocket(ADCCCharacterBase* By, bool bSucceeded);
+
+	/** The living NPC under By's crosshair within Range (measured to the capsule's edge), or null. */
+	static ADCCDialogueNPC* FindUnderCrosshair(const ADCCCharacterBase* By, float Range);
+
+	/** Living NPCs in a radius (and a cone, if HalfAngleDeg < 180) around Origin. */
+	static void FindInArea(const UWorld* World, const FVector& Origin, const FVector& Forward, float Radius, float HalfAngleDeg,
+		TArray<ADCCDialogueNPC*>& Out);
+
+	/** A line made up on the spot, shown like a table line. This machine only. */
+	void SayLocal(const FString& Line);
+
+	/** Says a one-off line (not from the table), on every machine. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_Say(const FString& Line, FVector LookAt);
+
 protected:
+	UFUNCTION()
+	void OnRep_Dead();
+
+	/** Server: fill Pockets/PocketGold for this person's job. */
+	virtual void DefaultPockets();
+
+	/** Server: everyone nearby saw By do it. */
+	void Witnessed(ADCCCharacterBase* By, bool bKilled);
+
+	void Die(ADCCCharacterBase* By);
+
+
+	float ToppleAlpha = -1.0f;
+	bool bSaidDejaVu = false;
+	double LastColdLineAt = -100.0;
 	/** Mid-line, or in the pause after one. */
 	bool IsBusyTalking() const { return bSpeaking || LineTimeRemaining > 0.0f; }
 	UFUNCTION()
