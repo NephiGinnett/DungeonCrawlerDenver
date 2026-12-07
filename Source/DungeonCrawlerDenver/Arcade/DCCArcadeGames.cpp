@@ -1,4 +1,5 @@
 #include "Arcade/DCCArcadeGames.h"
+#include "Arcade/DCCBoombox.h"
 #include "Progression/DCCFloorTally.h"
 #include "Session/DCCContinue.h"
 #include "Progression/DCCPopulationSubsystem.h"
@@ -748,6 +749,10 @@ void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 			{
 				NextDenSong = Now + 3600.0;
 			}
+			if (CasinoSong.IsValid() && CasinoSong->IsPlaying())
+			{
+				CasinoSong->SetVolumeMultiplier(CasinoMusicVolume * DCCBoombox::MusicScale()); // silent under a boombox
+			}
 			if (!CasinoSong.IsValid() || !CasinoSong->IsPlaying())
 			{
 				if (USoundBase* Song = LoadObject<USoundBase>(nullptr, TEXT("/Game/Songs/Casino_Cascade.Casino_Cascade")))
@@ -772,7 +777,7 @@ void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 			}
 			if (DenSong.IsValid() && DenSong->IsPlaying())
 			{
-				DenSong->SetVolumeMultiplier(DenMusicVolume);
+				DenSong->SetVolumeMultiplier(DenMusicVolume * DCCBoombox::MusicScale()); // silent under a boombox
 			}
 			if (NextDenSong > Now + 60.0)
 			{
@@ -3029,7 +3034,9 @@ void ADCCArcadeClimb::SpawnTownsfolk()
 	struct FPlace { const TCHAR* Who; FVector At; float Yaw; };
 	const FVector C = FortCenter();
 	const FPlace Places[] = {
-		{ TEXT("Dusty"), C + FVector(-1000, 520, 100), 200.0f },  // by the gate
+		// By the gate, but 4 m from the torch barrel (TorchRackSpot): E within 2.3 m of the barrel takes a torch, so where he
+		// stood (half a metre from it) nobody could talk to him (Zoe, 2026-12-07; she checked he can be reached here).
+		{ TEXT("Dusty"), C + FVector(-1020, 900, 100), 330.0f },
 		{ TEXT("MaOre"), TradingPostBar().GetLocation() - TradingPostBar().GetRotation().GetForwardVector() * 82.0f + FVector(0, 0, 100),
 			float(TradingPostBar().Rotator().Yaw) },             // behind her bar, facing the customers (BuildFort)
 		{ TEXT("Gus"), C + FVector(250, -280, 100), 150.0f },     // at the campfire

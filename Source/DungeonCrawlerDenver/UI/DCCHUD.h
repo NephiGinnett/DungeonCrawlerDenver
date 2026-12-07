@@ -747,6 +747,7 @@ protected:
 	 * `Action` becomes the hit box name, prefixed so NotifyHitBoxClick can tell
 	 * panel buttons from achievement rows and menu tabs.
 	 */
+	void AdminText(const FString& Text, const FLinearColor& Colour, float X, float Y);
 	float DrawAdminButton(float X, float Y, float Width, const FString& Label,
 		const FString& Action, bool bHighlighted = false);
 
@@ -1100,6 +1101,11 @@ private:
 	float CachedViewportHeight = 720.0f;
 
 	bool bShowAdminPanel = false;
+	/** The DM panel's scroll, and the window its buttons and text are drawn in (outside it they are skipped). */
+	float AdminScroll = 0.0f;
+	float AdminScrollMax = 0.0f;
+	float AdminClipTop = -1.0e9f;
+	float AdminClipBottom = 1.0e9f;
 	EDCCAdminTab AdminTab = EDCCAdminTab::Self;
 
 	/** Paging for the skill list, which is far longer than one screen. */

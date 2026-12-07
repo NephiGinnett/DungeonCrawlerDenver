@@ -66,6 +66,13 @@ namespace DCCBoombox
 	 *  and asks for the trinket if the boombox is owned but the crawler has none. */
 	void TickWorn(ADCCCharacterBase* Crawler);
 
+	/** Client: 0 while this PC can hear a boombox up close (the wearer always can), else 1. Background music multiplies its
+	 *  volume by this (Zoe, 2026-12-07: "the background music needs to be muted while you have the boombox on"). */
+	float MusicScale();
+
+	/** Client: this PC's crawler sees a boss fight's HUD. Every boombox it can hear goes quiet until the fight ends. */
+	bool BossFightOn(const UWorld* World);
+
 	/** The crawler wears the Boombox trinket. */
 	bool IsWearing(const ADCCCharacterBase* Crawler);
 	/** The crawler has the Boombox trinket, worn or in the bag. */
@@ -135,6 +142,9 @@ private:
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<class UPointLightComponent> Glow;
 	float PulseClock = 0.0f;
+	/** A boss fight is on for this PC's crawler: the song is paused. */
+	bool bBossHush = false;
+	float BossCheckClock = 0.0f;
 
 	/** The song playing (a procedural wave fed from Song, looping). */
 	UPROPERTY(Transient)

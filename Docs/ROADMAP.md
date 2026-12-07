@@ -2937,4 +2937,10 @@ Built, tested and pushed in build 2026-12-07.1053 but not logged at the time; th
   in `BeginPlay` and right before `ApplyCrawlerLook` picks a body. Verified on the main menu: Scott and Vaughn wear `SK_*_New`.
   **Lesson:** to make code beat a Blueprint's saved component value, write it at use time, not in a constructor or PostInitProperties.
 - **Boombox verified:** the song decodes (Media Foundation) and plays; a new boombox starts within ~5 s of being worn.
+- **Late round before the push:** Sheriff Dusty stood half a metre from the torch barrel, and E within 2.3 m of it takes a torch
+  (`NearTorchRack` wins over talking), so nobody could talk to him; he now stands at fort +(-1020, 900), by the wagon (Zoe checked he can be reached). The boombox
+  pauses whenever this PC's crawler sees a boss panel (`DCCBoombox::BossFightOn`), and within 9 m of a playing one the Mountain,
+  Den and casino music drop to zero (`DCCBoombox::MusicScale`; a new music player should multiply by it too). The DM panel (F1)
+  scrolls with the wheel (`AdminScroll`, buttons and text outside its window are skipped), and the engine's F1-F5 view-mode keys
+  are removed in `DefaultInput.ini`: F1 also switched the screen to wireframe.
 - **Waiting on Zoe:** whether to re-import Scott and Vaughn at ~200k triangles (probably moot: the bodies were never the new ones).

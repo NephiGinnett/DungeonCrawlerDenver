@@ -1,4 +1,5 @@
 #include "Arcade/DCCClimbAmbience.h"
+#include "Arcade/DCCBoombox.h"
 #include "Characters/DCCSynthAudio.h"
 #include "Skills/DCCSkillComponent.h"
 #include "Skills/DCCSkillMilestones.h"
@@ -425,6 +426,11 @@ void FDCCClimbAmbience::Tick(ADCCArcadeClimb* Arena, float DeltaSeconds)
 		{
 			S.NextSong = Now + 600.0;
 		}
+	}
+
+	if (S.Song.IsValid() && S.Song->IsPlaying())
+	{
+		S.Song->SetVolumeMultiplier(0.3f * DCCBoombox::MusicScale()); // silent under a boombox (Zoe, 2026-12-07)
 	}
 
 	// --- rockfall: heard where it is, felt when it lands near you -------------------------

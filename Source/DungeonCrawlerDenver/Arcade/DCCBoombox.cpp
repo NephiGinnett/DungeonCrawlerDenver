@@ -1,6 +1,8 @@
 #include "Arcade/DCCBoombox.h"
 
 #include "Arcade/DCCWalletComponent.h"
+#include "Arcade/DCCArcadeArena.h"
+#include "Arcade/DCCBossPanel.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Characters/DCCSynthAudio.h"
 #include "Session/DCCIntegrity.h"
@@ -80,6 +82,9 @@ namespace DCCBoombox
 		{
 			return World ? World->GetFirstPlayerController() : nullptr;
 		}
+
+		/** Until when (FPlatformTime) background music stays down: a playing boombox near this PC's crawler pushes it on. */
+		double GMusicDownUntil = 0.0;
 
 		UDCCWalletComponent* LocalWallet(UWorld* World)
 		{
@@ -309,6 +314,30 @@ namespace DCCBoombox
 		}
 		// Owned but nowhere: the host hands a new one over (ServerUse).
 		Wallet->Server_Boombox(FString(), FString());
+	}
+
+	float MusicScale()
+	{
+		return FPlatformTime::Seconds() < GMusicDownUntil ? 0.0f : 1.0f;
+	}
+
+	bool BossFightOn(const UWorld* World)
+	{
+		const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		const APawn* Viewer = PC ? PC->GetPawn() : nullptr;
+		if (!Viewer)
+		{
+			return false;
+		}
+		for (TActorIterator<ADCCArcadeArena> It(const_cast<UWorld*>(World)); It; ++It)
+		{
+			FDCCBossPanel Panel;
+			if (It->GetBossPanel(Viewer, Panel) && Panel.bActive)
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	void TickWorn(ADCCCharacterBase* Crawler)
@@ -817,7 +846,23 @@ void ADCCBoombox::TickClient(float DeltaSeconds)
 	}
 	// The glow: a slow breath while it plays, off while it waits for its song.
 	PulseClock += DeltaSeconds;
-	const bool bPlaying = Voice && Voice->IsPlaying();
+	// Quiet through a boss fight (Zoe, 2026-12-07): paused, and it picks up where it stopped once the fight is over.
+	BossCheckClock -= DeltaSeconds;
+	if (BossCheckClock <= 0.0f)
+	{
+		BossCheckClock = 0.5f;
+		bBossHush = DCCBoombox::BossFightOn(GetWorld());
+		if (Voice)
+		{
+			Voice->SetPaused(bBossHush);
+		}
+	}
+	const bool bPlaying = Voice && Voice->IsPlaying() && !bBossHush;
+	// Up close (the wearer always is), the game's own music steps aside for it.
+	if (bPlaying && PC && PC->GetPawn() && FVector::DistSquared(PC->GetPawn()->GetActorLocation(), GetActorLocation()) < FMath::Square(900.0f))
+	{
+		DCCBoombox::GMusicDownUntil = FPlatformTime::Seconds() + 0.6;
+	}
 	Glow->SetIntensity(bPlaying ? 6.0f + 4.0f * FMath::Abs(FMath::Sin(PulseClock * PI * 1.85f)) : 1.5f);
 	if (SongKey.IsEmpty())
 	{

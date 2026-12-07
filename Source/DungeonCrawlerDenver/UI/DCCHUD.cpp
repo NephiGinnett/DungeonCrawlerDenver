@@ -1971,6 +1971,10 @@ float ADCCHUD::DrawAdminButton(float X, float Y, float Width, const FString& Lab
 	const FString& Action, bool bHighlighted)
 {
 	constexpr float ButtonHeight = 26.0f;
+	if (Y < AdminClipTop || Y + ButtonHeight > AdminClipBottom)
+	{
+		return Y + ButtonHeight + 4.0f; // scrolled out of the panel
+	}
 
 	AddUiHitBox(FVector2D(X, Y), FVector2D(Width, ButtonHeight),
 		FName(*(FString(TEXT("Adm|")) + Action)), /*bConsumesInput=*/true, /*Priority=*/3);
@@ -1987,6 +1991,14 @@ float ADCCHUD::DrawAdminButton(float X, float Y, float Width, const FString& Lab
 	DrawText(Label, bHighlighted ? HeadingColour : BodyColour, X + 10.0f, Y + 5.0f);
 
 	return Y + ButtonHeight + 4.0f;
+}
+
+void ADCCHUD::AdminText(const FString& Text, const FLinearColor& Colour, float X, float Y)
+{
+	if (Y >= AdminClipTop && Y + LineHeight <= AdminClipBottom)
+	{
+		DrawText(Text, Colour, X, Y);
+	}
 }
 
 void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
@@ -2034,6 +2046,26 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		Y += LineHeight + 10.0f;
 	}
 
+	// Scrolling (2026-12-07, Zoe: "it's impossible to scroll up or down on that menu"): the wheel moves the list, and
+	// anything outside the panel's window is neither drawn nor clickable.
+	const float PanelBottom = 90.0f - 12.0f + Canvas->SizeY - 204.0f;
+	if (PlayerOwner)
+	{
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollDown))
+		{
+			AdminScroll += 3.0f * LineHeight;
+		}
+		if (PlayerOwner->WasInputKeyJustPressed(EKeys::MouseScrollUp))
+		{
+			AdminScroll -= 3.0f * LineHeight;
+		}
+	}
+	AdminScroll = FMath::Clamp(AdminScroll, 0.0f, AdminScrollMax);
+	AdminClipTop = Y;
+	AdminClipBottom = PanelBottom - 30.0f;
+	const float ContentTop = Y;
+	Y -= AdminScroll;
+
 	switch (AdminTab)
 	{
 	case EDCCAdminTab::Self:
@@ -2066,7 +2098,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 				if (!bAnyGuest)
 				{
 					Y += 8.0f;
-					DrawText(TEXT("Audit a guest (resets them to the bottom)"), HeadingColour, X, Y);
+					AdminText(TEXT("Audit a guest (resets them to the bottom)"), HeadingColour, X, Y);
 					Y += LineHeight;
 					bAnyGuest = true;
 				}
@@ -2080,7 +2112,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		}
 
 		Y += 8.0f;
-		DrawText(TEXT("Equip"), HeadingColour, X, Y);
+		AdminText(TEXT("Equip"), HeadingColour, X, Y);
 		Y += LineHeight;
 
 		// The handful worth reaching for mid-test, not the whole table.
@@ -2101,7 +2133,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		UDCCSkillComponent* SkillComp = Crawler->Skills;
 		if (!SkillComp || !SkillComp->SkillTable)
 		{
-			DrawText(TEXT("  (no skill table)"), DimColour, X, Y);
+			AdminText(TEXT("  (no skill table)"), DimColour, X, Y);
 			break;
 		}
 
@@ -2132,7 +2164,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		}
 
 		Y += 6.0f;
-		DrawText(FString::Printf(TEXT("Page %d / %d"), AdminSkillPage + 1, PageCount),
+		AdminText(FString::Printf(TEXT("Page %d / %d"), AdminSkillPage + 1, PageCount),
 			DimColour, X, Y);
 		Y += LineHeight;
 
@@ -2148,7 +2180,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		UWorld* World = GetWorld();
 		if (!World || World->GetNetMode() == NM_Client)
 		{
-			DrawText(TEXT("Only the host can reset saves."), DimColour, X, Y);
+			AdminText(TEXT("Only the host can reset saves."), DimColour, X, Y);
 			break;
 		}
 		const double Now = World->GetRealTimeSeconds();
@@ -2161,7 +2193,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 				AdminSaveKeys.AddUnique(Name.ToString());
 			}
 		}
-		DrawText(TEXT("Saves on this machine. Click twice."), DimColour, X, Y);
+		AdminText(TEXT("Saves on this machine. Click twice."), DimColour, X, Y);
 		Y += LineHeight + 4.0f;
 		{
 			const bool bArmed = AuditArmed == TEXT("|all") && Now < AuditArmedUntil;
@@ -2169,7 +2201,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 				bArmed ? TEXT("Click again: EVERYONE starts over") : TEXT("Reset ALL progress"), TEXT("resetall"), bArmed);
 		}
 		Y += 8.0f;
-		DrawText(TEXT("Reset one crawler"), HeadingColour, X, Y);
+		AdminText(TEXT("Reset one crawler"), HeadingColour, X, Y);
 		Y += LineHeight;
 		for (const FString& Key : AdminSaveKeys)
 		{
@@ -2179,15 +2211,15 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 				FString(TEXT("reset:")) + Key, bArmed);
 		}
 		Y += 6.0f;
-		DrawText(TEXT("Level, gear, skills, achievements, gold,"), DimColour, X, Y);
+		AdminText(TEXT("Level, gear, skills, achievements, gold,"), DimColour, X, Y);
 		Y += LineHeight;
-		DrawText(TEXT("cosmetics, trophies and records. Not passwords."), DimColour, X, Y);
+		AdminText(TEXT("cosmetics, trophies and records. Not passwords."), DimColour, X, Y);
 		break;
 	}
 
 	case EDCCAdminTab::Spawn:
 	{
-		DrawText(TEXT("Spawns 3m ahead of you"), DimColour, X, Y);
+		AdminText(TEXT("Spawns 3m ahead of you"), DimColour, X, Y);
 		Y += LineHeight + 4.0f;
 
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Debt Eater"), TEXT("spawn:DebtEater"));
@@ -2195,7 +2227,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Test Boss"), TEXT("spawn:TestBoss"));
 
 		Y += 8.0f;
-		DrawText(TEXT("Wildlife"), HeadingColour, X, Y);
+		AdminText(TEXT("Wildlife"), HeadingColour, X, Y);
 		Y += LineHeight;
 
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("The Auditor"), TEXT("spawn:Beholder"));
@@ -2205,7 +2237,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Shell Company"), TEXT("spawn:ShellCompany"));
 
 		Y += 8.0f;
-		DrawText(TEXT("The Mine"), HeadingColour, X, Y);
+		AdminText(TEXT("The Mine"), HeadingColour, X, Y);
 		Y += LineHeight;
 
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Legacy System"), TEXT("spawn:LegacySystem"));
@@ -2213,7 +2245,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Survey Drone"), TEXT("spawn:SurveyDrone"));
 
 		Y += 8.0f;
-		DrawText(TEXT("Corporate"), HeadingColour, X, Y);
+		AdminText(TEXT("Corporate"), HeadingColour, X, Y);
 		Y += LineHeight;
 
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Intake Manager"), TEXT("spawn:InternManager"));
@@ -2221,7 +2253,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Escalation Specialist"), TEXT("spawn:Escalation"));
 
 		Y += 8.0f;
-		DrawText(TEXT("The Nuclear Family"), HeadingColour, X, Y);
+		AdminText(TEXT("The Nuclear Family"), HeadingColour, X, Y);
 		Y += LineHeight;
 
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Dad"), TEXT("spawn:NuclearDad"));
@@ -2229,14 +2261,14 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("The Kid"), TEXT("spawn:NuclearKid"));
 
 		Y += 8.0f;
-		DrawText(TEXT("Friendly"), HeadingColour, X, Y);
+		AdminText(TEXT("Friendly"), HeadingColour, X, Y);
 		Y += LineHeight;
 
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Ally crawler"), TEXT("spawnally:HockeyWings"));
 		Y = DrawAdminButton(X, Y, ButtonW, TEXT("Bystander (crowd)"), TEXT("spawn:Crowd"));
 
 		Y += 8.0f;
-		DrawText(TEXT("Hidden"), HeadingColour, X, Y);
+		AdminText(TEXT("Hidden"), HeadingColour, X, Y);
 		Y += LineHeight;
 		if (GetWorld() && GetWorld()->GetNetMode() != NM_Client)
 		{
@@ -2250,7 +2282,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		}
 		else
 		{
-			DrawText(TEXT("The host opens Zophie's lair."), DimColour, X, Y);
+			AdminText(TEXT("The host opens Zophie's lair."), DimColour, X, Y);
 			Y += LineHeight;
 		}
 		break;
@@ -2258,6 +2290,14 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 
 	default:
 		break;
+	}
+
+	AdminScrollMax = FMath::Max(0.0f, (Y + AdminScroll) - ContentTop - (AdminClipBottom - ContentTop));
+	AdminClipTop = -1.0e9f;
+	AdminClipBottom = 1.0e9f;
+	if (AdminScrollMax > 0.0f)
+	{
+		DrawText(AdminScroll < AdminScrollMax ? TEXT("Scroll for more") : TEXT("Scroll up for more"), DimColour, X, PanelBottom - 26.0f);
 	}
 }
 
@@ -2274,6 +2314,7 @@ void ADCCHUD::HandleAdminAction(const FString& Action, ADCCCharacterBase* Crawle
 		if (Index >= 0 && Index < static_cast<int32>(EDCCAdminTab::MAX))
 		{
 			AdminTab = static_cast<EDCCAdminTab>(Index);
+			AdminScroll = 0.0f;
 		}
 		return;
 	}
