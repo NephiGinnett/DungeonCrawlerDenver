@@ -2946,4 +2946,15 @@ Built, tested and pushed in build 2026-12-07.1053 but not logged at the time; th
 - **The Supercan's win video plays on every win, for everyone** (Zoe: "I never saw the video after defeating him"); it used to
   play only when Vaughn earned the cape. The DM panel's third Supercan button now ends the fight as a win (`DevWin`): setting
   his HP to 1 raced his regeneration and sometimes never counted.
+- **Build 2026-12-07.1732 shipped a Saved folder and wrote it over everyone's own.** `D:\Builds\DCD\Windows` still held the
+  Saved/ that a run of the packaged game (HotfixCheck, that afternoon) wrote there: all six `Profile_*.sav` (test, revision 0),
+  `DCC_CJ.sav` and `GameUserSettings.ini`. `--ignore 'DungeonCrawlerDenver/Saved'` matched nothing, the itch app installed them
+  over Zoe's real files, and it will do the same on every friend's PC. Classes (profile `Dungeon.StarterKit`), skins, cosmetics,
+  records and password hashes went; character saves (`DCC_*`) were fine, except CJ's on the host. Fixes: `publish_itch.ps1`
+  moves every Saved folder out of the bundle and refuses to push with one (or any .sav) left; `MergeFromClient` takes a guest's
+  `ProfileBase_<name>.sav` (their copy of the last merged profile) when their current copy has a lower revision, so joining the
+  host once restores them. Zoe's own profile had no second copy. Her itch saves as they stood are in
+  `D:\Builds\ZoeItchSavesBackup_20261207_1900`. **Never run the packaged game from the bundle folder.**
+- **Bench:** saving a nudge drops the same key from `DCCBenchParty.json` (which loads on top of this PC's file); a party grip made
+  for the old kitchen boombox (scale 1) kept undoing Zoe's 0.22 on every reload.
 - **Waiting on Zoe:** whether to re-import Scott and Vaughn at ~200k triangles (probably moot: the bodies were never the new ones).

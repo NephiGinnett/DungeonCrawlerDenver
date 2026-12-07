@@ -1336,6 +1336,11 @@ A rival is a seed; so is their history. `Characters/DCCCrawlerDossier` makes nam
 ### Multiplayer pitfalls (2026-12-05)
 Read `Docs/multiplayer-pitfalls.md` before writing anything guests will see or touch. Tonight's bugs all worked for the host and broke for guests or during level changes: one-time spawn state that never replicates, raw actor pointers, "missing = won" checks, limits checked only on entry, votes that wait on crashed players, and two machines moving one body. Join refusals belong in `PreLogin`, not `InitNewPlayer`.
 
+### ⚠️ Never run the packaged game from `D:\Builds\DCD\Windows` (2026-12-07)
+It writes `Saved/` (saves, profiles, `GameUserSettings.ini`) into the bundle, and build 2026-12-07.1732 shipped them: the itch app
+wrote test profiles over every player's own. `Tools/publish_itch.ps1` now moves Saved folders out and refuses to push with any left,
+but test a packaged build from a COPY of the bundle. Guests recover from `ProfileBase_<name>.sav` (see `DCCProfile::MergeFromClient`).
+
 ### Polish pass tools and lessons (2026-12-05, late)
 - **Flicker = two things built in one place.** `DCC.ZFight [radius m] [delay]` (dev) lists boxes whose same-facing sides share a plane, and signs buried in another mesh. Ignore `Z-` hits at floor height (hidden undersides). When one room is built against another, start its walls, floor and ceiling where the other's end; never overlap "so there is no gap".
 - **A pack mesh can ship with no material** (its Blueprint sets one). It then draws as the engine's grey grid: `SM_portal_FX` did, in Gate Run's gate. Paint it.

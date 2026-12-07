@@ -2,6 +2,17 @@
 	"_readme": "Patch notes for the main menu's NOTES button. Newest first. A new entry's id lights the red dot until it is read. Edit with the game closed.",
 	"notes": [
 		{
+			"id": "2026-12-07g",
+			"title": "Fix: your records are coming back",
+			"lines": [
+				"The last update wrote blank records over everyone's own: class, skins, cosmetics, records and password. Sorry! Your character's level and gear were never touched.",
+				"Your PC still has a copy of your records from the last time you played with the party. Join Zoe's party once on this update and it all comes back on its own.",
+				"Please don't host or join a party on the update before this one.",
+				"If the game asks for your password, type the one you had. If it asks you to pick a class, pick the one you had; the old one comes back either way.",
+				"The boombox keeps the size you gave it on the bench."
+			]
+		},
+		{
 			"id": "2026-12-07f",
 			"title": "Tidying up",
 			"lines": [

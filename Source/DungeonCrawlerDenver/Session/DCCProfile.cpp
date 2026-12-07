@@ -510,6 +510,15 @@ namespace DCCProfile
 		UDCCProfileSave* Host = Open(Key);
 		const UDCCProfileSave* Visitor = FromBytes(CurrentBytes);
 		const UDCCProfileSave* Base = FromBytes(BaseBytes);
+		// A copy older than the base it was synced from was replaced or reset on their PC: the base is their real profile.
+		// (2026-12-07: build 2026-12-07.1732 shipped test profiles in Saved/ and the itch app wrote them over everyone's.
+		// After an ordinary sync the two revisions are equal, and nothing on a guest's PC ever lowers them.)
+		if (Base && (!Visitor || Visitor->Revision < Base->Revision) && Base->PlayerKey.Equals(Key, ESearchCase::IgnoreCase))
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[DCC Profile] %s: their copy (revision %d) is older than their last sync (%d); using the sync."),
+				*Key, Visitor ? Visitor->Revision : -1, Base->Revision);
+			Visitor = Base;
+		}
 		if (!Host || !Visitor || !Visitor->PlayerKey.Equals(Key, ESearchCase::IgnoreCase))
 		{
 			return false;

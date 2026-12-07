@@ -28,7 +28,20 @@ if (-not $SkipPackage) {
 $Ini = Get-Content (Join-Path $Root 'Config\DefaultGame.ini') -Raw
 $Stamp = if ($Ini -match '(?m)^Stamp=(.+)$') { $Matches[1].Trim() } else { Get-Date -Format 'yyyy-MM-dd.HHmm' }
 
-& $Butler push $Bundle $Target --userversion $Stamp --ignore '*.pdb' --ignore 'DungeonCrawlerDenver/Saved' --ignore 'Manifest_*.txt'
+# Never ship a Saved folder (2026-12-07). Running the packaged game from $Bundle writes saves, profiles and settings there,
+# and build 2026-12-07.1732 carried test ones: the itch app wrote them over every player's own. The old
+# --ignore 'DungeonCrawlerDenver/Saved' matched nothing. Move any Saved folder out of the bundle, then refuse if one is left.
+$SavedOut = Join-Path (Split-Path $Bundle) ("SavedFromBundle_" + (Get-Date -Format 'yyyyMMdd_HHmmss'))
+Get-ChildItem $Bundle -Directory -Recurse -Filter 'Saved' -ErrorAction SilentlyContinue | Sort-Object { $_.FullName.Length } -Descending | ForEach-Object {
+    $Dest = Join-Path $SavedOut ($_.FullName.Substring($Bundle.Length).TrimStart('\').Replace('\', '_'))
+    New-Item -ItemType Directory -Force (Split-Path $Dest) | Out-Null
+    Move-Item $_.FullName $Dest
+    Write-Host "Moved $($_.FullName) out of the bundle (to $Dest)."
+}
+if (Get-ChildItem $Bundle -Directory -Recurse -Filter 'Saved' -ErrorAction SilentlyContinue) { throw "A Saved folder is still in $Bundle. Not pushing." }
+if (Get-ChildItem $Bundle -Recurse -Include '*.sav', 'GameUserSettings.ini' -ErrorAction SilentlyContinue) { throw "Save files are in $Bundle. Not pushing." }
+
+& $Butler push $Bundle $Target --userversion $Stamp --ignore '*.pdb' --ignore '**/Saved/**' --ignore '*.sav' --ignore 'Manifest_*.txt'
 if ($LASTEXITCODE -ne 0) { throw "butler push failed ($LASTEXITCODE)" }
 & $Butler status $Target
 Write-Host "Pushed build $Stamp to $Target. The itch app will offer it to everyone."

@@ -648,7 +648,45 @@ namespace DCCBench
 		FString Out;
 		FJsonSerializer::Serialize(Root.ToSharedRef(), TJsonWriterFactory<>::Create(&Out));
 		IFileManager::Get().MakeDirectory(*FPaths::GetPath(OutWhere), true);
-		return FFileHelper::SaveStringToFile(Out, *OutWhere, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+		const bool bSaved = FFileHelper::SaveStringToFile(Out, *OutWhere, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+
+		// What this PC just saved beats the same nudge received from the party earlier: the party file loads on top of
+		// this one, so an old shared grip came back on the next reload (2026-12-07, Zoe: the boombox she sized went back
+		// to its "initial enormous size" on entering the shop; a party grip made for the old kitchen boombox won).
+		TSharedPtr<FJsonObject> Party;
+		FString PartyText;
+		if (bSaved && FFileHelper::LoadFileToString(PartyText, *PartyPath())
+			&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(PartyText), Party) && Party.IsValid())
+		{
+			bool bChanged = false;
+			const TSharedPtr<FJsonObject>* PartySection = nullptr;
+			if (Party->TryGetObjectField(*K, PartySection) && PartySection->IsValid())
+			{
+				if (K == TEXT("grips"))
+				{
+					const FString Key = GripKey(MeshPath, Name);
+					bChanged = (*PartySection)->HasField(Key);
+					(*PartySection)->RemoveField(Key);
+				}
+				else
+				{
+					const TSharedPtr<FJsonObject>* MeshObj = nullptr;
+					if ((*PartySection)->TryGetObjectField(MeshPath, MeshObj) && MeshObj->IsValid() && (*MeshObj)->HasField(Name.ToString()))
+					{
+						(*MeshObj)->RemoveField(Name.ToString());
+						bChanged = true;
+					}
+				}
+			}
+			if (bChanged)
+			{
+				FString PartyOut;
+				FJsonSerializer::Serialize(Party.ToSharedRef(), TJsonWriterFactory<>::Create(&PartyOut));
+				FFileHelper::SaveStringToFile(PartyOut, *PartyPath(), FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM);
+				UE_LOG(LogTemp, Log, TEXT("[DCC Bench] %s %s %s: the party's older copy is dropped; this PC's wins."), *K, *MeshPath, *Name.ToString());
+			}
+		}
+		return bSaved;
 	}
 
 	bool FindGrip(const FString& MeshPath, FName ItemId, FNudge& Out)
