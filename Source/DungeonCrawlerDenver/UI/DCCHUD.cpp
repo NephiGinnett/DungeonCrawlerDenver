@@ -2278,7 +2278,7 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 			// the fight, or knock the boss to 1 HP to see the win.
 			Y = DrawAdminButton(X, Y, ButtonW, TEXT("Supercan: earn it (the can appears)"), TEXT("supercan:earn"));
 			Y = DrawAdminButton(X, Y, ButtonW, TEXT("Supercan: start the fight"), TEXT("supercan:start"));
-			Y = DrawAdminButton(X, Y, ButtonW, TEXT("Supercan: boss to 1 HP"), TEXT("supercan:win"));
+			Y = DrawAdminButton(X, Y, ButtonW, TEXT("Supercan: win the fight (plays the video)"), TEXT("supercan:win"));
 		}
 		else
 		{

@@ -523,11 +523,10 @@ void ADCCSupercanFight::EndFight(bool bWon)
 		{
 			continue;
 		}
-		if (bEarnedSkin)
-		{
-			Crawler->Wallet->Client_PlayMovie(TEXT("Cutscenes/SupercanWin")); // Content/Movies/Cutscenes, staged as plain files
-		}
-		else
+		// The video on every win, for everyone (Zoe, 2026-12-07: "I never saw the video after defeating him"); it used to
+		// play only when Vaughn earned the cape.
+		Crawler->Wallet->Client_PlayMovie(TEXT("Cutscenes/SupercanWin")); // Content/Movies/Cutscenes, staged as plain files
+		if (!bEarnedSkin)
 		{
 			Crawler->Wallet->Tell(bVaughnHere ? TEXT("THE SUPERCAN YIELDS. 150 gold each. Vaughn already wears the cape.")
 				: TEXT("THE SUPERCAN YIELDS. 150 gold each. The cape is Vaughn's to win: bring him next time."));

@@ -51,7 +51,7 @@ protected:
  * The can stands on its pedestal while someone in the Safe Room has earned it (profile "Supercan.Earned", set when a party
  * beats the Resinator with everyone standing: DCCMountainCenter.cpp). E at the can starts the fight. While it runs, damage is
  * on in the Safe Room's main hall (ADCCArcadeLobby::IsHarmlessAt) and no crawler there can drop below 1 HP. At the Supercan's
- * 1 HP the fight is won: Vaughn earns the Supercan skin (never worn for him) and everyone watches the win video; without
+ * 1 HP the fight is won: everyone watches the win video and Vaughn earns the Supercan skin (never worn for him); without
  * Vaughn there, it pays gold and says who it is for. The can comes back, and it can be fought again.
  */
 UCLASS()
@@ -69,6 +69,8 @@ public:
 	static ADCCSupercanFight* Get(const UWorld* World);
 	/** (dev) Start the fight for Who wherever they stand (DCC.Supercan start). */
 	void DevStart(ADCCCharacterBase* Who) { if (HasAuthority() && bBuilt && State == Idle && Who) { StartFight(Who); } }
+	/** Dev: the fight ends as a win now (setting his HP to 1 raced his regeneration and sometimes never counted). */
+	void DevWin() { if (HasAuthority() && State == Fighting) { EndFight(true); } }
 
 	/** Where the can stands, from the lobby's origin: the north-east of the hall. */
 	static FVector CanSpot(const FVector& LobbyOrigin) { return LobbyOrigin + FVector(4300.0f, 1050.0f, 0.0f); }

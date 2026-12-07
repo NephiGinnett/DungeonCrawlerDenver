@@ -2943,4 +2943,7 @@ Built, tested and pushed in build 2026-12-07.1053 but not logged at the time; th
   Den and casino music drop to zero (`DCCBoombox::MusicScale`; a new music player should multiply by it too). The DM panel (F1)
   scrolls with the wheel (`AdminScroll`, buttons and text outside its window are skipped), and the engine's F1-F5 view-mode keys
   are removed in `DefaultInput.ini`: F1 also switched the screen to wireframe.
+- **The Supercan's win video plays on every win, for everyone** (Zoe: "I never saw the video after defeating him"); it used to
+  play only when Vaughn earned the cape. The DM panel's third Supercan button now ends the fight as a win (`DevWin`): setting
+  his HP to 1 raced his regeneration and sometimes never counted.
 - **Waiting on Zoe:** whether to re-import Scott and Vaughn at ~200k triangles (probably moot: the bodies were never the new ones).

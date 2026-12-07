@@ -2314,9 +2314,9 @@ static FAutoConsoleCommandWithWorldAndArgs GDevSupercan(TEXT("DCC.Supercan"), TE
 			{
 				Fight->DevStart(Me);
 			}
-			else if (What == TEXT("win") && Fight && Fight->Boss && Fight->Boss->Stats)
+			else if (What == TEXT("win") && Fight)
 			{
-				Fight->Boss->Stats->CurrentHitPoints = 1;
+				Fight->DevWin();
 			}
 			UE_LOG(LogTemp, Log, TEXT("[DCC Supercan] dev %s (fight %s)"), *What, Fight ? TEXT("found") : TEXT("missing"));
 		});
