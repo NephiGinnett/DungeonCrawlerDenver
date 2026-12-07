@@ -1,4 +1,5 @@
 #include "Progression/DCCAchievementComponent.h"
+#include "Characters/DCCEnemyCharacter.h"
 #include "Progression/DCCFloorTally.h"
 #include "Arcade/DCCAudience.h"
 #include "Characters/DCCReactions.h"
@@ -40,13 +41,13 @@ namespace
 		};
 
 		Add(TEXT("OnTheBoard"), TEXT("On The Board"),
-			TEXT("The house paid twenty-five tickets. Someone in the booth wrote the name on a card."),
+			TEXT("The house paid twenty-five gold. Someone in the booth wrote the name on a card."),
 			EDCCAchievementStat::CasinoTicketsWon, 25, 40, 5);
 		Add(TEXT("HotTable"), TEXT("Hot Table"),
-			TEXT("One hundred tickets, out of the pit and into a pocket. The floor manager is smiling. That is not a good sign."),
+			TEXT("One hundred gold, out of the pit and into a pocket. The floor manager is smiling. That is not a good sign."),
 			EDCCAchievementStat::CasinoTicketsWon, 100, 80, 10);
 		Add(TEXT("TheRoomNoticed"), TEXT("The Room Noticed"),
-			TEXT("Five hundred tickets. Casino Cascade has started introducing them as a regular. They did not agree to this."),
+			TEXT("Five hundred gold. Casino Cascade has started introducing them as a regular. They did not agree to this."),
 			EDCCAchievementStat::CasinoTicketsWon, 500, 150, 20);
 		Add(TEXT("AgainstTheHouse"), TEXT("Against The House"),
 			TEXT("A table lost. The audience made a noise. The house will remember the noise."),
@@ -111,7 +112,13 @@ namespace
 		Add(TEXT("FrequentFlyer"), TEXT("Frequent Flyer"), TEXT("Twenty-five deaths. You have earned a loyalty card. It does nothing. Neither, apparently, do you."), S::Deaths, 25, 0, 30, true);
 		Add(TEXT("Hoarder"), TEXT("Hoarder"), TEXT("A hundred containers emptied. A reality show about your inventory is in development."), S::ContainersLooted, 100, 1200, 35);
 		Add(TEXT("HighRoller"), TEXT("High Roller"), TEXT("Fifty hands off the house. The casino has assigned you a personal greeter. The greeter is armed."), S::CasinoWins, 50, 400, 30);
-		Add(TEXT("WhaleWatching"), TEXT("Whale Watching"), TEXT("Twenty-five hundred tickets won. The house has opened a file. It is thick already."), S::CasinoTicketsWon, 2500, 300, 40);
+		Add(TEXT("WhaleWatching"), TEXT("Whale Watching"), TEXT("Twenty-five hundred gold won. The house has opened a file. It is thick already."), S::CasinoTicketsWon, 2500, 300, 40);
+		// Granted only (Stat MAX): the whole party jumps into the World Dungeon's portal within 3 s (2026-12-06, Zoe).
+		Add(TEXT("Cannonball"), TEXT("Cannonball!"), TEXT("The whole party hit the portal inside three seconds. The judges gave the splash a nine point four."), S::MAX, 1, 300, 40);
+		// Granted only: Old Gus's hidden quest (2026-12-07). The whole of Fort Tiner talked out before the lava, and you out alive too.
+		Add(TEXT("LiveUnboxing"), TEXT("Live Unboxing"), TEXT("Every box you had, opened on the big screen with five people watching. The comments are already arguing about your rolls."), S::MAX, 1, 300, 50);
+		Add(TEXT("BasicTraining"), TEXT("Basic Training"), TEXT("Every station in the Training Grounds, done at least once. You are now qualified to die in the real thing."), S::MAX, 1, 200, 25);
+		Add(TEXT("GetOutOfDodge"), TEXT("Get Out of Dodge"), TEXT("You asked the one question nobody in Fort Tiner ever had. The whole town walked out. So did the goat."), S::MAX, 1, 800, 60);
 
 		// The boss.
 		Add(TEXT("RockBottom"), TEXT("Rock Bottom"), TEXT("The Red Rock Resinator is gravel. Floor One has no landlord. Ratings for the hum segment were extraordinary."), S::BossesDefeated, 1, 1500, 60);
@@ -217,7 +224,11 @@ void UDCCAchievementComponent::BeginPlay()
 	// Decided once here rather than checked in Record, because the answer cannot
 	// change during a life and Record is called several times per swing.
 	const ADCCCharacterBase* Character = Cast<ADCCCharacterBase>(GetOwner());
-	bTracksAchievements = Character && Character->IsCrawler();
+	// Players only (2026-12-04, Zoe: "the 'setback' one" fired over and over). Allies, rivals, summoned friends and
+	// recruits are all ADCCEnemyCharacter and count as crawlers, so each one's first death announced Setback to
+	// everyone; with nineteen rivals on the Mountain that was most of the feed. Their achievements were never saved
+	// or shown anywhere, so nothing is lost.
+	bTracksAchievements = Character && Character->IsCrawler() && !Character->IsA<ADCCEnemyCharacter>();
 
 	if (!bTracksAchievements)
 	{

@@ -311,6 +311,10 @@ public:
 	/** Pin SkillId to Slot (1-9); 0 clears it. Whoever held that slot is unpinned (they swap back to the belt's order). */
 	UFUNCTION(Server, Reliable)
 	void Server_SetBeltPin(FName SkillId, int32 Slot);
+	/** Pin anything on the belt (ADCCCharacterBase::BeltPinKey) to Slot 1-9; 0 lets it go back to the usual order and -1
+	 *  takes it off the belt (2026-12-07, drag and drop on the inventory page). Whoever held that slot is unpinned. */
+	UFUNCTION(Server, Reliable)
+	void Server_SetBeltKey(const FString& Key, int32 Slot);
 
 	/** Server. How they ended up ("Died on the Mountain", "Alive when the floor ended"). */
 	void SetFate(int32 Code, const FString& Fate);

@@ -139,15 +139,19 @@ namespace DCCProfile
 	/** Changes it if OldHash is right. NewHash must not be empty. */
 	bool ChangePassword(const FString& Key, const FString& OldHash, const FString& NewHash);
 
-	// --- Tickets and cosmetics (2026-11-13) -------------------------------------
-	// Tickets are the arcade's own money: every minigame pays them out, the Den
-	// shop takes them. Kept apart from DCD gold, like every other arcade record.
+	// --- Money (2026-11-13; tickets became gold 2026-12-05) ------------------------
+	// Zoe: "remove tickets. switch every ticket item to gold values instead." The names stayed so every game and
+	// shop kept working, but these now read and move the crawler's GOLD (UDCCStatsComponent::Gold). The profile's
+	// old ticket balance is a holding pot, poured into gold one for one when the crawler can take it.
 
+	/** The crawler's gold (plus anything still in the holding pot). */
 	int32 GetTickets(const FString& Key);
-	/** Adds (or, negative, takes away) tickets. Returns the new balance. */
+	/** Pays (or, negative, takes away) gold. Returns the new balance. */
 	int32 AddTickets(const FString& Key, int32 Delta);
-	/** Takes Price if the balance covers it. */
+	/** Takes Price in gold if the balance covers it. */
 	bool SpendTickets(const FString& Key, int32 Price);
+	/** Pours old tickets into the live crawler's gold. Returns how many moved (0 if none, or no crawler yet). */
+	int32 ConvertTicketsToGold(const FString& Key);
 
 	TArray<FName> GetCosmetics(const FString& Key);
 	void GrantCosmetic(const FString& Key, FName CosmeticId);

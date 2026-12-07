@@ -109,14 +109,18 @@ void ADCCPortraitStage::Build()
 
 void ADCCPortraitStage::Show(int32 BodyIndex, float Height, float Girth, const FLinearColor& Wash)
 {
+	ShowMesh(DCCRivalLook::LoadBody(BodyIndex), Height, Girth, false);
+}
+
+void ADCCPortraitStage::ShowMesh(USkeletalMesh* Mesh, float Height, float Girth, bool bFullBody)
+{
 	Build();
-	USkeletalMesh* Mesh = DCCRivalLook::LoadBody(BodyIndex);
 	if (!Mesh || !Body)
 	{
 		bShowing = false;
 		return;
 	}
-	if (ShownBody != BodyIndex)
+	if (ShownMesh.Get() != Mesh)
 	{
 		Body->SetSkeletalMesh(Mesh, true);
 		DCCRetarget::EnsureForMesh(Body);
@@ -129,19 +133,34 @@ void ADCCPortraitStage::Show(int32 BodyIndex, float Height, float Girth, const F
 		{
 			UE_LOG(LogTemp, Warning, TEXT("[DCC Portrait] idle clip would not load"));
 		}
-		ShownBody = BodyIndex;
+		ShownMesh = Mesh;
 	}
+	Body->SetRelativeRotation(FRotator(0.0f, -90.0f, 0.0f)); // faces the camera (see Build)
 	Body->SetRelativeScale3D(FVector(Girth, Girth, Height));
 	Body->UpdateBounds();
 
-	// Head and shoulders: aim a little below the top of the body, back far enough for the bust to fill the frame.
 	const FBoxSphereBounds Bounds = Body->Bounds;
 	const float Top = Bounds.Origin.Z + Bounds.BoxExtent.Z;
 	const float Tall = Bounds.BoxExtent.Z * 2.0f;
-	const FVector Aim(Bounds.Origin.X, Bounds.Origin.Y, Top - Tall * 0.13f);
-	// A little more of them, from a little below (2026-11-30, Zoe: they read short; seen from lower they stand taller).
-	const float Distance = (Tall * 0.36f) / FMath::Tan(FMath::DegreesToRadians(Camera->FOVAngle * 0.5f));
-	const FVector At = Aim + FVector(Distance, 0.0f, -Tall * 0.14f);
+	FVector Aim;
+	float Distance = 0.0f;
+	float Rise = 0.0f;
+	if (bFullBody)
+	{
+		// Head to toe with a little air (the picture is 4:5, so the height decides the distance).
+		Aim = FVector(Bounds.Origin.X, Bounds.Origin.Y, Bounds.Origin.Z);
+		Distance = (Tall * 0.58f) / FMath::Tan(FMath::DegreesToRadians(Camera->FOVAngle * 0.5f));
+		Rise = Tall * 0.05f;
+	}
+	else
+	{
+		// Head and shoulders: aim a little below the top of the body, back far enough for the bust to fill the frame.
+		Aim = FVector(Bounds.Origin.X, Bounds.Origin.Y, Top - Tall * 0.13f);
+		// A little more of them, from a little below (2026-11-30, Zoe: they read short; seen from lower they stand taller).
+		Distance = (Tall * 0.36f) / FMath::Tan(FMath::DegreesToRadians(Camera->FOVAngle * 0.5f));
+		Rise = -Tall * 0.14f;
+	}
+	const FVector At = Aim + FVector(Distance, 0.0f, Rise);
 	Camera->SetWorldLocationAndRotation(At, (Aim - At).Rotation());
 	Key->SetWorldLocation(Aim + FVector(Distance * 0.8f, -Distance * 0.7f, Tall * 0.15f));
 	Fill->SetWorldLocation(Aim + FVector(Distance * 1.0f, Distance * 0.5f, Tall * 0.05f));
@@ -150,10 +169,9 @@ void ADCCPortraitStage::Show(int32 BodyIndex, float Height, float Girth, const F
 		Backdrop->SetWorldLocationAndRotation(Aim - FVector(Distance * 0.6f, 0.0f, 0.0f), FRotationMatrix::MakeFromZ(FVector(1.0f, 0.0f, 0.0f)).Rotator());
 		Backdrop->SetWorldScale3D(FVector(Tall * 0.02f));
 	}
-	if (!Wash.Equals(FLinearColor::White))
-	{
-		// Party bodies and tinted rivals: nothing to do here, the picture shows the plain body (the wash is a game overlay).
-	}
+	// A full-body skin turns slowly on the spot, so you see the back of the coat (or the cape) too.
+	bSpin = bFullBody;
+	SpinYaw = 0.0f;
 	bShowing = true;
 	Camera->CaptureScene();
 	Camera->bCaptureEveryFrame = bActive;
@@ -167,6 +185,11 @@ void ADCCPortraitStage::Tick(float DeltaSeconds)
 	{
 		Camera->bCaptureEveryFrame = false;
 		bActive = false;
+	}
+	if (bSpin && bActive && Body)
+	{
+		SpinYaw = FMath::Fmod(SpinYaw + DeltaSeconds * 30.0f, 360.0f); // a turn every 12 seconds
+		Body->SetRelativeRotation(FRotator(0.0f, -90.0f + SpinYaw, 0.0f));
 	}
 }
 

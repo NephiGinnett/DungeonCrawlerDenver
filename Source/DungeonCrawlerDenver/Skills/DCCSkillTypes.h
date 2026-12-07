@@ -359,3 +359,11 @@ struct FDCCSkillResult
 	UPROPERTY(BlueprintReadOnly, Category = "Skill")
 	TArray<TObjectPtr<AActor>> AffectedActors;
 };
+
+/** Spells reach a little further than their authored Range (2026-12-04, Zoe: "spells need slightly longer ranges"). A spell
+ *  is anything that costs Mana; physical skills (throws, strikes) keep their authored reach. */
+namespace DCCSkillReach
+{
+	constexpr float SpellRangeScale = 1.35f;
+	inline float Base(const FDCCSkillDef& Skill) { return Skill.ManaCost > 0 ? Skill.Range * SpellRangeScale : Skill.Range; }
+}

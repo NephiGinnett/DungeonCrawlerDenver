@@ -1,6 +1,7 @@
 #include "Characters/DCCCharacterBase.h"
 #include "Skills/DCCSkillMilestones.h"
 #include "Characters/DCCAllyCharacters.h"
+#include "Arcade/DCCFortTiner.h"
 #include "Arcade/DCCAudience.h"
 #include "Session/DCCIntegrity.h"
 #include "Characters/DCCSynthAudio.h"
@@ -24,12 +25,15 @@
 #include "Arcade/DCCSummons.h"
 #include "Arcade/DCCArcadeHaunt.h"
 #include "Arcade/DCCSpray.h"
+#include "Arcade/DCCBoombox.h"
+#include "Arcade/DCCUnboxingStage.h"
 #include "GameFramework/PlayerState.h"
 #include "Arcade/DCCCosmetics.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Items/DCCInventoryComponent.h"
 #include "EngineUtils.h"
+#include "HAL/IConsoleManager.h"
 #include "Characters/DCCRetargetFix.h"
 #include "Animation/AnimClassInterface.h"
 #include "Animation/AnimSingleNodeInstance.h"
@@ -101,14 +105,18 @@
 #include "Blueprint/UserWidget.h"
 #include "EngineUtils.h"
 #include "Kismet/GameplayStatics.h"
+#include "Components/AudioComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "UnrealClient.h"
+#include "Items/DCCPlayerTradeComponent.h"
+#include "Characters/DCCChallengeComponent.h"
+#include "Arcade/DCCTraining.h"
 
 FDCCAttackAttempted ADCCCharacterBase::OnAnyAttackAttempted;
 FDCCDamageLanded ADCCCharacterBase::OnAnyDamageLanded;
 
-void ADCCCharacterBase::NoteDamageDealtTo(ADCCCharacterBase* Target, int32 Amount)
+void ADCCCharacterBase::NoteDamageDealtTo(ADCCCharacterBase* Target, int32 Amount, bool bCrit)
 {
 	if (HasAuthority() && Target && Amount > 0)
 	{
@@ -120,7 +128,7 @@ void ADCCCharacterBase::NoteDamageDealtTo(ADCCCharacterBase* Target, int32 Amoun
 			}
 		}
 		OnAnyDamageLanded.Broadcast(this, Target, Amount);
-		Target->Multicast_DamageNumber(Amount, this);
+		Target->Multicast_DamageNumber(Amount, this, bCrit);
 	}
 }
 
@@ -198,6 +206,10 @@ ADCCCharacterBase::ADCCCharacterBase()
 	Class = CreateDefaultSubobject<UDCCClassComponent>(TEXT("Class"));
 	Onboarding = CreateDefaultSubobject<UDCCOnboardingComponent>(TEXT("Onboarding"));
 	Wallet = CreateDefaultSubobject<UDCCWalletComponent>(TEXT("Wallet"));
+	// Player-to-player trade (2026-12-05). No member: found with UDCCPlayerTradeComponent::Of.
+	CreateDefaultSubobject<UDCCPlayerTradeComponent>(TEXT("PlayerTrade"));
+	// Duels and Look Away against another player (2026-12-05). No member: found with UDCCChallengeComponent::Of.
+	CreateDefaultSubobject<UDCCChallengeComponent>(TEXT("Challenge"));
 
 	Nameplate = CreateDefaultSubobject<UTextRenderComponent>(TEXT("Nameplate"));
 	Nameplate->SetupAttachment(RootComponent);
@@ -252,14 +264,17 @@ void ADCCCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(ADCCCharacterBase, ActiveClimbPoint);
 	DOREPLIFETIME(ADCCCharacterBase, bRecordingFootage);
 	DOREPLIFETIME(ADCCCharacterBase, DisplayName);
+	DOREPLIFETIME(ADCCCharacterBase, bDumpedBody);
 	DOREPLIFETIME(ADCCCharacterBase, TeamId);
 	DOREPLIFETIME(ADCCCharacterBase, bPoseClimbing);
 	DOREPLIFETIME(ADCCCharacterBase, SlideAt);
 	DOREPLIFETIME(ADCCCharacterBase, bIsSprinting);
+	DOREPLIFETIME(ADCCCharacterBase, bIsBlocking);
 	DOREPLIFETIME(ADCCCharacterBase, bIsMounted);
 	DOREPLIFETIME(ADCCCharacterBase, bIsCasting);
 	DOREPLIFETIME(ADCCCharacterBase, bBefriended);
 	DOREPLIFETIME(ADCCCharacterBase, CheatStrikes);
+	DOREPLIFETIME(ADCCCharacterBase, LinePlace);
 	DOREPLIFETIME(ADCCCharacterBase, CurrentRoomDisplayName);
 	DOREPLIFETIME(ADCCCharacterBase, bInSafeRoom);
 	DOREPLIFETIME(ADCCCharacterBase, bIsDowned);
@@ -269,6 +284,7 @@ void ADCCCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(ADCCCharacterBase, bHasLoot);
 	DOREPLIFETIME(ADCCCharacterBase, PendingLoot);
 	DOREPLIFETIME(ADCCCharacterBase, bHasDied);
+	DOREPLIFETIME(ADCCCharacterBase, bGearFlying);
 	DOREPLIFETIME(ADCCCharacterBase, bHasSentFinalMessage);
 }
 
@@ -285,6 +301,11 @@ void ADCCCharacterBase::PossessedBy(AController* NewController)
 
 		// Lessons the class has already earned. Safe to repeat: a known skill is left alone.
 		DCCBasicClasses::ApplyLearned(this);
+		// Every crawler has Athletics (Session/DCCSaveSystem grants it after a load too). Known: left alone.
+		if (Skills)
+		{
+			Skills->GrantSkill(FName(TEXT("Athletics")), 1);
+		}
 
 		// dcc.AutoQuickPlay 1: skip the bedroom and drop straight onto floor 1.
 		ADCCTaleFloor::ScheduleQuickPlay(this);
@@ -637,10 +658,10 @@ void ADCCCharacterBase::Multicast_HotMic_Implementation(bool bFired)
 	DCCSynth::PlayPcm(World, Horn, 22050, &Mouth, 1.0f, 1.0f, Att);
 }
 
-void ADCCCharacterBase::Multicast_DamageNumber_Implementation(int32 Amount, ADCCCharacterBase* Dealer)
+void ADCCCharacterBase::Multicast_DamageNumber_Implementation(int32 Amount, ADCCCharacterBase* Dealer, bool bCrit)
 {
 	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f;
-	ADCCFloatingText::SpawnDamage(this, GetActorLocation() + FVector(0.0f, 0.0f, HalfHeight + 30.0f), Amount, IsCrawler(), Dealer);
+	ADCCFloatingText::SpawnDamage(this, GetActorLocation() + FVector(0.0f, 0.0f, HalfHeight + 30.0f), Amount, IsCrawler(), Dealer, bCrit);
 }
 
 void ADCCCharacterBase::SetMovementSpeedOverride(float NewSpeed)
@@ -688,6 +709,12 @@ void ADCCCharacterBase::ApplyDerivedMovementSpeed()
 	// A flat Class-benefit add, not another multiplier - "+5ft Move" means
 	// five feet, not five feet times whatever else is already in play.
 	Speed += ClassMoveSpeedBonus;
+
+	// Behind a raised shield you shuffle (2026-12-06).
+	if (bIsBlocking)
+	{
+		Speed *= 0.45f;
+	}
 
 	// Same shape as the always-on Class bonus above, but conditional on
 	// actually being mounted - re-reads the Class each call rather than
@@ -959,6 +986,49 @@ void ADCCCharacterBase::Server_TakeFromAlly_Implementation(ADCCCharacterBase* Al
 	MoveFromAllyBag(Ally, this, Id);
 }
 
+void ADCCCharacterBase::DCCDropItem(int32 Index, FName ItemId)
+{
+	if (HasAuthority())
+	{
+		Server_DropInventoryItem_Implementation(Index, ItemId);
+	}
+	else
+	{
+		Server_DropInventoryItem(Index, ItemId);
+	}
+}
+
+void ADCCCharacterBase::Server_DropInventoryItem_Implementation(int32 Index, FName ItemId)
+{
+	if (!Inventory || !IsAlive())
+	{
+		return;
+	}
+	// The menu's index can be stale (something was picked up or equipped since it drew): find the item it showed.
+	if (!Inventory->Items.IsValidIndex(Index) || Inventory->Items[Index].EquipmentItemId != ItemId)
+	{
+		Index = Inventory->Items.IndexOfByPredicate([ItemId](const FDCCInventoryItem& Item) { return Item.EquipmentItemId == ItemId; });
+		if (Index == INDEX_NONE)
+		{
+			return;
+		}
+	}
+	// In front of the feet, a little up, so it falls onto whatever floor is there instead of spawning inside it.
+	FVector Forward = GetActorForwardVector().GetSafeNormal2D();
+	if (Forward.IsNearlyZero())
+	{
+		Forward = FVector::ForwardVector;
+	}
+	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f;
+	const FVector At = GetActorLocation() + Forward * 90.0f - FVector(0.0f, 0.0f, HalfHeight * 0.5f);
+	const FText Name = Inventory->Items[Index].DisplayName;
+	if (ADCCPickup* Dropped = Inventory->DropItem(Index, At))
+	{
+		UE_LOG(LogTemp, Log, TEXT("[DCC Equip] %s dropped %s"), *GetActorNameOrLabel(), *GetNameSafe(Dropped));
+		ShowLocalNotice(FText::Format(NSLOCTEXT("DCC", "DroppedHere", "Dropped {0}."), Name));
+	}
+}
+
 void ADCCCharacterBase::DCCEquipItem(int32 Index)
 {
 	if (HasAuthority())
@@ -1052,14 +1122,16 @@ void ADCCCharacterBase::Server_BeginSlide_Implementation()
 		return;
 	}
 	UCharacterMovementComponent* Move = GetCharacterMovement();
-	if (!Move)
+	if (!Move || !CanStartSlide())
 	{
 		return;
 	}
 	Crouch();
 	SlideAt = SlideClock();
 	const FVector Forward = GetActorForwardVector().GetSafeNormal2D();
-	const float Speed = FMath::Max(GetVelocity().Size2D() * 1.35f, 1150.0f);
+	// Capped at the slide's own top speed (2026-12-07, Zoe: tapping Ctrl over and over slid "faster and faster, reaching
+	// almost infinite speeds"; each press was 1.35x the last one's speed).
+	const float Speed = FMath::Clamp(GetVelocity().Size2D() * 1.35f, 1150.0f, 1500.0f);
 	LaunchCharacter(Forward * Speed, true, false);
 }
 
@@ -1074,6 +1146,13 @@ bool ADCCCharacterBase::IsSlidingNow() const
 {
 	const float Since = SlideClock() - SlideAt;
 	return Since >= 0.0f && Since < SlideSeconds;
+}
+
+bool ADCCCharacterBase::CanStartSlide() const
+{
+	// One slide at a time, and a short breather after it ends, so slides cannot be chained into a speed ramp.
+	const float Since = SlideClock() - SlideAt;
+	return !(Since >= 0.0f && Since < SlideSeconds + 0.4f);
 }
 
 // Every machine: while sliding, the ground lets go (the owner predicts it, the server agrees); the cap eases back down over
@@ -1109,13 +1188,30 @@ void ADCCCharacterBase::TickSlide(float DeltaSeconds)
 			SlideSeenAt = SlideAt;
 			if (USoundBase* Scuff = LoadObject<USoundBase>(nullptr, TEXT("/Game/Audio/Foley/SoundWaves/Sneaker/Concrete/Foley_fs_1p_sneaker_concrete_slideLong_01.Foley_fs_1p_sneaker_concrete_slideLong_01")))
 			{
-				UGameplayStatics::PlaySoundAtLocation(this, Scuff, GetActorLocation() - FVector(0, 0, 80), IsLocallyControlled() ? 0.9f : 0.7f);
+				// Kept, so it stops with the slide (2026-12-07, Zoe: it played on after a slide ended early; and a little quieter).
+				if (UAudioComponent* Old = SlideScuff.Get())
+				{
+					Old->Stop();
+				}
+				SlideScuff = UGameplayStatics::SpawnSoundAttached(Scuff, GetRootComponent(), NAME_None, FVector(0, 0, -80.0f),
+					EAttachLocation::KeepRelativeOffset, true, IsLocallyControlled() ? 0.6f : 0.45f);
 			}
+		}
+		// Stopped against something, or off the ground: the scuff stops before the slide's clock does.
+		if (UAudioComponent* Playing = SlideScuff.Get(); Playing && (GetVelocity().Size2D() < 150.0f || Move->IsFalling()))
+		{
+			Playing->FadeOut(0.12f, 0.0f);
+			SlideScuff.Reset();
 		}
 	}
 	else if (bSlideTuned)
 	{
 		bSlideTuned = false;
+		if (UAudioComponent* Playing = SlideScuff.Get())
+		{
+			Playing->FadeOut(0.15f, 0.0f);
+		}
+		SlideScuff.Reset();
 		Move->GroundFriction = SlideSavedFriction;
 		Move->BrakingDecelerationWalking = SlideSavedBraking;
 		Move->MaxWalkSpeedCrouched = SlideSavedCrouchSpeed;
@@ -1128,7 +1224,22 @@ void ADCCCharacterBase::TickCrouchAndSlide()
 	{
 		return;
 	}
-	if (IsClimbing())
+	// The sprint toggle lets go when you stop: half a second standing still on the ground and it is a walk again.
+	if (bIsSprinting && GetWorld())
+	{
+		const bool bStill = GetVelocity().Size2D() < 60.0f && GetCharacterMovement() && !GetCharacterMovement()->IsFalling() && !IsSlidingNow();
+		SprintStillSeconds = bStill ? SprintStillSeconds + GetWorld()->GetDeltaSeconds() : 0.0f;
+		if (SprintStillSeconds > 0.5f)
+		{
+			SetSprintInput(false);
+			SprintStillSeconds = 0.0f;
+		}
+	}
+	else
+	{
+		SprintStillSeconds = 0.0f;
+	}
+	if (IsClimbing() || bGearFlying) // on a wall, or flying: Ctrl sinks instead (TickGearFlight)
 	{
 		if (bIsCrouched)
 		{
@@ -1146,7 +1257,11 @@ void ADCCCharacterBase::TickCrouchAndSlide()
 	if (bDown && !bCrouchKeyWasDown)
 	{
 		const bool bSlide = bIsSprinting && GetVelocity().Size2D() > 280.0f;
-		if (bSlide)
+		if (bSlide && !CanStartSlide())
+		{
+			// Still sliding (or just finished): the press does nothing, and the slide carries on as it was.
+		}
+		else if (bSlide)
 		{
 			if (HasAuthority())
 			{
@@ -1324,14 +1439,131 @@ void ADCCCharacterBase::OnPrimaryPressed()
 		return;
 	}
 
+	// Behind a raised shield there is no swinging.
+	if (bIsBlocking)
+	{
+		return;
+	}
+
 	// Nothing in reach still swings. A click outside a fight practices the motion:
 	// the clip plays, and there is no roll, no damage, and no skill mark.
 	// Climbing stays the hold, and only while Climbing is equipped.
+	// The swing goes on release (2026-12-06): a tap is a normal swing, a hold charges a power attack (ReleaseHeldAttack).
+	if (GetWorld())
+	{
+		AttackHeldSince = GetWorld()->GetRealTimeSeconds();
+		return;
+	}
 	AttemptAttackNearest();
+}
+
+float ADCCCharacterBase::GetPowerCharge01() const
+{
+	if (AttackHeldSince < 0.0 || !GetWorld())
+	{
+		return 0.0f;
+	}
+	const float Held = float(GetWorld()->GetRealTimeSeconds() - AttackHeldSince);
+	return Held < PowerHoldSeconds ? 0.0f : FMath::Clamp((Held - PowerHoldSeconds) / (PowerFullSeconds - PowerHoldSeconds), 0.05f, 1.0f);
+}
+
+void ADCCCharacterBase::ReleaseHeldAttack()
+{
+	if (AttackHeldSince < 0.0)
+	{
+		return;
+	}
+	LocalPowerCharge = GetPowerCharge01();
+	AttackHeldSince = -1.0;
+	AttemptAttackNearest();
+	LocalPowerCharge = 0.0f;
+}
+
+void ADCCCharacterBase::Server_PowerAttack_Implementation(float Charge01)
+{
+	// A power attack costs stamina. Without it, the swing still goes, as a plain one.
+	const float Charge = FMath::Clamp(Charge01, 0.0f, 1.0f);
+	if (Charge > 0.0f && Stats && Stats->ConsumeStamina(15.0f))
+	{
+		PendingPowerScale = 1.3f + 0.5f * Charge; // 1.3x barely charged, 1.8x full
+	}
+	ResolveOrQueueAttack();
+}
+
+bool ADCCCharacterBase::CanBlock() const
+{
+	if (!Equipment || IsClimbing() || !IsAlive() || IsDowned() || Equipment->GetAttackRangeOverride() > 0.0f)
+	{
+		return false;
+	}
+	const FName OffHand = Equipment->GetEquippedId(EDCCEquipmentSlot::OffHand);
+	if (OffHand.IsNone())
+	{
+		return false;
+	}
+	if (OffHand.ToString().Contains(TEXT("shield")) || OffHand.ToString().Contains(TEXT("buckler")))
+	{
+		return true;
+	}
+	FDCCEquipmentDef Def;
+	return Equipment->FindItem(OffHand, Def) && Def.EvadeBonus > 0;
+}
+
+void ADCCCharacterBase::SetBlocking(bool bNew)
+{
+	if (bNew && !CanBlock())
+	{
+		bNew = false;
+	}
+	if (bNew && bIsSprinting)
+	{
+		SetSprintInput(false);
+	}
+	if (bIsBlocking != bNew)
+	{
+		bIsBlocking = bNew;
+		AttackHeldSince = -1.0;
+		ApplyDerivedMovementSpeed();
+		RestartLoopAnimation();
+	}
+	if (!HasAuthority() && IsLocallyControlled())
+	{
+		Server_SetBlocking(bNew);
+	}
+}
+
+void ADCCCharacterBase::Server_SetBlocking_Implementation(bool bNew)
+{
+	SetBlocking(bNew);
+}
+
+namespace DCCShotSound { const TArray<int16>& Pcm(); } // a gunshot made in code, defined below
+
+void ADCCCharacterBase::Multicast_BlockedHit_Implementation()
+{
+	if (GetNetMode() == NM_DedicatedServer || !GetWorld())
+	{
+		return;
+	}
+	const FVector Shield = GetMesh() && GetMesh()->DoesSocketExist(TEXT("hand_lSocket")) ? GetMesh()->GetSocketLocation(TEXT("hand_lSocket"))
+		: GetActorLocation() + GetActorForwardVector() * 50.0f + FVector(0, 0, 40);
+	if (UNiagaraSystem* Spark = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/NiagaraExamples/FX_Weapons/Impacts/NS_Impact_Metal.NS_Impact_Metal")))
+	{
+		UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Spark, Shield, GetActorRotation(), FVector(1.3f));
+	}
+	static USoundAttenuation* Near = DCCSynth::Falloff(400.0f, 3000.0f);
+	const FVector Where = Shield;
+	// The clang: the gunshot's crack, pitched way up and quieter.
+	DCCSynth::PlayPcm(GetWorld(), DCCShotSound::Pcm(), 22050, IsLocallyControlled() ? nullptr : &Where, 0.35f, FMath::FRandRange(1.9f, 2.2f), IsLocallyControlled() ? nullptr : Near);
+	if (IsLocallyControlled())
+	{
+		ShowLocalNotice(NSLOCTEXT("DCC", "Blocked", "Blocked."));
+	}
 }
 
 void ADCCCharacterBase::OnPrimaryReleased()
 {
+	ReleaseHeldAttack();
 	bClimbHeld = false;
 	if (IsClimbing() && !IsOnRope()) // a rope is held with E, not the mouse
 	{
@@ -1365,12 +1597,23 @@ void ADCCCharacterBase::OnSecondaryPressed()
 	if (Equipment && Equipment->GetAttackRangeOverride() > 0.0f)
 	{
 		BeginAimZoom();
+		return;
+	}
+
+	// A shield in the off hand: right mouse held raises it (2026-12-06).
+	if (CanBlock())
+	{
+		SetBlocking(true);
 	}
 }
 
 void ADCCCharacterBase::OnSecondaryReleased()
 {
 	bDescendHeld = false;
+	if (bIsBlocking)
+	{
+		SetBlocking(false);
+	}
 	if (IsClimbing())
 	{
 		SetClimbInput(/*bUp=*/bClimbHeld, /*bDown=*/false);
@@ -1394,6 +1637,10 @@ void ADCCCharacterBase::BeginAimZoom()
 	}
 
 	bIsAiming = true;
+	if (bIsSprinting)
+	{
+		SetSprintInput(false); // sprint is a toggle now; raising the sights drops to a walk
+	}
 	PreAimFOV = PC->PlayerCameraManager->GetFOVAngle();
 	PC->PlayerCameraManager->SetFOV(PreAimFOV * AimZoomFactor);
 }
@@ -1465,6 +1712,11 @@ FText ADCCCharacterBase::GetNameplateText() const
 	{
 		Name = FText::FromString(GetActorNameOrLabel());
 	}
+	// A number in a line (the cage stops on the Mountain), in front of the name: "3. Scott".
+	if (LinePlace > 0)
+	{
+		Name = FText::FromString(FString::Printf(TEXT("%d. %s"), LinePlace, *Name.ToString()));
+	}
 
 	// The Integrity Office's mark (2026-11-22). It outranks every other tag.
 	if (CheatStrikes >= 3)
@@ -1501,6 +1753,22 @@ void ADCCCharacterBase::OnRep_CheatStrikes()
 	RefreshNameplate();
 }
 
+void ADCCCharacterBase::OnRep_LinePlace()
+{
+	RefreshNameplate();
+}
+
+void ADCCCharacterBase::SetLinePlace(int32 Place)
+{
+	const uint8 Want = uint8(FMath::Clamp(Place, 0, 255));
+	if (HasAuthority() && LinePlace != Want)
+	{
+		LinePlace = Want;
+		RefreshNameplate();
+		ForceNetUpdate();
+	}
+}
+
 void ADCCCharacterBase::NoteCheatStrikes(int32 Count)
 {
 	CheatStrikes = uint8(FMath::Clamp(Count, 0, 255));
@@ -1522,6 +1790,20 @@ void ADCCCharacterBase::RefreshNameplate()
 		return;
 	}
 
+	// Your own nameplate stays hidden (it would sit in front of the camera), except for your place in the cage line:
+	// Zoe never saw her number (2026-12-07), because the number only ever showed over other people's heads.
+	if (IsLocallyControlled() && Cast<APlayerController>(GetController()))
+	{
+		const bool bShowPlace = LinePlace > 0 && IsAlive();
+		Nameplate->SetVisibility(bShowPlace);
+		if (bShowPlace)
+		{
+			Nameplate->SetText(FText::AsNumber(LinePlace));
+			Nameplate->SetTextRenderColor(FColor(255, 230, 120));
+			Nameplate->SetWorldSize(48.0f); // read from behind, in a dark mine: twice a nameplate's size
+		}
+		return;
+	}
 	Nameplate->SetText(GetNameplateText());
 	Nameplate->SetTextRenderColor(GetAllegianceColour().ToFColor(/*bSRGB=*/true));
 }
@@ -1898,7 +2180,7 @@ AActor* ADCCCharacterBase::FindSkillTargetUnderCursor(FName SkillId) const
 	PC->GetPlayerViewPoint(CameraLocation, CameraRotation);
 
 	// The camera sits behind the crawler: the sweep runs the spell's range past the crawler, not past the camera.
-	const float TraceDistance = FMath::Max(Skill.Range, 100.0f) + FVector::Dist(CameraLocation, GetActorLocation());
+	const float TraceDistance = FMath::Max(DCCSkillReach::Base(Skill), 100.0f) + FVector::Dist(CameraLocation, GetActorLocation());
 	const FVector TraceEnd = CameraLocation + CameraRotation.Vector() * TraceDistance;
 
 	FCollisionQueryParams Params;
@@ -2262,7 +2544,21 @@ void ADCCCharacterBase::SnapTo(const FVector& Location)
 	SetActorLocation(Location);
 	if (HasAuthority() && !IsLocallyControlled())
 	{
+		NoteHostMoved();
 		Client_SnapTo(Location);
+	}
+}
+
+void ADCCCharacterBase::NoteHostMoved()
+{
+	if (const UWorld* World = GetWorld())
+	{
+		HostMovedUntil = World->GetTimeSeconds() + 0.6;
+	}
+	if (UCharacterMovementComponent* Move = GetCharacterMovement())
+	{
+		Move->bIgnoreClientMovementErrorChecksAndCorrection = false;
+		Move->bServerAcceptClientAuthoritativePosition = false;
 	}
 }
 
@@ -2450,18 +2746,44 @@ void ADCCCharacterBase::TickClimbCamera(float DeltaSeconds)
 			Boom->SocketOffset = FMath::VInterpTo(Boom->SocketOffset, AimSocket, DeltaSeconds, 12.0f);
 			Boom->bDoCollisionTest = true;
 			Boom->bEnableCameraLag = false;
+			Boom->TargetOffset = FVector::ZeroVector;
+			TightCamBlend = 0.0f;
 			return;
 		}
 		Boom->TargetArmLength = BaseArmLength;
 		Boom->SocketOffset = BaseSocketOffset;
 		Boom->bDoCollisionTest = bBaseCollisionTest;
 		Boom->bEnableCameraLag = bBaseCameraLag;
+		// A wall close behind (2026-12-06, Zoe: "pan above the head or to whichever angle has space"): the arm was squashed
+		// into the back of the head. Measure the room behind along the view; the less there is, the higher the arm's origin
+		// rises over the head, so the camera looks down past it instead of through it.
+		if (const AController* C = GetController())
+		{
+			const FVector Origin = Boom->GetComponentLocation();
+			const FVector Back = -C->GetControlRotation().Vector();
+			FHitResult Hit;
+			FCollisionQueryParams Q(SCENE_QUERY_STAT(DCCTightCam), false, this);
+			const float Room = GetWorld()->SweepSingleByChannel(Hit, Origin, Origin + Back * BaseArmLength, FQuat::Identity, ECC_Camera,
+				FCollisionShape::MakeSphere(14.0f), Q) ? Hit.Distance / FMath::Max(BaseArmLength, 1.0f) : 1.0f;
+			FHitResult Up;
+			const bool bLowCeiling = GetWorld()->SweepSingleByChannel(Up, Origin, Origin + FVector(0, 0, 140.0f), FQuat::Identity, ECC_Camera,
+				FCollisionShape::MakeSphere(14.0f), Q);
+			const float Want = bLowCeiling ? 0.0f : FMath::Clamp((0.6f - Room) / 0.4f, 0.0f, 1.0f);
+			TightCamBlend = FMath::FInterpTo(TightCamBlend, Want, DeltaSeconds, Want > TightCamBlend ? 5.0f : 2.5f);
+		}
+		Boom->TargetOffset = FVector(0.0f, 0.0f, 120.0f * TightCamBlend);
 		return;
 	}
 
+	Boom->TargetOffset = FVector::ZeroVector;
+	TightCamBlend = 0.0f;
 	Boom->TargetArmLength = FMath::Lerp(BaseArmLength, FMath::Max(BaseArmLength, 750.0f), ClimbCamBlend);
 	Boom->SocketOffset = FMath::Lerp(BaseSocketOffset, BaseSocketOffset + FVector(0.0f, 0.0f, 120.0f), ClimbCamBlend);
-	Boom->bDoCollisionTest = !bClimbing && bBaseCollisionTest;
+	// The wall check stays on while climbing (2026-12-05). It was switched off on 2026-11-13, when every climb point
+	// was a solid 5 m box that kept shoving the camera in; those boxes have no collision now. With it off, the 7.5 m
+	// arm swung into the rock at corners and in the mine's band, and from inside a block the mountain is see-through:
+	// the sky, floating ledge rocks, and the bare grey faces of the blocks behind (Zoe's screenshot, 10,072 ft).
+	Boom->bDoCollisionTest = bBaseCollisionTest;
 	Boom->bEnableCameraLag = true;
 	Boom->CameraLagSpeed = 8.0f;
 
@@ -2567,9 +2889,135 @@ void ADCCCharacterBase::ForgetFall(double SafeSeconds)
 	}
 }
 
+bool ADCCCharacterBase::CanGearFly() const
+{
+	if (!Equipment || !Equipment->GrantsFlight() || !IsAlive() || IsDowned() || IsClimbing() || !GetController())
+	{
+		return false;
+	}
+	if (const UWorld* World = GetWorld())
+	{
+		for (TActorIterator<ADCCArcadeArena> It(World); It; ++It)
+		{
+			if (!It->AllowsFlight())
+			{
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+void ADCCCharacterBase::Server_SetGearFlying_Implementation(bool bOn)
+{
+	if ((bOn && !CanGearFly()) || bGearFlying == bOn)
+	{
+		return;
+	}
+	bGearFlying = bOn;
+	ForgetFall(1.0);
+	ApplyGearFlying(); // the host's copy; OnRep does everyone else's
+}
+
+void ADCCCharacterBase::OnRep_GearFlying()
+{
+	ApplyGearFlying();
+}
+
+void ADCCCharacterBase::ApplyGearFlying()
+{
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move)
+	{
+		return;
+	}
+	if (bGearFlying)
+	{
+		if (bGearGliding)
+		{
+			Move->GravityScale = GlideSavedGravity;
+			bGearGliding = false;
+		}
+		if (bIsCrouched)
+		{
+			UnCrouch();
+		}
+		Move->MaxFlySpeed = GearFlySpeed;
+		Move->BrakingDecelerationFlying = 1600.0f;
+		if (!IsClimbing())
+		{
+			Move->SetMovementMode(MOVE_Flying);
+		}
+	}
+	else if (Move->MovementMode == MOVE_Flying && !IsClimbing())
+	{
+		// Float down: low gravity and a capped sink until the next landing, which is not counted as a fall.
+		if (!bGearGliding)
+		{
+			GlideSavedGravity = Move->GravityScale;
+		}
+		Move->GravityScale = FMath::Min(GlideSavedGravity, 0.3f);
+		bGearGliding = true;
+		Move->SetMovementMode(MOVE_Falling);
+	}
+}
+
+void ADCCCharacterBase::TickGearFlight(float DeltaSeconds)
+{
+	if (HasAuthority() && bGearFlying && !CanGearFly())
+	{
+		Server_SetGearFlying_Implementation(false); // the can came off, a fall, a wall, a car, a game that forbids it
+	}
+	UCharacterMovementComponent* Move = GetCharacterMovement();
+	if (!Move || !(IsLocallyControlled() || HasAuthority()))
+	{
+		return;
+	}
+	if (bGearGliding)
+	{
+		if (Move->IsMovingOnGround())
+		{
+			bGearGliding = false; // landed without a Landed (a teleport onto the floor)
+			Move->GravityScale = GlideSavedGravity;
+		}
+		else if (Move->IsFalling() && Move->Velocity.Z < -GearGlideFallSpeed)
+		{
+			Move->Velocity.Z = -GearGlideFallSpeed;
+		}
+	}
+	if (!bGearFlying || IsClimbing())
+	{
+		return;
+	}
+	// A knockback or a teleport can put the body back on its feet or into a fall; flight holds until it is turned off.
+	if (Move->MovementMode != MOVE_Flying)
+	{
+		Move->SetMovementMode(MOVE_Flying);
+	}
+	if (const APlayerController* PC = IsLocallyControlled() ? Cast<APlayerController>(GetController()) : nullptr)
+	{
+		const float Up = (PC->IsInputKeyDown(EKeys::SpaceBar) ? 1.0f : 0.0f) - (PC->IsInputKeyDown(EKeys::LeftControl) ? 1.0f : 0.0f);
+		if (Up != 0.0f)
+		{
+			AddMovementInput(FVector::UpVector, Up);
+		}
+	}
+}
+
 void ADCCCharacterBase::Landed(const FHitResult& Hit)
 {
 	Super::Landed(Hit);
+	if (bGearGliding)
+	{
+		// The Supercan set you down: gravity back, and the drop was not a fall.
+		bGearGliding = false;
+		if (UCharacterMovementComponent* Move = GetCharacterMovement())
+		{
+			Move->GravityScale = GlideSavedGravity;
+		}
+		FallPeakZ = GetActorLocation().Z;
+		return;
+	}
 	if (!HasAuthority() || !Stats || !IsAlive())
 	{
 		return;
@@ -2682,6 +3130,16 @@ void ADCCCharacterBase::OnRep_ActiveClimbPoint(ADCCClimbPoint* PreviousActiveCli
 	}
 }
 
+static int32 GClimbGuestHold = 1;
+static FAutoConsoleVariableRef CVarClimbGuestHold(TEXT("DCC.ClimbGuestHold"), GClimbGuestHold,
+	TEXT("1: a climbing guest keeps its own height against drift between its climb steps (Kyle's slow climb). 0: off."));
+static int32 GClimbDbgSummary = 0;
+static FAutoConsoleVariableRef CVarClimbDbgSummary(TEXT("DCC.ClimbDbgSummary"), GClimbDbgSummary,
+	TEXT("(dev) 1: a climbing guest logs, every second, how far it climbed and how far it was dragged back."));
+static int32 GClimbDbgFrameLogs = 0;
+static FAutoConsoleVariableRef CVarClimbDbgFrames(TEXT("DCC.ClimbDbgFrames"), GClimbDbgFrameLogs,
+	TEXT("(dev) log this many per-frame climb drifts on a climbing guest."));
+
 void ADCCCharacterBase::TickClimbMovementCosmetic(float DeltaSeconds)
 {
 	if (!ActiveClimbPoint || !Stats)
@@ -2720,10 +3178,51 @@ void ADCCCharacterBase::TickClimbMovementCosmetic(float DeltaSeconds)
 	// ActiveClimbPoint/Client_SyncClimbLocation. Clamping to GetTopZ() just
 	// stops this local guess from overshooting past the ledge while it waits
 	// for the real dismount to land.
+	// Only a step that followed one on the previous frame compares heights: a new climb, a pause or a hold starts fresh.
+	const bool bContinuing = ClimbDbgFrames > 0 && GFrameCounter == ClimbStepFrame + 1;
+	if (!bContinuing)
+	{
+		ClimbDbgFrames = 0;
+	}
+	ClimbStepFrame = GFrameCounter;
+	const float Drift = ClimbDbgFrames > 0 ? GetActorLocation().Z - ClimbDbgLastZ : 0.0f;
+	if (ClimbDbgFrames > 0)
+	{
+		ClimbDbgLost += Drift; // anything that moved us between our own steps
+		if (GClimbDbgFrameLogs > 0)
+		{
+			--GClimbDbgFrameLogs;
+			UE_LOG(LogTemp, Log, TEXT("[DCC ClimbDbg] frame dt %.4f drift %+.2f z %.1f"), DeltaSeconds, Drift, GetActorLocation().Z);
+		}
+	}
+	// The guest's own height wins (2026-12-05, Kyle's slow climb): something between our steps drags a guest's body
+	// down at about 70% of the climb speed. A small drift is undone; a big jump (a real snap from the host) is kept.
+	if (GClimbGuestHold && ClimbDbgFrames > 0 && Drift < 0.0f && Drift > -60.0f)
+	{
+		FVector Fixed = GetActorLocation();
+		Fixed.Z = ClimbDbgLastZ;
+		SetActorLocation(Fixed);
+	}
 	float NewZ = GetActorLocation().Z + (Speed * Direction * DeltaSeconds);
 	NewZ = FMath::Clamp(NewZ, ActiveClimbPoint->GetBottomZ(), ActiveClimbPoint->GetTopZ());
+	const float BeforeZ = GetActorLocation().Z;
 
 	SetActorLocation(ClimbStepToward(ActiveClimbPoint->GetAttachLocationFor(this, NewZ), DeltaSeconds));
+
+	ClimbDbgPlanned += GetActorLocation().Z - BeforeZ;
+	ClimbDbgLastZ = GetActorLocation().Z;
+	ClimbDbgTime += DeltaSeconds;
+	if (++ClimbDbgFrames >= 2 && ClimbDbgTime >= 1.0f && GClimbDbgSummary)
+	{
+		const UCharacterMovementComponent* DbgMove = GetCharacterMovement();
+		UE_LOG(LogTemp, Log, TEXT("[DCC ClimbDbg] %s guest step: %d frames in %.2fs, own steps %+.0f cm (speed %.0f), moved back between steps %+.0f cm, mode %d vel %s accel %s input %s maxfly %.0f rootmotion %d"),
+			*GetName(), ClimbDbgFrames, ClimbDbgTime, ClimbDbgPlanned, Speed, ClimbDbgLost,
+			DbgMove ? int32(DbgMove->MovementMode.GetValue()) : -1,
+			DbgMove ? *DbgMove->Velocity.ToCompactString() : TEXT("-"), DbgMove ? *DbgMove->GetCurrentAcceleration().ToCompactString() : TEXT("-"),
+			*GetPendingMovementInputVector().ToCompactString(), DbgMove ? DbgMove->MaxFlySpeed : 0.0f, IsPlayingRootMotion() ? 1 : 0);
+		ClimbDbgPlanned = ClimbDbgLost = ClimbDbgTime = 0.0f;
+		ClimbDbgFrames = 1;
+	}
 }
 
 bool ADCCCharacterBase::BeginLedgeCrawl(const FHitResult& Underside)
@@ -2988,6 +3487,7 @@ bool ADCCCharacterBase::TickLedgeCrawl(float DeltaSeconds)
 		FallPeakZ = Stand.Z;
 		if (!IsLocallyControlled())
 		{
+			NoteHostMoved();
 			Client_SyncClimbLocation(Stand, true);
 		}
 	}
@@ -3375,6 +3875,7 @@ void ADCCCharacterBase::TickStamina(float DeltaSeconds)
 				// Client_SyncClimbLocation's header comment for the full story.
 				if (!IsLocallyControlled())
 				{
+					NoteHostMoved();
 					Client_SyncClimbLocation(Dismount, true);
 				}
 
@@ -3551,6 +4052,30 @@ ADCCCharacterBase* ADCCCharacterBase::FindInteractionTargetUnderCursor() const
 	// filtered on this tag.
 	if (!Target || Target == this)
 	{
+		// A friend on the floor needs no aim (2026-12-05). The sweep runs along the camera, so it passes over a body lying
+		// at your feet and hits whatever is behind it: in a two-copy test CJ stood over Zoe pressing E while she bled out.
+		// With nobody in the sights, the nearest downed friend in reach is the target.
+		ADCCCharacterBase* Nearest = nullptr;
+		float NearestDist = InteractionRange;
+		for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
+		{
+			ADCCCharacterBase* Other = *It;
+			if (Other && Other != this && Other->IsDowned() && !Other->IsDead() && !Other->IsHostileTo(this))
+			{
+				const float D = FVector::Dist(GetActorLocation(), Other->GetActorLocation());
+				if (D <= NearestDist)
+				{
+					NearestDist = D;
+					Nearest = Other;
+				}
+			}
+		}
+		if (Nearest)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[DCC Talk] %s: sweep hit %s, taking the downed friend %s at %.0f instead."),
+				*GetActorNameOrLabel(), Hit ? *Hit->GetActorNameOrLabel() : TEXT("nothing"), *Nearest->GetActorNameOrLabel(), NearestDist);
+			return Nearest;
+		}
 		UE_LOG(LogTemp, Log, TEXT("[DCC Talk] %s: sweep hit %s - not a valid character."),
 			*GetActorNameOrLabel(), Hit ? *Hit->GetActorNameOrLabel() : TEXT("nothing"));
 		return nullptr;
@@ -3734,8 +4259,11 @@ void ADCCCharacterBase::BuildInteractionOptions()
 			NSLOCTEXT("DCC", "InteractAskPast", "About them: who were you before this?"));
 		Add(EDCCInteractionOption::Inventory,
 			NSLOCTEXT("DCC", "InteractInventory", "Look at their gear"));
-		Add(EDCCInteractionOption::Trade,
-			NSLOCTEXT("DCC", "InteractTrade", "Trade"));
+		if (!InteractionTarget->IsPlayerControlled())
+		{
+			Add(EDCCInteractionOption::Trade,
+				NSLOCTEXT("DCC", "InteractTrade", "Trade"));
+		}
 		Add(EDCCInteractionOption::Back,
 			NSLOCTEXT("DCC", "InteractBack", "Back"));
 		InteractionIndex = FMath::Clamp(InteractionIndex, 0, InteractionOptions.Num() - 1);
@@ -3747,6 +4275,27 @@ void ADCCCharacterBase::BuildInteractionOptions()
 
 	Add(EDCCInteractionOption::Questions,
 		NSLOCTEXT("DCC", "InteractQuestions", "Ask something..."));
+
+	// Another player: the two-sided trade window (2026-12-05), not the shop screen NPC crawlers get.
+	if (InteractionTarget->IsPlayerControlled())
+	{
+		const UDCCPlayerTradeComponent* TheirTrade = UDCCPlayerTradeComponent::Of(InteractionTarget.Get());
+		const bool bBusy = TheirTrade && TheirTrade->IsTrading();
+		Add(EDCCInteractionOption::Trade,
+			NSLOCTEXT("DCC", "InteractTradePlayer", "Trade with them"),
+			!bBusy,
+			bBusy ? NSLOCTEXT("DCC", "InteractTradeBusy", "already trading") : FText::GetEmpty());
+
+		// Games against each other (2026-12-05): a duel, or Look Away.
+		const UDCCChallengeComponent* TheirGames = UDCCChallengeComponent::Of(InteractionTarget.Get());
+		const UDCCChallengeComponent* MyGames = UDCCChallengeComponent::Of(this);
+		const bool bPlaying = (TheirGames && TheirGames->IsBusy()) || (MyGames && MyGames->IsBusy());
+		const FText Playing = NSLOCTEXT("DCC", "InteractChallengeBusy", "already playing");
+		Add(EDCCInteractionOption::ChallengeDuel,
+			NSLOCTEXT("DCC", "InteractDuel", "Challenge them to a duel"), !bPlaying, bPlaying ? Playing : FText::GetEmpty());
+		Add(EDCCInteractionOption::ChallengeLookAway,
+			NSLOCTEXT("DCC", "InteractLookAway", "Play Look Away"), !bPlaying, bPlaying ? Playing : FText::GetEmpty());
+	}
 
 	// The party (2026-12-03): someone already with you gets orders; anyone else can be talked round and asked along.
 	const ADCCEnemyCharacter* AsNpc = Cast<ADCCEnemyCharacter>(InteractionTarget);
@@ -3949,6 +4498,30 @@ void ADCCCharacterBase::HandleInteractPressed()
 			bQuestionsOpen = Entry.Option == EDCCInteractionOption::Questions;
 			InteractionIndex = 0;
 			BuildInteractionOptions();
+			return;
+		}
+
+		// A game against another player asks them first (the challenge popup on their screen).
+		if ((Entry.Option == EDCCInteractionOption::ChallengeDuel || Entry.Option == EDCCInteractionOption::ChallengeLookAway)
+			&& InteractionTarget->IsPlayerControlled())
+		{
+			if (UDCCChallengeComponent* Mine = UDCCChallengeComponent::Of(this))
+			{
+				Mine->RequestInvite(InteractionTarget.Get(),
+					Entry.Option == EDCCInteractionOption::ChallengeDuel ? DCCChallenge::Duel : DCCChallenge::LookAway);
+			}
+			CloseInteraction();
+			return;
+		}
+
+		// Trading with another player asks them first (the invite popup on their screen), then opens the shared window.
+		if (Entry.Option == EDCCInteractionOption::Trade && InteractionTarget->IsPlayerControlled())
+		{
+			if (UDCCPlayerTradeComponent* MyTrade = UDCCPlayerTradeComponent::Of(this))
+			{
+				MyTrade->RequestInvite(InteractionTarget.Get());
+			}
+			CloseInteraction();
 			return;
 		}
 
@@ -4614,6 +5187,28 @@ void ADCCCharacterBase::BuildNPCInteractionOptions()
 	{
 		NPCInteractionOptions.Add(EDCCNPCInteractionOption::Shop);
 	}
+	// Ma Ore keeps Fort Tiner's bar (2026-12-05): Shop opens the counter on its climbing-kit tab. It was a pad you stood on.
+	if (const ADCCFortTinerNPC* Townsperson = Cast<ADCCFortTinerNPC>(NPCInteractionTarget.Get()))
+	{
+		if (Townsperson->Who == FName(TEXT("MaOre")))
+		{
+			NPCInteractionOptions.Add(EDCCNPCInteractionOption::Shop);
+		}
+		// Old Gus's hidden quest (2026-12-07): the question, then the persuading (ADCCArcadeClimb::EvacOption).
+		for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It; ++It)
+		{
+			const int32 Evac = It->EvacOption(Townsperson);
+			if (Evac == 1)
+			{
+				NPCInteractionOptions.Add(EDCCNPCInteractionOption::AskAboutLeaving);
+			}
+			else if (Evac == 2)
+			{
+				NPCInteractionOptions.Add(EDCCNPCInteractionOption::PersuadeToLeave);
+			}
+			break;
+		}
+	}
 
 	TArray<FName> Offerable;
 	GetOfferableQuestIds(Offerable);
@@ -4798,30 +5393,15 @@ void ADCCCharacterBase::HandleNPCInteractionConfirm()
 	switch (Option)
 	{
 	case EDCCNPCInteractionOption::Pockets:
-	{
-		// What a crawler can see at a glance: what they carry, and roughly what is in their purse.
-		FString List;
-		for (const FName Item : Speaker->Pockets)
-		{
-			FDCCEquipmentDef Def;
-			const FString Name = (Equipment && Equipment->FindItem(Item, Def)) ? Def.DisplayName.ToString() : Item.ToString();
-			List += List.IsEmpty() ? Name : TEXT(", ") + Name;
-		}
-		const FString Purse = Speaker->PocketGold > 50 ? TEXT("a fat purse") : Speaker->PocketGold > 0 ? TEXT("a little cash") : TEXT("empty pockets");
-		ShowLocalNotice(FText::FromString(List.IsEmpty()
-			? FString::Printf(TEXT("%s: nothing worth taking, and %s."), *Speaker->GetSpeakerName(), *Purse)
-			: FString::Printf(TEXT("%s carries: %s. And %s."), *Speaker->GetSpeakerName(), *List, *Purse)));
-		return;
-	}
-
 	case EDCCNPCInteractionOption::PickPocket:
-		if (HasAuthority())
+		// Their pockets, laid out like a crawler's (2026-12-04, Zoe: "it should look more similar to just pickpocketing a
+		// crawler"): one row per thing they carry and the purse, each with its own STEAL button (ADCCHUD::DrawPocketsPanel).
+		if (APlayerController* PC = Cast<APlayerController>(GetController()))
 		{
-			Server_PickPocket_Implementation(Speaker);
-		}
-		else
-		{
-			Server_PickPocket(Speaker);
+			if (ADCCHUD* Hud = PC->GetHUD<ADCCHUD>())
+			{
+				Hud->OpenPockets(Speaker);
+			}
 		}
 		CloseNPCInteraction();
 		return;
@@ -4871,6 +5451,17 @@ void ADCCCharacterBase::HandleNPCInteractionConfirm()
 		{
 			OpenVendorMenu(Vendor);
 		}
+		else if (Cast<ADCCFortTinerNPC>(Speaker))
+		{
+			// Ma Ore's bar: the counter screen, on the tab the Trading Post pad used to open.
+			if (APlayerController* PC = Cast<APlayerController>(GetController()))
+			{
+				if (ADCCHUD* Hud = PC->GetHUD<ADCCHUD>())
+				{
+					Hud->OpenCosmeticShop(4);
+				}
+			}
+		}
 		CloseNPCInteraction();
 		return;
 
@@ -4901,6 +5492,23 @@ void ADCCCharacterBase::HandleNPCInteractionConfirm()
 			else
 			{
 				Server_RequestRaceBet(Bookie);
+			}
+		}
+		CloseNPCInteraction();
+		return;
+
+	case EDCCNPCInteractionOption::AskAboutLeaving:
+	case EDCCNPCInteractionOption::PersuadeToLeave:
+		if (ADCCFortTinerNPC* Townsperson = Cast<ADCCFortTinerNPC>(Speaker); Townsperson && Wallet)
+		{
+			const uint8 Choice = Option == EDCCNPCInteractionOption::AskAboutLeaving ? 1 : 2;
+			if (HasAuthority())
+			{
+				Wallet->Server_TownTalk_Implementation(Townsperson, Choice);
+			}
+			else
+			{
+				Wallet->Server_TownTalk(Townsperson, Choice);
 			}
 		}
 		CloseNPCInteraction();
@@ -5848,7 +6456,8 @@ bool ADCCCharacterBase::CanOpenLootBoxesHere(FText& OutWhyNot) const
 	for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
 	{
 		const ADCCCharacterBase* Other = *It;
-		if (Other && Other != this && Other->IsAlive() && IsHostileTo(Other)
+		// The Training Grounds' dummies and sparring interns are behind the Safe Room's south wall: they want nobody dead.
+		if (Other && Other != this && Other->IsAlive() && IsHostileTo(Other) && !Other->Tags.Contains(ADCCTrainingGrounds::TrainingTag)
 			&& FVector::DistSquared(Other->GetActorLocation(), GetActorLocation()) < FMath::Square(ThreatRadius))
 		{
 			OutWhyNot = NSLOCTEXT("DCC", "LootBoxHot",
@@ -5961,6 +6570,16 @@ void ADCCCharacterBase::Server_OpenLootBoxBatch_Implementation(EDCCLootBoxTier T
 			Reveal.Entries.Add(Entry);
 		}
 
+		for (const FName& PotionId : Result.Consumables)
+		{
+			FDCCLootRevealEntry Entry;
+			Entry.Kind = EDCCLootRevealKind::Item;
+			FDCCConsumableDef PotionDef;
+			Entry.Name = Inventory->FindConsumable(PotionId, PotionDef) && !PotionDef.DisplayName.IsEmpty()
+				? PotionDef.DisplayName : FText::FromString(FName::NameToDisplayString(PotionId.ToString(), false));
+			Entry.Detail = NSLOCTEXT("DCC", "LootRevealPotion", "In your pack. Drink it from the belt.");
+			Reveal.Entries.Add(Entry);
+		}
 		for (const FDCCBoonDef& Boon : Result.Boons)
 		{
 			ApplyConsumableEffects(Boon.Effects);
@@ -5990,6 +6609,13 @@ void ADCCCharacterBase::Server_OpenLootBoxBatch_Implementation(EDCCLootBoxTier T
 		ADCCGameState::Log(this, EDCCLogCategory::Achievement, FText::Format(
 			NSLOCTEXT("DCC", "LogLootBoxBatchLean", "{0} opens {1} {1}|plural(one=box,other=boxes) on camera. {2} {2}|plural(one=thing,other=things) inside.{3}"),
 			GetLootSourceName(), FText::AsNumber(Reveal.BoxCount), FText::AsNumber(Reveal.Entries.Num()), Lean));
+		// On the unboxing stage's square, it goes up on the big screen (2026-12-07).
+		int32 Left = 0;
+		for (uint8 TierIndex = 1; TierIndex < (uint8)EDCCLootBoxTier::MAX; ++TierIndex)
+		{
+			Left += Inventory->GetLootBoxCount((EDCCLootBoxTier)TierIndex);
+		}
+		ADCCUnboxingStage::OnBoxesOpened(this, Reveal, Tier == EDCCLootBoxTier::None && Left == 0);
 	}
 
 	Client_LootBoxReveal(Reveal);
@@ -6272,6 +6898,12 @@ void ADCCCharacterBase::CloseInteraction()
 		ToggleSelfieMode();
 		return;
 	}
+	// The "allies in range" question says Esc cancels it; it never did (2026-12-06).
+	if (bFFOpen)
+	{
+		AnswerFriendlyFire(false);
+		return;
+	}
 	// One press closes the thing in front. A Tab sheet, a shop, or a talk menu
 	// goes away without also standing up from a casino seat.
 	const APlayerController* PC = Cast<APlayerController>(GetController());
@@ -6292,8 +6924,18 @@ void ADCCCharacterBase::CloseInteraction()
 		CloseSideMenus();
 		return;
 	}
-	LeaveCasinoSeat();
-	CloseSideMenus();
+	if (const ADCCCasinoCascade* Casino = ADCCCasinoCascade::Get(GetWorld()); Casino && Casino->IsSeated(this))
+	{
+		LeaveCasinoSeat();
+		return;
+	}
+	// Nothing in front to close: Esc opens the Esc menu (2026-12-06, Zoe: "we need an escape to open main menu"). A
+	// Canvas panel that closes itself on Esc (the suggestion box, pockets, a trade) still wants the cursor at this point,
+	// so it closes alone and the menu does not also pop up.
+	if (ADCCHUD* Hud = PC ? Cast<ADCCHUD>(PC->GetHUD()) : nullptr; Hud && !Hud->IsAnyPanelOpen())
+	{
+		Hud->TogglePauseMenu();
+	}
 }
 
 void ADCCCharacterBase::ResolveSocialCheck(ADCCCharacterBase* Target, bool bIntimidate)
@@ -6578,6 +7220,12 @@ void ADCCCharacterBase::Server_Trade_Implementation(ADCCCharacterBase* Target, F
 	{
 		return;
 	}
+	// Players trade through the two-sided window (UDCCPlayerTradeComponent), where both must accept. This shop screen
+	// would otherwise let one player buy another's gear off their back without asking (closed 2026-12-05).
+	if (Target->IsPlayerControlled())
+	{
+		return;
+	}
 	if (Target->IsHostileTo(this) && !Target->CanParley())
 	{
 		return;
@@ -6659,7 +7307,7 @@ void ADCCCharacterBase::Server_Trade_Implementation(ADCCCharacterBase* Target, F
 		{
 			if (Wallet)
 			{
-				Wallet->Tell(FString::Printf(TEXT("They can't afford %s (%d gold)."), *ItemName.ToString(), Pay));
+				Wallet->Tell(FString::Printf(TEXT("They can't afford %s (%d gold). You could GIVE it instead."), *ItemName.ToString(), Pay));
 			}
 			return;
 		}
@@ -6674,7 +7322,33 @@ void ADCCCharacterBase::Server_Trade_Implementation(ADCCCharacterBase* Target, F
 	}
 }
 
-void ADCCCharacterBase::Server_PickPocket_Implementation(ADCCDialogueNPC* Npc)
+void ADCCCharacterBase::Server_Gift_Implementation(ADCCCharacterBase* Target, FName ItemId)
+{
+	// A gift needs no gold on either side: it is how you arm a broke rival you like, or buy goodwill (2026-12-07).
+	// Players give through the two-sided trade window (an item on your side and nothing on theirs), as before.
+	if (!Target || Target == this || Target->IsPlayerControlled() || !IsAlive() || IsDowned() || !Target->IsAlive() || ItemId.IsNone()
+		|| !Inventory || !Target->Inventory || !Equipment || !DCCIntegrity::Allow(this, TEXT("trade"), 2.0f, 4.0f)
+		|| FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > InteractionRange * 1.15f
+		|| (Target->IsHostileTo(this) && !Target->CanParley()))
+	{
+		return;
+	}
+	const int32 At = Inventory->Items.IndexOfByPredicate([ItemId](const FDCCInventoryItem& Item) { return Item.EquipmentItemId == ItemId; });
+	FDCCEquipmentDef Def;
+	if (At == INDEX_NONE || !Equipment->FindItem(ItemId, Def))
+	{
+		return;
+	}
+	Inventory->Items.RemoveAt(At);
+	Target->Inventory->AddGearRecord(ItemId);
+	if (Wallet)
+	{
+		Wallet->Tell(FString::Printf(TEXT("Gave %s %s. They won't forget it."), *Target->DisplayName.ToString(), *Def.DisplayName.ToString()));
+	}
+	DCCRivalDeeds::Report(this, Cast<ADCCEnemyCharacter>(Target), EDCCDeed::Gifted, Def.GoldValue);
+}
+
+void ADCCCharacterBase::Server_PickPocket_Implementation(ADCCDialogueNPC* Npc, FName ItemId)
 {
 	if (!Npc || Npc->IsDead() || !IsAlive() || IsDowned() || !Stats
 		|| !DCCIntegrity::Allow(this, TEXT("pickpocket"), 1.5f, 4.0f)
@@ -6687,14 +7361,16 @@ void ADCCCharacterBase::Server_PickPocket_Implementation(ADCCDialogueNPC* Npc)
 	const int32 Total = Natural + Stats->GetAbilityModifier(EDCCAbility::Dexterity);
 	const int32 Difficulty = Npc->IsWaryOf(this) ? 17 : 12;
 	const bool bOk = Total >= Difficulty;
-	const FName Taken = Npc->PickPocket(this, bOk);
+	const FName Taken = Npc->PickPocket(this, bOk, ItemId);
 	if (Wallet)
 	{
+		FDCCEquipmentDef Def;
+		const FString What = (Equipment && !Taken.IsNone() && Equipment->FindItem(Taken, Def)) ? Def.DisplayName.ToString() : FString(TEXT("something"));
 		Wallet->Tell(!bOk
 			? FString::Printf(TEXT("Caught. Rolled %d, needed %d. %s noticed, and so did everyone watching."), Total, Difficulty, *Npc->GetSpeakerName())
-			: Taken.IsNone() ? FString::Printf(TEXT("Clean hands, empty pockets (or a full bag). %s didn't notice."), *Npc->GetSpeakerName())
-			: Taken == FName(TEXT("Gold")) ? FString::Printf(TEXT("You lift %s's purse."), *Npc->GetSpeakerName())
-			: FString::Printf(TEXT("You lift something from %s's pocket. Check your bag."), *Npc->GetSpeakerName()));
+			: Taken.IsNone() ? FString::Printf(TEXT("Clean hands, nothing in them (it's gone, or your bag is full). %s didn't notice."), *Npc->GetSpeakerName())
+			: Taken == FName(TEXT("Gold")) ? FString::Printf(TEXT("Rolled %d. You lift %s's purse."), Total, *Npc->GetSpeakerName())
+			: FString::Printf(TEXT("Rolled %d. You lift the %s from %s's pocket."), Total, *What, *Npc->GetSpeakerName()));
 	}
 }
 
@@ -7303,6 +7979,11 @@ FDCCAttackResult ADCCCharacterBase::PerformAttack(ADCCCharacterBase* Target, boo
 		return Result;
 	}
 
+	// A held-button power attack (Server_PowerAttack) applies to this swing only, whatever happens to it.
+	const float PowerScale = PendingPowerScale;
+	PendingPowerScale = 1.0f;
+	const bool bPower = PowerScale > 1.0f;
+
 	if (!Target || Target == this || !IsAlive() || !Target->IsAlive())
 	{
 		return Result;
@@ -7357,7 +8038,7 @@ FDCCAttackResult ADCCCharacterBase::PerformAttack(ADCCCharacterBase* Target, boo
 		GetEffectiveWeaponDamageDie(),
 		TargetStats->GetEnhanced(),
 		TargetStats->Level,
-		/*SituationalBonus=*/WeaponRank + GetSkillAttackModifier() + SteadyShotBonus,
+		/*SituationalBonus=*/WeaponRank + GetSkillAttackModifier() + SteadyShotBonus + (bPower ? 2 : 0),
 		// A shield (or anything else with EvadeBonus) makes the TARGET harder
 		// to hit - this was previously summed by GetEvadeBonus() and never
 		// read anywhere, so equipping one did nothing to combat outcomes.
@@ -7395,6 +8076,50 @@ FDCCAttackResult ADCCCharacterBase::PerformAttack(ADCCCharacterBase* Target, boo
 		}
 	}
 
+	// The swing starts now on every machine; the blow lands when the clip's strike does (2026-12-06, Zoe: "damage appears
+	// automatically ... and then my swing goes through 1-2 seconds later"). Damage, numbers, the log line and the sparks
+	// all wait for that moment.
+	if (bPower)
+	{
+		Multicast_PlayPowerAttack(Target, Result.bHit);
+	}
+	else
+	{
+		Multicast_PlayAttack(Target, Result.bHit);
+	}
+	const float LandIn = SwingImpactDelay(bPower);
+	TWeakObjectPtr<ADCCCharacterBase> WeakSelf(this);
+	TWeakObjectPtr<ADCCCharacterBase> WeakTarget(Target);
+	auto Land = [WeakSelf, WeakTarget, Result, bRangedShot, PowerScale]()
+	{
+		ADCCCharacterBase* Self = WeakSelf.Get();
+		ADCCCharacterBase* Struck = WeakTarget.Get();
+		if (Self && Struck)
+		{
+			Self->LandAttack(Struck, Result, bRangedShot, PowerScale);
+		}
+	};
+	if (LandIn > 0.02f && GetWorld())
+	{
+		FTimerHandle LandTimer;
+		GetWorld()->GetTimerManager().SetTimer(LandTimer, FTimerDelegate::CreateLambda(Land), LandIn, false);
+	}
+	else
+	{
+		Land();
+	}
+	return Result;
+}
+
+void ADCCCharacterBase::LandAttack(ADCCCharacterBase* Target, FDCCAttackResult Result, bool bRangedShot, float PowerScale)
+{
+	// The blow arrives. Someone else may have finished the target off during the swing: then it lands on nothing.
+	UDCCStatsComponent* TargetStats = Target ? Target->Stats.Get() : nullptr;
+	if (!HasAuthority() || !TargetStats || !TargetStats->IsAlive())
+	{
+		return;
+	}
+	bool bBlocked = false;
 	if (Result.bHit)
 	{
 		// A boss mid-Balloon-Payment soaks part of the hit. Applied here rather
@@ -7419,6 +8144,28 @@ FDCCAttackResult ADCCCharacterBase::PerformAttack(ADCCCharacterBase* Target, boo
 		{
 			FinalDamage = FMath::Max(1, FMath::RoundToInt(FinalDamage * (100 + ClassBonus) / 100.0f));
 		}
+		// A held-button power attack hits harder (2026-12-06).
+		if (PowerScale > 1.0f)
+		{
+			FinalDamage = FMath::Max(1, FMath::RoundToInt(FinalDamage * PowerScale));
+		}
+
+		// A raised shield facing the blow takes most of it (2026-12-06, Zoe: "I think a block would be really nice").
+		// A power attack breaks through for half. Each block costs the blocker stamina; out of stamina, the guard drops.
+		if (Target->IsBlocking())
+		{
+			const FVector ToAttacker = (GetActorLocation() - Target->GetActorLocation()).GetSafeNormal2D();
+			if (FVector::DotProduct(Target->GetActorForwardVector().GetSafeNormal2D(), ToAttacker) > 0.2f)
+			{
+				bBlocked = true;
+				FinalDamage = FMath::RoundToInt(FinalDamage * (PowerScale > 1.0f ? 0.5f : BlockDamageTaken));
+				if (Target->Stats && !Target->Stats->ConsumeStamina(BlockStaminaCost * (PowerScale > 1.0f ? 2.0f : 1.0f)))
+				{
+					Target->SetBlocking(false);
+				}
+				Target->Multicast_BlockedHit();
+			}
+		}
 
 		// The target's own last word on the blow. Anything that wants to be
 		// unhittable-but-not-invulnerable overrides this - see
@@ -7430,13 +8177,20 @@ FDCCAttackResult ADCCCharacterBase::PerformAttack(ADCCCharacterBase* Target, boo
 			// damage rather than a miss keeps the result honest for anything
 			// reading it (the Feed, achievements, the skill-mark system), and
 			// the stagger is what tells the player the swing landed at all.
-			Result.Damage = 0;
-			Target->ReactToHitFrom(GetActorLocation(), AttackDamageType);
-			return Result;
+			if (!bBlocked)
+			{
+				Target->ReactToHitFrom(GetActorLocation(), AttackDamageType);
+			}
+			ADCCGameState::Log(this, EDCCLogCategory::Combat, FText::Format(bBlocked
+				? NSLOCTEXT("DCC", "LogBlockedAll", "{1} blocks {0} cold.")
+				: NSLOCTEXT("DCC", "LogNoDamage", "{0} hits {1} and does nothing at all."),
+				FText::FromString(GetName()), FText::FromString(Target->GetName())));
+			return;
 		}
+		Result.Damage = FinalDamage;
 
 		TargetStats->ApplyDamage(FinalDamage, AttackDamageType);
-		NoteDamageDealtTo(Target, FinalDamage);
+		NoteDamageDealtTo(Target, FinalDamage, Result.Check.bCriticalSuccess);
 		if (bRangedShot)
 		{
 			Client_ShotFeedback(true, !TargetStats->IsAlive());
@@ -7491,16 +8245,23 @@ FDCCAttackResult ADCCCharacterBase::PerformAttack(ADCCCharacterBase* Target, boo
 		const FText TargetName = FText::FromString(Target->GetName());
 
 		FText Line;
-		if (Result.Check.bCriticalSuccess)
+		if (Result.Check.bCriticalSuccess && !bBlocked)
 		{
 			Line = FText::Format(
 				NSLOCTEXT("DCC", "LogCrit", "{0} crits {1} for {2}. Chat is going to replay that one."),
 				AttackerName, TargetName, FText::AsNumber(Result.Damage));
 		}
-		else if (Result.bHit)
+		else if (Result.bHit && bBlocked)
 		{
 			Line = FText::Format(
-				NSLOCTEXT("DCC", "LogHit", "{0} hits {1} for {2}."),
+				NSLOCTEXT("DCC", "LogBlocked", "{0} hits {1}'s shield for {2}."),
+				AttackerName, TargetName, FText::AsNumber(Result.Damage));
+		}
+		else if (Result.bHit)
+		{
+			Line = FText::Format(PowerScale > 1.0f
+				? NSLOCTEXT("DCC", "LogPowerHit", "{0} winds up and lands it on {1} for {2}.")
+				: NSLOCTEXT("DCC", "LogHit", "{0} hits {1} for {2}."),
 				AttackerName, TargetName, FText::AsNumber(Result.Damage));
 		}
 		else
@@ -7514,10 +8275,6 @@ FDCCAttackResult ADCCCharacterBase::PerformAttack(ADCCCharacterBase* Target, boo
 		ADCCGameState::LogRoll(this, EDCCLogCategory::Combat, Line, this, Target,
 			Result.Check.bCriticalSuccess, Result.Check.bCriticalFailure, AttackAbility);
 	}
-
-	Multicast_PlayAttack(Target, Result.bHit);
-
-	return Result;
 }
 
 void ADCCCharacterBase::AwardKillExperience(ADCCCharacterBase* Victim)
@@ -7572,6 +8329,13 @@ void ADCCCharacterBase::AwardKillExperience(ADCCCharacterBase* Victim)
 	}
 	if (Gained <= 0)
 	{
+		return;
+	}
+
+	// The Training Grounds' sparring interns: their XP stops at level 5 (2026-12-06, Arcade/DCCTraining.h).
+	if (Victim->Tags.Contains(ADCCTrainingGrounds::TrainingTag))
+	{
+		ADCCTrainingGrounds::GiveTrainingXp(this, Gained);
 		return;
 	}
 
@@ -7676,7 +8440,8 @@ void ADCCCharacterBase::SetupPlayerInputComponent(UInputComponent* PlayerInputCo
 	PlayerInputComponent->BindKey(EKeys::F1, IE_Pressed, this, &ADCCCharacterBase::ToggleAdminPanel);
 
 	// F2 for the party menu: host, invite, join, who's here.
-	PlayerInputComponent->BindKey(EKeys::F2, IE_Pressed, this, &ADCCCharacterBase::ToggleSessionMenu);
+	// Works while the host holds the game for a rejoin (Session/DCCHold): the menu is how the hold is lifted.
+	PlayerInputComponent->BindKey(EKeys::F2, IE_Pressed, this, &ADCCCharacterBase::ToggleSessionMenu).bExecuteWhenPaused = true;
 
 	// F3 for the gear bench: nudge grips, sockets and bones while an animation plays.
 	PlayerInputComponent->BindKey(EKeys::F3, IE_Pressed, this, &ADCCCharacterBase::ToggleGearBench);
@@ -7740,13 +8505,30 @@ void ADCCCharacterBase::AttemptAttackNearest()
 			return;
 		}
 	}
+	// A held button charged a power attack (ReleaseHeldAttack sets this for the one call).
+	const float Charge = LocalPowerCharge;
+	LocalPowerCharge = 0.0f;
 	if (HasAuthority())
 	{
-		ResolveOrQueueAttack();
+		if (Charge > 0.0f)
+		{
+			Server_PowerAttack_Implementation(Charge);
+		}
+		else
+		{
+			ResolveOrQueueAttack();
+		}
 		return;
 	}
 
-	Server_AttackNearest();
+	if (Charge > 0.0f)
+	{
+		Server_PowerAttack(Charge);
+	}
+	else
+	{
+		Server_AttackNearest();
+	}
 }
 
 void ADCCCharacterBase::Server_AttackNearest_Implementation()
@@ -8299,12 +9081,13 @@ void ADCCCharacterBase::AnswerFriendlyFire(bool bYes)
 	bFFOpen = false;
 	TFunction<void()> Go = MoveTemp(FFProceed);
 	FFProceed = nullptr;
+	// "Don't ask again" holds whichever way you answered (2026-12-06, Zoe: ticking it and cancelling did nothing).
+	if (bFFMute && GetWorld())
+	{
+		FFMuteUntil = GetWorld()->GetRealTimeSeconds() + FFMuteSeconds;
+	}
 	if (bYes && Go)
 	{
-		if (bFFMute && GetWorld())
-		{
-			FFMuteUntil = GetWorld()->GetRealTimeSeconds() + FFMuteSeconds;
-		}
 		bFFSkip = true;
 		Go();
 		bFFSkip = false;
@@ -8327,6 +9110,11 @@ namespace
 
 bool ADCCCharacterBase::CanHarm(const ADCCCharacterBase* Other) const
 {
+	// Two players who accepted a duel may hurt each other anywhere, the Safe Room included (UDCCChallengeComponent).
+	if (UDCCChallengeComponent::Dueling(this, Other))
+	{
+		return true;
+	}
 	if (PvpBlocked(this, Other))
 	{
 		return false;
@@ -8336,6 +9124,10 @@ bool ADCCCharacterBase::CanHarm(const ADCCCharacterBase* Other) const
 
 bool ADCCCharacterBase::IsHostileTo(const ADCCCharacterBase* Other) const
 {
+	if (Other && UDCCChallengeComponent::Dueling(this, Other))
+	{
+		return true;
+	}
 	if (!Other || Other == this || PvpBlocked(this, Other) || IsPeaceful() || Other->IsPeaceful())
 	{
 		return false;
@@ -8678,6 +9470,7 @@ void ADCCCharacterBase::Server_RequestEmoteAtIndex_Implementation(int32 Index)
 	}
 
 	Multicast_PlayEmoteAtIndex(Index);
+	DCCAudience::Emoted(this);
 	if (bRecordingFootage)
 	{
 		for (TActorIterator<ADCCArcadeHaunt> It(GetWorld()); It; ++It)
@@ -8726,6 +9519,16 @@ UAnimationAsset* ADCCCharacterBase::SelectLocomotionAnimation() const
 	if ((IsClimbing() || bPoseClimbing) && ClimbAnimation)
 	{
 		return ClimbAnimation;
+	}
+
+	// Behind a raised shield: the sword-and-shield guard, walking or standing (2026-12-06).
+	if (bIsBlocking)
+	{
+		UAnimationAsset* Guard = DCCAttackStyle::FindClip(DCCAttackStyle::BlockClipPath());
+		if (Guard && CanPlayOnThisSkeleton(Guard))
+		{
+			return Guard;
+		}
 	}
 
 	// Swords use the sword-and-shield loops. Axes, hammers, and anything else
@@ -8811,6 +9614,18 @@ void ADCCCharacterBase::EnsureSingleNodePose()
 			UE_LOG(LogTemp, Log, TEXT("[DCC Anim] %s: built the single-node player."), *GetActorNameOrLabel());
 		}
 	}
+}
+
+FString ADCCCharacterBase::DescribeLoopAnimation()
+{
+	USkeletalMeshComponent* M = GetMesh();
+	UAnimationAsset* Desired = SelectLocomotionAnimation();
+	const USkeletalMesh* Asset = M ? M->GetSkeletalMeshAsset() : nullptr;
+	return FString::Printf(TEXT("desired=%s canplay=%d oneshotleft=%.1f sliding=%d compiling=%d active=%s meshskel=%s animskel=%s"),
+		*GetNameSafe(Desired), Desired ? int32(CanPlayOnThisSkeleton(Desired)) : -1,
+		GetWorld() ? float(OneShotAnimationUntil - GetWorld()->GetTimeSeconds()) : 0.0f, int32(IsSlidingNow()),
+		Asset ? int32(Asset->IsCompiling()) : -1, *GetNameSafe(ActiveLoopAnimation.Get()),
+		Asset ? *GetNameSafe(Asset->GetSkeleton()) : TEXT("-"), Desired ? *GetNameSafe(Desired->GetSkeleton()) : TEXT("-"));
 }
 
 void ADCCCharacterBase::UpdateLocomotionAnimation()
@@ -9041,9 +9856,26 @@ bool ADCCCharacterBase::IsInArcade() const
 	return World && TActorIterator<ADCCArcadeArena>(World);
 }
 
-void ADCCCharacterBase::GetBelt(TArray<FDCCBeltEntry>& Out) const
+FString ADCCCharacterBase::BeltPinKey(const FDCCBeltEntry& E)
+{
+	if (E.Kind == EDCCBelt::Skill)
+	{
+		return E.ItemId.ToString();
+	}
+	static const TCHAR* Kinds[] = { TEXT("Skill"), TEXT("Grapple"), TEXT("Tool"), TEXT("Quick"), TEXT("Spray"), TEXT("Lightstick"), TEXT("Lamp"),
+		TEXT("BodyCam"), TEXT("Throw"), TEXT("Stow"), TEXT("HotMic"), TEXT("Torch"), TEXT("Fly"), TEXT("Boombox") };
+	static_assert(UE_ARRAY_COUNT(Kinds) == int32(EDCCBelt::Boombox) + 1, "one name per belt kind");
+	const FString Kind = FString(TEXT("#")) + Kinds[uint8(E.Kind)];
+	return E.Kind == EDCCBelt::Tool && !E.ItemId.IsNone() ? Kind + TEXT(":") + E.ItemId.ToString() : Kind;
+}
+
+void ADCCCharacterBase::GetBelt(TArray<FDCCBeltEntry>& Out, TArray<FDCCBeltEntry>* OutOff) const
 {
 	Out.Reset();
+	if (OutOff)
+	{
+		OutOff->Reset();
+	}
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -9185,6 +10017,15 @@ void ADCCCharacterBase::GetBelt(TArray<FDCCBeltEntry>& Out) const
 			Out.Add(Torch);
 		}
 	}
+	// Flight from worn gear (2026-12-05, the Supercan): on and off from here; Space rises, Ctrl sinks.
+	if (bGearFlying || CanGearFly())
+	{
+		FDCCBeltEntry Fly;
+		Fly.Kind = EDCCBelt::Fly;
+		Fly.Name = TEXT("Fly");
+		Fly.bOn = bGearFlying;
+		Out.Add(Fly);
+	}
 	// Dead Air: the body cam, the lamp, lightsticks.
 	if (Haunt)
 	{
@@ -9220,6 +10061,15 @@ void ADCCCharacterBase::GetBelt(TArray<FDCCBeltEntry>& Out) const
 		Can.bAimed = true;
 		Out.Add(Can);
 	}
+	// Your boombox (2026-12-07): on means it is worn and playing. The button puts it on from the bag, or switches the music.
+	if (Wallet && Wallet->Owns(DCCBoombox::Id))
+	{
+		FDCCBeltEntry Box;
+		Box.Kind = EDCCBelt::Boombox;
+		Box.Name = TEXT("Boombox");
+		Box.bOn = ADCCBoombox::FindFor(this) != nullptr;
+		Out.Add(Box);
+	}
 	// The Hot Mic (2026-11-23), for the voice of Hiss Cranson.
 	if (Wallet && Wallet->Owns(UDCCWalletComponent::HotMicId))
 	{
@@ -9246,6 +10096,8 @@ void ADCCCharacterBase::GetBelt(TArray<FDCCBeltEntry>& Out) const
 		Out.Add(Stow);
 	}
 	// Pins (2026-11-30): a skill the player gave a number sits at that number, wherever the belt's usual order had it.
+	// Since 2026-12-07 (Zoe: "can we just drag something on/off a slot to assign it?") anything on the belt can be pinned
+	// (BeltPinKey), and a pin to slot -1 takes it off the belt: it waits in the inventory page's tray until dragged back.
 	if (Skills && !Skills->BeltPins.IsEmpty())
 	{
 		struct FTaken { FDCCBeltEntry Entry; int32 Slot; };
@@ -9253,32 +10105,46 @@ void ADCCCharacterBase::GetBelt(TArray<FDCCBeltEntry>& Out) const
 		for (const FString& Pin : Skills->BeltPins)
 		{
 			FString IdText, SlotText;
-			if (!Pin.Split(TEXT("|"), &IdText, &SlotText))
+			if (!Pin.Split(TEXT("|"), &IdText, &SlotText, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
 			{
 				continue;
 			}
+			const int32 PinSlot = FCString::Atoi(*SlotText);
+			const bool bSkill = !IdText.StartsWith(TEXT("#"));
 			const FName Id(*IdText);
-			if (!Skills->IsSkillKnown(Id))
+			if (bSkill && !Skills->IsSkillKnown(Id))
 			{
 				continue;
 			}
-			FTaken T;
-			T.Slot = FMath::Clamp(FCString::Atoi(*SlotText), 1, 9);
-			const int32 Have = Out.IndexOfByPredicate([&Id](const FDCCBeltEntry& E) { return E.Kind == EDCCBelt::Skill && E.ItemId == Id; });
+			const int32 Have = Out.IndexOfByPredicate([&IdText](const FDCCBeltEntry& E) { return BeltPinKey(E) == IdText; });
+			FDCCBeltEntry Entry;
 			if (Have != INDEX_NONE)
 			{
-				T.Entry = Out[Have];
+				Entry = Out[Have];
 				Out.RemoveAt(Have);
+			}
+			else if (bSkill)
+			{
+				Entry.Kind = EDCCBelt::Skill;
+				Entry.ItemId = Id;
+				FDCCSkillDef Def;
+				Entry.Name = Skills->FindSkill(Id, Def) && !Def.DisplayName.IsEmpty() ? Def.DisplayName.ToString() : Id.ToString();
+				Entry.Cooldown = Skills->GetRemainingCooldown(Id);
 			}
 			else
 			{
-				T.Entry.Kind = EDCCBelt::Skill;
-				T.Entry.ItemId = Id;
-				FDCCSkillDef Def;
-				T.Entry.Name = Skills->FindSkill(Id, Def) && !Def.DisplayName.IsEmpty() ? Def.DisplayName.ToString() : Id.ToString();
-				T.Entry.Cooldown = Skills->GetRemainingCooldown(Id);
+				continue; // a pinned thing you do not have here (a Fourteener tool in the Den)
 			}
-			Taken.Add(T);
+			if (PinSlot < 0)
+			{
+				// Dragged off: only a skill you know, or a thing you have here, waits in the tray.
+				if (OutOff && (Have != INDEX_NONE || bSkill))
+				{
+					OutOff->Add(Entry);
+				}
+				continue;
+			}
+			Taken.Add({ Entry, FMath::Clamp(PinSlot, 1, 9) });
 		}
 		Taken.Sort([](const FTaken& A, const FTaken& B) { return A.Slot < B.Slot; });
 		for (const FTaken& T : Taken)
@@ -9286,8 +10152,35 @@ void ADCCCharacterBase::GetBelt(TArray<FDCCBeltEntry>& Out) const
 			Out.Insert(T.Entry, FMath::Clamp(T.Slot - 1, 0, Out.Num()));
 		}
 	}
+	// Skills you know that the belt's usual order left out can be dragged on from the tray as well.
+	if (OutOff && Skills)
+	{
+		for (const FDCCKnownSkill& Known : Skills->KnownSkills)
+		{
+			FDCCSkillDef Def;
+			if (Known.SkillId == FName(TEXT("QuickWit")) || !Skills->FindSkill(Known.SkillId, Def) || Def.bIsPassive || Def.Archetype == EDCCSkillArchetype::Check
+				|| Out.ContainsByPredicate([&Known](const FDCCBeltEntry& E) { return E.Kind == EDCCBelt::Skill && E.ItemId == Known.SkillId; })
+				|| OutOff->ContainsByPredicate([&Known](const FDCCBeltEntry& E) { return E.Kind == EDCCBelt::Skill && E.ItemId == Known.SkillId; }))
+			{
+				continue;
+			}
+			FDCCBeltEntry E;
+			E.Kind = EDCCBelt::Skill;
+			E.ItemId = Known.SkillId;
+			E.Name = !Def.DisplayName.IsEmpty() ? Def.DisplayName.ToString() : Known.SkillId.ToString();
+			E.Cooldown = Skills->GetRemainingCooldown(Known.SkillId);
+			OutOff->Add(E);
+		}
+	}
 	if (Out.Num() > 9)
 	{
+		if (OutOff)
+		{
+			for (int32 i = 9; i < Out.Num(); ++i)
+			{
+				OutOff->Insert(Out[i], 0);
+			}
+		}
 		Out.SetNum(9);
 	}
 }
@@ -9420,6 +10313,9 @@ void ADCCCharacterBase::UseBeltEntry(const FDCCBeltEntry& Entry)
 	case EDCCBelt::Spray:
 		DCCSpray::TryLocalSpray(PC);
 		break;
+	case EDCCBelt::Boombox:
+		DCCBoombox::Use(this);
+		break;
 	case EDCCBelt::HotMic:
 		if (Wallet)
 		{
@@ -9461,6 +10357,20 @@ void ADCCCharacterBase::UseBeltEntry(const FDCCBeltEntry& Entry)
 		break;
 	case EDCCBelt::Throw:
 		AttemptThrow();
+		break;
+	case EDCCBelt::Fly:
+		if (HasAuthority())
+		{
+			Server_SetGearFlying_Implementation(!bGearFlying);
+		}
+		else
+		{
+			Server_SetGearFlying(!bGearFlying);
+		}
+		if (!bGearFlying)
+		{
+			ShowLocalNotice(NSLOCTEXT("DCC", "GearFlyHint", "Flying. Space to rise, Ctrl to sink. Press the slot again to float down."));
+		}
 		break;
 	case EDCCBelt::Stow:
 		AttemptStow();
@@ -9553,6 +10463,15 @@ void ADCCCharacterBase::TickClimbTilt(float DeltaSeconds)
 	// Crawling over a ledge: the body's head-to-toe axis follows the path, belly to
 	// the rock - out along the underside, round the lip, flat over the top. Capped
 	// at 80 degrees so it never quite lies flat on its back.
+	// A crawl only advances while on the wall (TickClimbMovementCosmetic). If the climb ended any other way mid-crawl
+	// (stamina, a hit, letting go at an opening, the host's sync), bCrawling stayed set and the body stayed on its side for
+	// good (2026-12-04: Vaughn, "completely sideways"). Off the wall, there is no crawl.
+	if (bCrawling && !ActiveClimbPoint)
+	{
+		bCrawling = false;
+		bCrawlKeepsGrip = false;
+		CrawlDirection = FVector::ZeroVector;
+	}
 	FQuat Target = FQuat::Identity;
 	if (bCrawling && !CrawlDirection.IsNearlyZero())
 	{
@@ -9587,6 +10506,12 @@ void ADCCCharacterBase::TickClimbTilt(float DeltaSeconds)
 
 void ADCCCharacterBase::Tick(float DeltaSeconds)
 {
+	// The worn boombox plays this PC's song (local player only; throttled inside). Not on the wallet's tick: that one
+	// switches itself off when it has nothing to draw.
+	if (Wallet && IsLocallyControlled() && IsPlayerControlled())
+	{
+		DCCBoombox::TickWorn(this);
+	}
 	// Movement correction runs inside the super tick. A guest who is already on
 	// the wall has to be hands-off before that, or the host yanks them down.
 	if (HasAuthority() && !IsLocallyControlled() && IsClimbing())
@@ -9743,6 +10668,8 @@ void ADCCCharacterBase::Tick(float DeltaSeconds)
 		State.bWasDown = bDown;
 	}
 
+	TickGearFlight(DeltaSeconds);
+
 	// A guest's climb, ledge crawl, or jetpack flight: the host stops correcting their machine. Climbing moves the
 	// body by hand on both machines at the same speed, and the corrections in between were the "bounce up and down
 	// in place" (2026-11-22). The jetpack goes further and takes the guest's position as given while airborne.
@@ -9751,9 +10678,18 @@ void ADCCCharacterBase::Tick(float DeltaSeconds)
 		if (UCharacterMovementComponent* Move = GetCharacterMovement())
 		{
 			const bool bJetFlying = Wallet && Wallet->WornIn(DCCCosmetics::Back) == FName(TEXT("HobbyJetpack")) && Move->IsFalling();
-			const bool bHandsOff = IsClimbing() || bCrawling || bJetFlying;
+			const double Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+			// Climbing used to stop correcting the guest without ever taking their position, so the host's copy could sit
+			// at the bottom of the wall; the moment the climb ended, corrections came back and pulled them down to it
+			// (2026-12-04). Now the host takes the guest's word while they climb and for a second after, except just after
+			// the host itself has moved them (NoteHostMoved), when it holds its own spot until their machine has it too.
+			if (IsClimbing() || bCrawling || bJetFlying || bGearFlying || bGearGliding)
+			{
+				LooseUntil = Now + 1.0;
+			}
+			const bool bHandsOff = Now < LooseUntil && Now >= HostMovedUntil;
 			Move->bIgnoreClientMovementErrorChecksAndCorrection = bHandsOff;
-			Move->bServerAcceptClientAuthoritativePosition = bJetFlying;
+			Move->bServerAcceptClientAuthoritativePosition = bHandsOff;
 		}
 	}
 
@@ -9878,6 +10814,26 @@ namespace DCCShotSound { const TArray<int16>& Pcm(); } // a gunshot made in code
 
 void ADCCCharacterBase::Multicast_PlayAttack_Implementation(ADCCCharacterBase* Target, bool bHit)
 {
+	PlayAttackVisuals(Target, bHit, false);
+}
+
+void ADCCCharacterBase::Multicast_PlayPowerAttack_Implementation(ADCCCharacterBase* Target, bool bHit)
+{
+	PlayAttackVisuals(Target, bHit, true);
+}
+
+float ADCCCharacterBase::SwingImpactDelay(bool bCharged) const
+{
+	const DCCAttackStyle::EStyle Style = DCCAttackStyle::FromId(Equipment ? Equipment->GetEquippedId(EDCCEquipmentSlot::MainHand) : NAME_None);
+	if (bCharged)
+	{
+		return DCCAttackStyle::ImpactDelay(DCCAttackStyle::ChargedTiming(), IsPlayerControlled() ? 1.25f : 1.0f);
+	}
+	return DCCAttackStyle::ImpactDelay(DCCAttackStyle::Timing(Style), DCCAttackStyle::PlayRate(Style, IsPlayerControlled()));
+}
+
+void ADCCCharacterBase::PlayAttackVisuals(ADCCCharacterBase* Target, bool bHit, bool bCharged)
+{
 	// Runs on every machine, which is what finally makes swings visible: the
 	// attack itself resolves server-side, but the clip has to play locally.
 	const FName Held = Equipment ? Equipment->GetEquippedId(EDCCEquipmentSlot::MainHand) : NAME_None;
@@ -9886,22 +10842,32 @@ void ADCCCharacterBase::Multicast_PlayAttack_Implementation(ADCCCharacterBase* T
 	float Rate = 1.0f;
 	bool bBorrowed = false;
 	DCCAttackStyle::ClipFor(Style, Path, Rate, bBorrowed);
-	if (IsPlayerControlled())
+	DCCAttackStyle::FSwingTiming Swing = DCCAttackStyle::Timing(Style);
+	Rate = DCCAttackStyle::PlayRate(Style, IsPlayerControlled()); // a player's swing plays faster (2026-11-30)
+	if (bCharged)
 	{
-		Rate *= 1.4f; // a player's swing plays faster (2026-11-30, Zoe: "if the attack animation for players could go through a little faster")
+		Path = DCCAttackStyle::ChargedClipPath();
+		Swing = DCCAttackStyle::ChargedTiming();
+		Rate = IsPlayerControlled() ? 1.25f : 1.0f;
 	}
 	UAnimationAsset* Clip = LoadObject<UAnimationAsset>(nullptr, *Path);
-	UE_LOG(LogTemp, Log, TEXT("[DCC Style] %s  %s  clip %s  rate %.2f  %s"),
-		*GetName(), DCCAttackStyle::Name(Style), *FPaths::GetBaseFilename(Path), Rate,
-		bBorrowed ? TEXT("borrowed until a Mixamo clip is dropped in") : TEXT("own clip"));
-	if (Clip)
+	UE_LOG(LogTemp, Log, TEXT("[DCC Style] %s  %s  clip %s  rate %.2f  lands in %.2f s%s"),
+		*GetName(), DCCAttackStyle::Name(Style), *FPaths::GetBaseFilename(Path), Rate, DCCAttackStyle::ImpactDelay(Swing, Rate),
+		bCharged ? TEXT("  POWER") : TEXT(""));
+	if (Clip && CanPlayOnThisSkeleton(Clip))
 	{
+		// Played from just before the strike to just after it: the long clips carried a second of standing first.
 		float Length = 0.6f;
 		if (const UAnimSequenceBase* Sequence = Cast<UAnimSequenceBase>(Clip))
 		{
 			Length = FMath::Max(0.05f, Sequence->GetPlayLength());
 		}
 		PlayOneShotAnimation(Clip, Rate > 0.0f ? Length / Rate : Length);
+		if (USkeletalMeshComponent* Body = GetMesh(); Body && GetWorld() && Swing.End > Swing.Start)
+		{
+			Body->SetPosition(FMath::Min(Swing.Start, Length), false);
+			OneShotAnimationUntil = GetWorld()->GetTimeSeconds() + (FMath::Min(Swing.End, Length) - Swing.Start) / FMath::Max(Rate, 0.05f);
+		}
 	}
 	else
 	{
@@ -9911,6 +10877,8 @@ void ADCCCharacterBase::Multicast_PlayAttack_Implementation(ADCCCharacterBase* T
 	OnAttackVisual();
 	// What every machine sees and hears of a strike (2026-11-30, Zoe: "they were doing animations and damage but I couldn't
 	// see any of it ... weapons like guns need sounds"): a gun flashes at the hand and bangs; a hit throws sparks where it lands.
+	// The sparks wait for the blow to land (2026-12-06), the same wait the damage has on the server.
+	const float ImpactIn = DCCAttackStyle::ImpactDelay(Swing, Rate);
 	if (GetNetMode() != NM_DedicatedServer && GetWorld())
 	{
 		const bool bGun = Equipment && Equipment->GetAttackRangeOverride() > 0.0f;
@@ -9927,12 +10895,33 @@ void ADCCCharacterBase::Multicast_PlayAttack_Implementation(ADCCCharacterBase* T
 		}
 		if (bHit && Target)
 		{
-			const FVector Chest = Target->GetActorLocation() + FVector(0, 0, 40);
-			const TCHAR* SparkPath = bGun ? TEXT("/Game/NiagaraExamples/FX_Weapons/Impacts/NS_Impact_Metal.NS_Impact_Metal")
-				: TEXT("/Game/Free_Magic/VFX_Niagara/NS_Free_Magic_Hit1.NS_Free_Magic_Hit1");
-			if (UNiagaraSystem* Spark = LoadObject<UNiagaraSystem>(nullptr, SparkPath))
+			TWeakObjectPtr<ADCCCharacterBase> WeakSelf(this);
+			TWeakObjectPtr<ADCCCharacterBase> WeakTarget(Target);
+			auto Sparks = [WeakSelf, WeakTarget, bGun, bCharged]()
 			{
-				UNiagaraFunctionLibrary::SpawnSystemAtLocation(this, Spark, Chest, (GetActorLocation() - Chest).Rotation(), FVector(bGun ? 1.0f : 0.8f));
+				ADCCCharacterBase* From = WeakSelf.Get();
+				ADCCCharacterBase* To = WeakTarget.Get();
+				if (!From || !To)
+				{
+					return;
+				}
+				const FVector Chest = To->GetActorLocation() + FVector(0, 0, 40);
+				const TCHAR* SparkPath = bGun ? TEXT("/Game/NiagaraExamples/FX_Weapons/Impacts/NS_Impact_Metal.NS_Impact_Metal")
+					: TEXT("/Game/Free_Magic/VFX_Niagara/NS_Free_Magic_Hit1.NS_Free_Magic_Hit1");
+				if (UNiagaraSystem* Spark = LoadObject<UNiagaraSystem>(nullptr, SparkPath))
+				{
+					UNiagaraFunctionLibrary::SpawnSystemAtLocation(From, Spark, Chest, (From->GetActorLocation() - Chest).Rotation(),
+						FVector(bGun ? 1.0f : bCharged ? 1.4f : 0.8f));
+				}
+			};
+			if (ImpactIn > 0.02f)
+			{
+				FTimerHandle SparkTimer;
+				GetWorld()->GetTimerManager().SetTimer(SparkTimer, FTimerDelegate::CreateLambda(Sparks), ImpactIn, false);
+			}
+			else
+			{
+				Sparks();
 			}
 		}
 	}
@@ -9948,13 +10937,17 @@ void ADCCCharacterBase::PlayCharacterSound(USoundBase* Sound) const
 	// cannot see each other constantly.
 	if (Sound && GetWorld())
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation());
+		// With a falloff (2026-12-07, Zoe: during the boss fight "you do constantly hear the sound of hits being landed"):
+		// without one, a sound asset that has no attenuation of its own plays at full volume across the whole map.
+		static USoundAttenuation* Near = DCCSynth::Falloff(400.0f, 2800.0f);
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, GetActorLocation(), FRotator::ZeroRotator, 1.0f, 1.0f, 0.0f, Near);
 		ADCCArcadeArena::NoteWorldSound(this, Sound, GetActorLocation()); // Dead Air's reel keeps it
 	}
 }
 
 void ADCCCharacterBase::Multicast_PlayCast_Implementation(float HoldSeconds, FName SkillId)
 {
+	OnCastFx(HoldSeconds, SkillId);
 	// Each spell family has its own move (2026-11-22): a slam, a throw, a call, a dance. About a second, whatever the clip.
 	if (const TCHAR* Own = ADCCSpellFx::CastClipFor(SkillId))
 	{
@@ -10149,6 +11142,7 @@ void ADCCCharacterBase::RestoreStandingBody()
 	if (Nameplate)
 	{
 		Nameplate->SetVisibility(true);
+		RefreshNameplate(); // your own goes back to hidden (or to your place in line)
 	}
 }
 
@@ -10296,7 +11290,7 @@ void ADCCCharacterBase::StabilizeAtOneHitPoint()
 	PlayCharacterSound(ReviveSound);
 
 	// Exactly one point, always - the roll bought a second chance, not a good one.
-	Stats->Heal(1);
+	Stats->RaiseFromDown(1);
 
 	ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::Format(
 		NSLOCTEXT("DCC", "LogStabilize",
@@ -10412,7 +11406,7 @@ void ADCCCharacterBase::BeginReviveChannel(ADCCCharacterBase* Target)
 
 	ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::Format(
 		NSLOCTEXT("DCC", "LogReviveStart", "{0} drops to help {1} up."),
-		FText::FromString(GetActorNameOrLabel()), TargetName));
+		DisplayName.IsEmpty() ? FText::FromString(GetActorNameOrLabel()) : DisplayName, TargetName)); // was always the actor name (2026-12-05)
 }
 
 void ADCCCharacterBase::Revive(ADCCCharacterBase* Rescuer)
@@ -10437,7 +11431,7 @@ void ADCCCharacterBase::Revive(ADCCCharacterBase* Rescuer)
 
 	const int32 Restored = FMath::Max(1,
 		FMath::RoundToInt(Stats->MaxHitPoints * ReviveHealthFraction));
-	Stats->Heal(Restored);
+	Stats->RaiseFromDown(Restored);
 
 	ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::Format(
 		NSLOCTEXT("DCC", "LogRevive", "{0} gets {1} back on their feet. The audience was hoping for the other thing."),
@@ -10469,7 +11463,7 @@ void ADCCCharacterBase::ReviveQuietly(float HealthFraction)
 	RestoreStandingBody();
 	PlayCharacterSound(ReviveSound);
 
-	Stats->Heal(FMath::Max(1, FMath::RoundToInt(Stats->MaxHitPoints * FMath::Clamp(HealthFraction, 0.0f, 1.0f))));
+	Stats->RaiseFromDown(FMath::Max(1, FMath::RoundToInt(Stats->MaxHitPoints * FMath::Clamp(HealthFraction, 0.0f, 1.0f))));
 }
 
 float ADCCCharacterBase::GetTimeUntilNextDeathSave() const
@@ -10604,11 +11598,35 @@ void ADCCCharacterBase::BecomeDumpedBody(const FText& Name, const TArray<FDCCRol
 		Stats->CurrentHitPoints = 0;
 	}
 	FinishDying();
+	SettleDumpedBody();
 	PendingLoot = Contents;
 	bHasLoot = !PendingLoot.IsEmpty();
 	bLootHandled = false;
 	// An emptied dumped body fades like any looted corpse; one that still has loot stays until it is looted.
 	SetLifeSpan(bHasLoot ? 0.0f : FMath::Max(LootedCorpseLifeSpan, 30.0f));
+}
+
+void ADCCCharacterBase::OnRep_DumpedBody()
+{
+	if (bDumpedBody)
+	{
+		SettleDumpedBody();
+	}
+}
+
+void ADCCCharacterBase::SettleDumpedBody()
+{
+	ApplyCollapsedBody();
+	// The look (rival body, crawler body) can land a moment after spawning and swap the mesh, which stands it back up.
+	// Collapse once more after that, on every machine.
+	FTimerHandle Again;
+	GetWorldTimerManager().SetTimer(Again, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (USkeletalMeshComponent* Body = GetMesh(); Body && bUseRagdollOnDeath && !Body->IsSimulatingPhysics())
+		{
+			ApplyCollapsedBody();
+		}
+	}), 0.6f, false);
 }
 
 void ADCCCharacterBase::StowInto(ADCCCharacterBase* Looter)
@@ -11118,6 +12136,7 @@ void ADCCCharacterBase::Server_RequestReaction_Implementation(uint8 Reaction)
 	}
 	NextPickedReactionTime = World->GetTimeSeconds() + 0.6f;
 	React(Reaction, false);
+	DCCAudience::Emoted(this);
 	if (bRecordingFootage)
 	{
 		for (TActorIterator<ADCCArcadeHaunt> It(GetWorld()); It; ++It)
@@ -11268,3 +12287,182 @@ void ADCCCharacterBase::TickViewShake(float DeltaSeconds)
 		ViewShakeApplied = Want;
 	}
 }
+
+bool ADCCCharacterBase::TeleportTo(const FVector& DestLocation, const FRotator& DestRotation, bool bIsATest, bool bNoCheck)
+{
+	const bool bMoved = Super::TeleportTo(DestLocation, DestRotation, bIsATest, bNoCheck);
+	if (bMoved && !bIsATest)
+	{
+		FallPeakZ = GetActorLocation().Z;
+		// The host put a guest somewhere: hold that spot until their machine has it, even if they were "loose".
+		if (HasAuthority() && !IsLocallyControlled())
+		{
+			NoteHostMoved();
+		}
+	}
+	return bMoved;
+}
+
+void ADCCCharacterBase::TrustGuestPosition(double Seconds)
+{
+	if (HasAuthority() && !IsLocallyControlled() && GetWorld())
+	{
+		LooseUntil = FMath::Max(LooseUntil, GetWorld()->GetTimeSeconds() + Seconds);
+	}
+}
+
+float ADCCCharacterBase::DevClimbSpeedRule() const
+{
+	return GetClimbSpeedNow();
+}
+
+void ADCCCharacterBase::DevSetClimbHeld(bool bHeld)
+{
+	bClimbHeld = bHeld;
+	ClimbGrabRetry = 0.0f;
+	if (!bHeld && IsClimbing())
+	{
+		SetClimbInput(false, false);
+	}
+}
+
+// ---- Dev: climb speed across machines (2026-12-05, "Kyle climbs extremely slowly") -------------------------------------
+// DCC.ClimbSpeed place [delay]    host: stand every player at the nearest wall, facing it.
+// DCC.ClimbSpeed hold <s> [delay] local player: face the nearest wall and hold the climb button for s seconds.
+// DCC.ClimbSpeed watch <s> [delay] any machine: every 0.5 s, log each player's height, climbing or not, and speed.
+namespace DCCClimbSpeedDev
+{
+	/** The nearest steep surface around Who at chest height, within Reach. */
+	bool NearestWall(ADCCCharacterBase* Who, float Reach, FHitResult& Out)
+	{
+		UWorld* World = Who ? Who->GetWorld() : nullptr;
+		if (!World)
+		{
+			return false;
+		}
+		FCollisionQueryParams Params(SCENE_QUERY_STAT(DCCClimbSpeedWall), true, Who);
+		bool bAny = false;
+		for (int32 i = 0; i < 32; ++i)
+		{
+			const FVector Dir = FRotator(0.0f, i * 11.25f, 0.0f).Vector();
+			const FVector Start = Who->GetActorLocation() + FVector(0, 0, 40.0f);
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Start, Start + Dir * Reach, ECC_Visibility, Params)
+				&& !Cast<ADCCCharacterBase>(Hit.GetActor()) && FMath::Abs(Hit.Normal.Z) < 0.4f
+				&& (!bAny || Hit.Distance < Out.Distance))
+			{
+				Out = Hit;
+				bAny = true;
+			}
+		}
+		return bAny;
+	}
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GDevClimbSpeed(TEXT("DCC.ClimbSpeed"),
+	TEXT("DCC.ClimbSpeed place|hold <s>|watch <s> [delay]: (dev) measure climbing speed on host and guest."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (Args.Num() < 1 || !World)
+		{
+			return;
+		}
+		const FString Step = Args[0].ToLower();
+		const bool bHasArg = Step != TEXT("place");
+		const float Secs = bHasArg && Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f;
+		const int32 DelayAt = bHasArg ? 2 : 1;
+		const float Delay = Args.Num() > DelayAt ? FCString::Atof(*Args[DelayAt]) : 0.0f;
+		auto Run = [Step, Secs](UWorld* W)
+		{
+			if (!W)
+			{
+				return;
+			}
+			if (Step == TEXT("place"))
+			{
+				for (TActorIterator<ADCCCharacterBase> It(W); It; ++It)
+				{
+					FHitResult Hit;
+					if (It->IsPlayerControlled() && DCCClimbSpeedDev::NearestWall(*It, 6000.0f, Hit))
+					{
+						const FVector At = Hit.ImpactPoint + Hit.ImpactNormal.GetSafeNormal2D() * 90.0f;
+						It->TeleportTo(FVector(At.X, At.Y, It->GetActorLocation().Z + 20.0f), (-Hit.ImpactNormal).GetSafeNormal2D().Rotation(), false, true);
+						UE_LOG(LogTemp, Log, TEXT("[DCC ClimbSpeed] placed %s at %s facing %s (wall %s)"), *It->GetName(), *At.ToCompactString(),
+							*(-Hit.ImpactNormal).ToCompactString(), *GetNameSafe(Hit.GetActor()));
+					}
+				}
+				return;
+			}
+			APlayerController* PC = W->GetFirstPlayerController();
+			ADCCCharacterBase* Me = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+			if (Step == TEXT("hold") && Me)
+			{
+				FHitResult Hit;
+				if (DCCClimbSpeedDev::NearestWall(Me, 600.0f, Hit))
+				{
+					const FRotator Face = (-Hit.ImpactNormal).GetSafeNormal2D().Rotation();
+					PC->SetControlRotation(Face);
+					Me->SetActorRotation(Face);
+				}
+				UE_LOG(LogTemp, Log, TEXT("[DCC ClimbSpeed] %s holds climb for %.1fs (equipped %d) at z %.0f"), *Me->GetName(), Secs, Me->IsClimbingEquipped() ? 1 : 0, Me->GetActorLocation().Z);
+				if (!Me->IsClimbingEquipped())
+				{
+					Me->SelectSkill(FName(TEXT("Climbing")));
+				}
+				Me->DevSetClimbHeld(true);
+				TWeakObjectPtr<ADCCCharacterBase> WeakMe(Me);
+				FTimerHandle Handle;
+				W->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateLambda([WeakMe]()
+				{
+					if (ADCCCharacterBase* Who = WeakMe.Get())
+					{
+						Who->DevSetClimbHeld(false);
+						UE_LOG(LogTemp, Log, TEXT("[DCC ClimbSpeed] %s released at z %.0f"), *Who->GetName(), Who->GetActorLocation().Z);
+					}
+				}), FMath::Max(0.1f, Secs), false);
+				return;
+			}
+			if (Step == TEXT("watch"))
+			{
+				const int32 Ticks = FMath::Max(1, FMath::RoundToInt(Secs / 0.5f));
+				TSharedRef<TMap<FString, float>> Last = MakeShared<TMap<FString, float>>();
+				TSharedRef<int32> Left = MakeShared<int32>(Ticks);
+				TSharedRef<FTimerHandle> Handle = MakeShared<FTimerHandle>();
+				TWeakObjectPtr<UWorld> WeakW(W);
+				W->GetTimerManager().SetTimer(*Handle, FTimerDelegate::CreateLambda([WeakW, Last, Left, Handle]()
+				{
+					UWorld* Wd = WeakW.Get();
+					if (!Wd)
+					{
+						return;
+					}
+					for (TActorIterator<ADCCCharacterBase> It(Wd); It; ++It)
+					{
+						if (!It->IsPlayerControlled())
+						{
+							continue;
+						}
+						const FString Key = It->GetName();
+						const float Z = It->GetActorLocation().Z;
+						const float* Prev = Last->Find(Key);
+						UE_LOG(LogTemp, Log, TEXT("[DCC ClimbSpeed] watch %s %s z %.0f climbing %d speed %.0f cm/s (rule %.0f)"),
+							Wd->GetNetMode() == NM_Client ? TEXT("guest-view") : TEXT("host-view"), *Key, Z, It->IsClimbing() ? 1 : 0,
+							Prev ? (Z - *Prev) / 0.5f : 0.0f, It->DevClimbSpeedRule());
+						Last->Add(Key, Z);
+					}
+					if (--(*Left) <= 0)
+					{
+						Wd->GetTimerManager().ClearTimer(*Handle);
+					}
+				}), 0.5f, true);
+			}
+		};
+		if (Delay <= 0.0f)
+		{
+			Run(World);
+			return;
+		}
+		TWeakObjectPtr<UWorld> Weak(World);
+		FTimerHandle Handle;
+		World->GetTimerManager().SetTimer(Handle, FTimerDelegate::CreateLambda([Weak, Run]() { Run(Weak.Get()); }), Delay, false);
+	}));

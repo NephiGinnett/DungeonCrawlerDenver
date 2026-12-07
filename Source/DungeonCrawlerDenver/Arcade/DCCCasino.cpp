@@ -1,6 +1,8 @@
 #include "Arcade/DCCCasino.h"
 
 #include "Arcade/DCCAudience.h"
+#include "Items/DCCInventoryComponent.h"
+#include "Items/DCCLootBoxTypes.h"
 #include "Session/DCCIntegrity.h"
 #include "Arcade/DCCArcade.h"
 #include "Arcade/DCCArcadeGames.h"
@@ -90,8 +92,14 @@ namespace
 		}
 	}
 
-	const int32 WheelPay[] = { 1, 2, 5, 10, 20, 0 };
-	const TCHAR* WheelWord[] = { TEXT("1"), TEXT("2"), TEXT("5"), TEXT("10"), TEXT("20"), TEXT("Bust") };
+	// The prize wheel (2026-12-04, Zoe: "the wheel was actually just a big prize wheel instead of the 'gambling' type of wheel").
+	// No stake and no wedge to pick: pull the lever and everyone at it wins what it lands on. Tickets, or a Bronze loot box on
+	// BOX. Free, so one spin a player every WheelCooldown seconds.
+	const int32 WheelPay[] = { 5, 10, 15, 25, 0, 50 };
+	const TCHAR* WheelWord[] = { TEXT("5"), TEXT("10"), TEXT("15"), TEXT("25"), TEXT("BOX"), TEXT("50") };
+	const TCHAR* WheelPrize[] = { TEXT("5 gold"), TEXT("10 gold"), TEXT("15 gold"), TEXT("25 gold"), TEXT("a Bronze loot box"), TEXT("50 gold") };
+	constexpr int32 WheelBoxSlice = 4;
+	constexpr double WheelCooldown = 600.0;
 	const FLinearColor PitColours[] = {
 		FLinearColor(1.0f, 0.15f, 0.2f), FLinearColor(1.0f, 0.75f, 0.1f), FLinearColor(0.2f, 0.45f, 1.0f),
 		FLinearColor(0.15f, 0.8f, 0.35f), FLinearColor(0.7f, 0.2f, 0.9f), FLinearColor(0.10f, 0.10f, 0.12f),
@@ -704,8 +712,12 @@ void ADCCCasinoCascade::Dress(ADCCArcadeLobby* Lobby)
 	// The casino carpet (2026-11-21): one deep wine field with a small repeating motif, the way a casino floor reads,
 	// instead of a tile of every colour.
 	{
-		Lobby->Block(R.Center + FVector(0.0f, 0.0f, 2.0f), FVector(R.HalfX * 2.0f - 20.0f, R.HalfY * 2.0f - 20.0f, 4.0f),
-			FLinearColor(0.075f, 0.012f, 0.022f), 0.0f, false);
+		// It starts where the Safe Room's own carpet stops (2026-12-05). The two used to share a metre at the same height
+		// and flickered through each other at the door.
+		const float WineWest = O.X + L + 2.0f; // 2 cm into the doorway, so its end is not flush with the wall face
+		const float WineEast = R.Center.X + R.HalfX - 10.0f;
+		Lobby->Block(FVector((WineWest + WineEast) * 0.5f, R.Center.Y, R.Center.Z + 2.0f),
+			FVector(WineEast - WineWest, R.HalfY * 2.0f - 20.0f, 4.0f), FLinearColor(0.075f, 0.012f, 0.022f), 0.0f, false);
 		constexpr float Tile = 400.0f;
 		for (float X = -R.HalfX + Tile * 0.5f; X < R.HalfX - 60.0f; X += Tile)
 		{
@@ -739,8 +751,13 @@ void ADCCCasinoCascade::Dress(ADCCArcadeLobby* Lobby)
 
 	// Ceiling over both rooms, so the sky stays outside.
 	Lobby->Block(O + FVector(0.0f, 0.0f, 930.0f), FVector(L * 2.0f + 200.0f, W * 2.0f + 200.0f, 50.0f), FLinearColor(0.05f, 0.04f, 0.07f));
-	Lobby->Block(R.Center + FVector(0.0f, 0.0f, 930.0f), FVector(R.HalfX * 2.0f + 120.0f, R.HalfY * 2.0f + 120.0f, 50.0f),
-		FLinearColor(0.10f, 0.04f, 0.06f));
+	// The casino's ceiling starts where the Safe Room's ends. They overlapped for 2.6 m and flickered (2026-12-05).
+	{
+		const float CeilWest = O.X + L + 100.0f;
+		const float CeilEast = R.Center.X + R.HalfX + 60.0f;
+		Lobby->Block(FVector((CeilWest + CeilEast) * 0.5f, R.Center.Y, R.Center.Z + 930.0f),
+			FVector(CeilEast - CeilWest, R.HalfY * 2.0f + 120.0f, 50.0f), FLinearColor(0.10f, 0.04f, 0.06f));
+	}
 
 	const FLinearColor BulbColours[] = {
 		FLinearColor(1.0f, 0.15f, 0.2f), FLinearColor(1.0f, 0.75f, 0.1f), FLinearColor(0.2f, 0.45f, 1.0f),
@@ -778,7 +795,13 @@ void ADCCCasinoCascade::Dress(ADCCArcadeLobby* Lobby)
 
 	// Casino shell. No west wall: that side is the door.
 	const FVector C = R.Center;
-	Lobby->Block(C + FVector(0.0f, 0.0f, -20.0f), FVector(R.HalfX * 2.0f, R.HalfY * 2.0f, 40.0f), Ink);
+	// Floor and side walls start at the Safe Room's east end, not a metre inside it: sharing that metre put two walls of
+	// different materials in one place, which was the flickering strip in the Safe Room's east corners (2026-12-05).
+	const float ShellEast = C.X + R.HalfX;
+	{
+		const float FloorWest = O.X + L;
+		Lobby->Block(FVector((FloorWest + ShellEast) * 0.5f, C.Y, C.Z - 20.0f), FVector(ShellEast - FloorWest, R.HalfY * 2.0f, 40.0f), Ink);
+	}
 	auto CasinoWall = [&](const FVector& At, const FVector& Size)
 	{
 		if (AActor* Face = Lobby->Block(At, Size, FLinearColor(0.12f, 0.04f, 0.06f)))
@@ -786,8 +809,13 @@ void ADCCCasinoCascade::Dress(ADCCArcadeLobby* Lobby)
 			Lobby->Paint(Face, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall1"));
 		}
 	};
-	CasinoWall(C + FVector(0.0f, R.HalfY + 20.0f, H * 0.5f), FVector(R.HalfX * 2.0f + 80.0f, 40.0f, H));
-	CasinoWall(C + FVector(0.0f, -(R.HalfY + 20.0f), H * 0.5f), FVector(R.HalfX * 2.0f + 80.0f, 40.0f, H));
+	{
+		const float WallWest = O.X + L + 40.0f;
+		const float WallEast = ShellEast + 40.0f;
+		const float WallMid = (WallWest + WallEast) * 0.5f;
+		CasinoWall(FVector(WallMid, C.Y + R.HalfY + 20.0f, C.Z + H * 0.5f), FVector(WallEast - WallWest, 40.0f, H));
+		CasinoWall(FVector(WallMid, C.Y - (R.HalfY + 20.0f), C.Z + H * 0.5f), FVector(WallEast - WallWest, 40.0f, H));
+	}
 	CasinoWall(C + FVector(R.HalfX + 20.0f, 0.0f, H * 0.5f), FVector(40.0f, R.HalfY * 2.0f, H));
 	Lobby->Sign(C + FVector(R.HalfX - 50.0f, 0.0f, 760.0f), 180.0f, TEXT("CASINO CASCADE"), FColor(255, 210, 120), 80.0f);
 	// The walk from the door to the wheel. Games stay off it.
@@ -974,7 +1002,7 @@ void ADCCCasinoCascade::BuildFloor()
 		const FVector At = R.Tables[1];
 		const FLinearColor Ice(0.62f, 0.86f, 0.95f);
 		const FLinearColor Blue(0.12f, 0.32f, 0.92f);
-		Lobby->Prop(Rug, At, 0.0f, FVector(340.0f, 620.0f, 0.0f), false);
+		Lobby->Prop(Rug, At + FVector(0.0f, 0.0f, 6.6f), 0.0f, FVector(340.0f, 620.0f, 0.0f), false); // on the carpet, not under it
 		Lobby->Block(At + FVector(0.0f, 0.0f, 40.0f), FVector(260.0f, 540.0f, 80.0f), Wood);
 		Lobby->Block(At + FVector(0.0f, 0.0f, 86.0f), FVector(210.0f, 460.0f, 6.0f), Ice, 0.0f, false);
 		Lobby->Block(At + FVector(0.0f, 0.0f, 90.0f), FVector(210.0f, 4.0f, 2.0f), Blue, 0.0f, false);
@@ -1017,7 +1045,7 @@ void ADCCCasinoCascade::BuildFloor()
 		const FLinearColor PocketRed(0.82f, 0.08f, 0.09f);
 		const FLinearColor PocketBlack(0.07f, 0.06f, 0.07f);
 		const FLinearColor PocketGreen(0.05f, 0.62f, 0.22f);
-		Lobby->Prop(Rug, At, 30.0f, FVector(540.0f, 440.0f, 0.0f), false);
+		Lobby->Prop(Rug, At + FVector(0.0f, 0.0f, 6.6f), 30.0f, FVector(540.0f, 440.0f, 0.0f), false);
 		if (!Lobby->Prop(Table, At, 0.0f, FVector(440.0f, 340.0f, 74.0f), true))
 		{
 			Lobby->Block(At + FVector(0.0f, 0.0f, 36.0f), FVector(440.0f, 340.0f, 72.0f), Wood);
@@ -1075,7 +1103,7 @@ void ADCCCasinoCascade::BuildFloor()
 	// Blackjack. Same real table, cards that come out when June deals.
 	{
 		const FVector At = R.Tables[3];
-		Lobby->Prop(Rug, At, 10.0f, FVector(500.0f, 380.0f, 0.0f), false);
+		Lobby->Prop(Rug, At + FVector(0.0f, 0.0f, 6.6f), 10.0f, FVector(500.0f, 380.0f, 0.0f), false);
 		if (!Lobby->Prop(Table, At, 90.0f, FVector(360.0f, 220.0f, 74.0f), true))
 		{
 			Lobby->Block(At + FVector(0.0f, 0.0f, 36.0f), FVector(320.0f, 200.0f, 72.0f), Wood);
@@ -1131,8 +1159,8 @@ void ADCCCasinoCascade::BuildFloor()
 			const FColor InkOn = (i == 1 || i == 3) ? FColor(24, 18, 16) : FColor::White;
 			const FVector Key = Hub + FVector(-30.0f, -490.0f, 150.0f - i * 64.0f);
 			Lobby->Block(Key, FVector(12.0f, 168.0f, 54.0f), SliceColour(i), 0.0f, false);
-			Lobby->Sign(Key + FVector(-14.0f, 0.0f, 0.0f), 180.0f, i == 5 ? FString(WheelWord[i]) : FString::Printf(TEXT("x%s"), WheelWord[i]),
-				InkOn, 32.0f, false);
+			Lobby->Sign(Key + FVector(-14.0f, 0.0f, 0.0f), 180.0f, i == WheelBoxSlice ? FString(TEXT("LOOT BOX")) : FString::Printf(TEXT("%s GOLD"), WheelWord[i]),
+				InkOn, 26.0f, false);
 		}
 		Marquees[4] = Lobby->Sign(FVector(R.Center.X + R.HalfX - 36.0f, R.Tables[4].Y, 872.0f), 180.0f, Wide, FColor(255, 214, 120), 24.0f);
 		Lobby->Prop(Neon, FVector(R.Center.X + R.HalfX - 24.0f, R.Tables[4].Y, 896.0f), 90.0f, FVector(520.0f, 16.0f, 8.0f), false, true);
@@ -1250,14 +1278,24 @@ void ADCCCasinoCascade::BuildFloor()
 	Lobby->Prop(Couch, R.Center + FVector(-180.0f, -520.0f, 0.0f), 0.0f, FVector(190.0f, 78.0f, 70.0f), false);
 	Lobby->Prop(Plant, R.Center + FVector(-R.HalfX + 160.0f, R.HalfY - 150.0f, 0.0f), 20.0f, FVector(0.0f, 0.0f, 130.0f), true);
 	Lobby->Prop(Plant, R.Center + FVector(R.HalfX - 180.0f, -R.HalfY + 180.0f, 0.0f), -30.0f, FVector(0.0f, 0.0f, 130.0f), true);
+	// Lights cast no shadows (2026-12-07, Zoe: the lamps over the aisle threw dark ovals on the floor, "a little counter
+	// intuitive").
+	auto NoShadow = [](AActor* Actor)
+	{
+		if (Actor)
+		{
+			Actor->ForEachComponent<UPrimitiveComponent>(false, [](UPrimitiveComponent* Part) { Part->SetCastShadow(false); });
+		}
+		return Actor;
+	};
 	for (int32 i = 0; i < 3; ++i)
 	{
-		Lobby->Prop(Ceil, R.Center + FVector(-700.0f + i * 700.0f, 0.0f, 860.0f), 0.0f, FVector(0.0f, 0.0f, 46.0f), false);
+		NoShadow(Lobby->Prop(Ceil, R.Center + FVector(-700.0f + i * 700.0f, 0.0f, 860.0f), 0.0f, FVector(0.0f, 0.0f, 46.0f), false));
 	}
 	for (int32 i = 0; i < 10; ++i)
 	{
-		Chase[i] = Lobby->Shape(TEXT("Sphere"), R.Center + FVector(-1500.0f + i * 300.0f, 0.0f, 800.0f),
-			FVector(14.0f, 14.0f, 14.0f), PitColours[i % 5], FRotator::ZeroRotator, false);
+		Chase[i] = NoShadow(Lobby->Shape(TEXT("Sphere"), R.Center + FVector(-1500.0f + i * 300.0f, 0.0f, 800.0f),
+			FVector(14.0f, 14.0f, 14.0f), PitColours[i % 5], FRotator::ZeroRotator, false));
 	}
 }
 
@@ -1340,8 +1378,9 @@ void ADCCCasinoCascade::AnimateFloor(float DeltaSeconds)
 	const FVector Hub = R.Tables[4] + FVector(0.0f, 0.0f, WheelHubZ);
 	if (bWheelWasLive && !WheelSpin.bLive)
 	{
-		const bool bBust = (WheelSlice % 6) == 5;
-		CasinoSound(GetWorld(), bBust ? ECasinoSound::Drop : ECasinoSound::Chime, Hub, bBust ? 1.0f : 0.8f);
+		// Every wedge is a prize: always the chime, louder for the big ones.
+		const int32 Landed = WheelSlice % 6;
+		CasinoSound(GetWorld(), ECasinoSound::Chime, Hub, Landed == WheelBoxSlice || Landed == 5 ? 1.0f : 0.8f);
 	}
 	if (PrizeDisc)
 	{
@@ -1853,15 +1892,15 @@ void ADCCCasinoCascade::AnimateFloor(float DeltaSeconds)
 		}
 		else if (t == 2)
 		{
-			Line = TEXT("Red, black, or green. Five tickets.");
+			Line = TEXT("Red, black, or green. Five gold.");
 		}
 		else if (t == 3)
 		{
-			Line = TEXT("June deals. Five tickets, or the house comps.");
+			Line = TEXT("June deals. Five gold, or the house comps.");
 		}
 		else
 		{
-			Line = TEXT("Pick a wedge. Bust pays nothing.");
+			Line = TEXT("Free prize wheel. Pull the lever.");
 		}
 		Say(Marquees[t], Line, Colour);
 		if (UPointLightComponent* Lit = PitLights[t] ? Cast<UPointLightComponent>(PitLights[t]->GetLightComponent()) : nullptr)
@@ -2054,22 +2093,22 @@ void ADCCCasinoStaff::SayRules()
 	switch (Post)
 	{
 	case 0:
-		Text = TEXT("Three balls. Roll when the mark sits in the gold for a fifty. Tickets are the score, split by ten. Your friends do not have to be here.");
+		Text = TEXT("Three balls. Roll when the mark sits in the gold for a fifty. Gold is the score, split by ten. Your friends do not have to be here.");
 		break;
 	case 1:
 		Text = TEXT("Gold on the near side, blue on the far side. First to three. Shoot when the bar is on your colour. One player takes the house.");
 		break;
 	case 2:
-		Text = TEXT("Red or black pays even. Green pays fourteen times. Five tickets, or the house comps you if you are broke. Spin when this table is ready.");
+		Text = TEXT("Red or black pays even. Green pays fourteen times. Five gold, or the house comps you if you are broke. Spin when this table is ready.");
 		break;
 	case 3:
 		Text = TEXT("You and whoever sits. Hit or stand. I stand on seventeen. Two cards that make twenty-one pay a little more. Empty chairs stay empty.");
 		break;
 	case 4:
-		Text = TEXT("Pick a wedge. If the wheel lands on it, it pays that many times your five. Bust pays nothing. The Safe Room does not have to sit down.");
+		Text = TEXT("It's free. Step up and pull the lever. Every wedge is a prize: gold, or a loot box. One spin each, every ten minutes.");
 		break;
 	default:
-		Text = TEXT("Cola is 2 tickets. The red is 4. The legal bud is 6. I pour. The tables start themselves.");
+		Text = TEXT("Cola is 2 gold. The red is 4. The legal bud is 6. I pour. The tables start themselves.");
 		break;
 	}
 	FDCCDialogueLine Line;
@@ -2221,14 +2260,14 @@ bool ADCCCasinoCascade::SpendFor(ADCCCharacterBase* Who, int32 Price)
 	if (Key.IsEmpty() || !DCCProfile::SpendTickets(Key, Price))
 	{
 		// No comps here: a free pull that can pay would be a ticket tap.
-		Tell(Who, FString::Printf(TEXT("That is %d tickets. Skee-ball pays tickets."), Price));
+		Tell(Who, FString::Printf(TEXT("That is %d gold. Skee-ball pays gold."), Price));
 		return false;
 	}
 	if (Who->Wallet)
 	{
 		Who->Wallet->Tickets = DCCProfile::GetTickets(Key);
 	}
-	Tell(Who, FString::Printf(TEXT("-%d tickets."), Price));
+	Tell(Who, FString::Printf(TEXT("-%d gold."), Price));
 
 	// The regulars' card (2026-11-22, Zoe: "I'd also like if some of the casino things ... rewarded higher usage").
 	// Every 100 tickets played stamps it full, and a full card pays 8 back. That trims the house's ~10% edge to ~2%:
@@ -2239,7 +2278,7 @@ bool ADCCCasinoCascade::SpendFor(ADCCCharacterBase* Who, int32 Price)
 	if (Full > 0)
 	{
 		UDCCWalletComponent::AwardTickets(State, Full * 8, TEXT("regulars' card full"));
-		Tell(Who, TEXT("Regulars' card full. The house comps 8 tickets and punches a fresh one."));
+		Tell(Who, TEXT("Regulars' card full. The house comps 8 gold and punches a fresh one."));
 	}
 	return true;
 }
@@ -2551,7 +2590,7 @@ int32 ADCCCasinoCascade::TakeStake(ADCCCharacterBase* Who, FDCCCasinoSeatNet& Se
 		Who->Wallet->Tickets = DCCProfile::GetTickets(Key);
 	}
 	Seat.Stake = Stake;
-	Tell(Who, TEXT("-5 tickets."));
+	Tell(Who, TEXT("-5 gold."));
 	return Stake;
 }
 
@@ -2650,6 +2689,19 @@ void ADCCCasinoCascade::Join(ADCCCharacterBase* Who, int32 Table)
 		Tell(Who, HaveTable == Table ? FString(TEXT("You are already in.")) : FString(TEXT("Esc or Tab leaves the other game.")));
 		return;
 	}
+	if (Table == 4)
+	{
+		if (const double* Next = WheelNextSpin.Find(Name))
+		{
+			const double Left = *Next - GetWorld()->GetTimeSeconds();
+			if (Left > 0.0)
+			{
+				Tell(Who, FString::Printf(TEXT("The wheel is yours again in %d:%02d. One free spin a crawler, every ten minutes."),
+					int32(Left) / 60, int32(Left) % 60));
+				return;
+			}
+		}
+	}
 	int32 Open = -1;
 	for (int32 s = 0; s < SeatCount; ++s)
 	{
@@ -2682,7 +2734,7 @@ void ADCCCasinoCascade::Join(ADCCCharacterBase* Who, int32 Table)
 		Pit.Phase = 1;
 		// The wheel waits for someone to pull its lever (2026-11-21). The rest deal after a few seconds.
 		Pit.EndsAt = Now + (Table == 4 ? 40.0 : 6.0);
-		Pit.Line = Table == 4 ? TEXT("Pick a wedge, then pull the lever.") : TEXT("Sitting down. Deal when you are ready, or wait a few seconds.");
+		Pit.Line = Table == 4 ? TEXT("Pull the lever. Every wedge is a prize.") : TEXT("Sitting down. Deal when you are ready, or wait a few seconds.");
 		Tell(Who, TEXT("You are in. This table does not wait on the room."));
 	}
 	else if (Pit.Phase == 1)
@@ -2755,14 +2807,14 @@ void ADCCCasinoCascade::Buy(ADCCCharacterBase* Who, int32 Drink)
 	const FString Key = DCCProfile::KeyFor(State);
 	if (Key.IsEmpty() || !DCCProfile::SpendTickets(Key, Price))
 	{
-		Tell(Who, FString::Printf(TEXT("%s is %d tickets."), *Label, Price));
+		Tell(Who, FString::Printf(TEXT("%s is %d gold."), *Label, Price));
 		return;
 	}
 	if (Who->Wallet)
 	{
 		Who->Wallet->Tickets = DCCProfile::GetTickets(Key);
 	}
-	Tell(Who, FString::Printf(TEXT("-%d tickets. %s"), Price, *Spoken));
+	Tell(Who, FString::Printf(TEXT("-%d gold. %s"), Price, *Spoken));
 	UE_LOG(LogTemp, Log, TEXT("[DCC Casino] %s bought %s"), *CrawlerName(Who), *Label);
 }
 
@@ -2827,27 +2879,20 @@ void ADCCCasinoCascade::StartHand(int32 Table)
 					break;
 				}
 			}
-			TakeStake(Who, Seat);
+			if (!bWheel)
+			{
+				TakeStake(Who, Seat);
+			}
 			bool bWin = false;
 			int32 Pay = 0;
 			FString Bet;
 			if (bWheel)
 			{
-				int32 Pick = Seat.Choice >= 20 && Seat.Choice <= 25 ? int32(Seat.Choice) - 20 : 0;
-				if (Seat.Choice == 255)
-				{
-					Pick = 0;
-				}
-				Bet = WheelWord[Pick];
-				bWin = Pick == Pit.Result && WheelPay[Pick] > 0;
-				if (bWin)
-				{
-					Pay = Seat.Stake > 0 ? Seat.Stake * WheelPay[Pick] : WheelPay[Pick];
-				}
-				else if (Pit.Result == Pick)
-				{
-					Bet = TEXT("Bust");
-				}
+				// Everyone at the wheel wins what it lands on.
+				bWin = true;
+				Pay = WheelPay[Pit.Result];
+				Bet = WheelPrize[Pit.Result];
+				WheelNextSpin.Add(Seat.Name, Now + WheelCooldown);
 			}
 			else
 			{
@@ -2866,10 +2911,15 @@ void ADCCCasinoCascade::StartHand(int32 Table)
 			Owed.Who = Who;
 			Owed.Pay = bWin ? Pay : 0;
 			Owed.Text = bWin ? FString::Printf(TEXT("%s hit"), *Bet) : FString::Printf(TEXT("%s did not come up."), *Bet);
+			if (bWheel)
+			{
+				Owed.bBox = Pit.Result == WheelBoxSlice;
+				Owed.Text = FString::Printf(TEXT("prize wheel: %s"), *Bet);
+			}
 		}
 		if (bWheel)
 		{
-			PendingLine[Table] = FString::Printf(TEXT("The wheel stops on %s."), WheelWord[Pit.Result]);
+			PendingLine[Table] = FString::Printf(TEXT("The wheel stops on %s. Everyone at the wheel wins it."), WheelPrize[Pit.Result]);
 		}
 		else
 		{
@@ -3097,6 +3147,36 @@ void ADCCCasinoCascade::ResolveHockey(int32 Table)
 
 void ADCCCasinoCascade::FinishShow(int32 Table)
 {
+	// The wheel is one free spin, then you stand up (2026-12-05, Zoe: Kyle "was able to continually play the wheel ... without
+	// any cooldown"). The ten-minute cooldown is checked when you sit down, and the wheel used to keep you seated and spin again
+	// 40 s later, so staying put dodged it.
+	if (Table == 4)
+	{
+		for (int32 s = 0; s < SeatCount; ++s)
+		{
+			FDCCCasinoSeatNet& Seat = Seats[Table * SeatCount + s];
+			if (Seat.Name.IsEmpty())
+			{
+				continue;
+			}
+			ADCCCharacterBase* Sitter = nullptr;
+			for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
+			{
+				if (CrawlerName(*It) == Seat.Name)
+				{
+					Sitter = *It;
+					break;
+				}
+			}
+			if (Sitter)
+			{
+				Leave(Sitter);
+			}
+			Seat = FDCCCasinoSeatNet();
+		}
+		Tables[Table] = FDCCCasinoTableNet();
+		return;
+	}
 	if (Occupied(Table) <= 0)
 	{
 		Tables[Table] = FDCCCasinoTableNet();
@@ -3154,7 +3234,7 @@ void ADCCCasinoCascade::Choose(ADCCCharacterBase* Who, int32 ChoiceId)
 			Pit.Line = FString::Printf(TEXT("%s rolled %d."), *Seat.Name, int32(Seat.Score));
 			Seat.Score = 0;
 			Seat.Rolls = 0;
-			UE_LOG(LogTemp, Log, TEXT("[DCC Casino] %s skee %d tickets"), *Seat.Name, Tickets);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Casino] %s skee %d gold"), *Seat.Name, Tickets);
 		}
 		ForceNetUpdate();
 		return;
@@ -3293,6 +3373,16 @@ void ADCCCasinoCascade::ServerTickGame()
 			}
 			for (const FPendingPay& Owed : PendingPays[t])
 			{
+				if (Owed.bBox)
+				{
+					if (ADCCCharacterBase* Winner = Owed.Who.Get(); Winner && Winner->Inventory)
+					{
+						Winner->Inventory->GrantLootBox(EDCCLootBoxTier::Bronze);
+						Tell(Winner, TEXT("The wheel says LOOT BOX. A Bronze box is in your loot boxes."));
+						DCCAudience::Moment(this, Winner, DCCAudience::EMoment::Jackpot);
+					}
+					continue;
+				}
 				Give(Owed.Who.Get(), Owed.Pay, Owed.Text);
 			}
 			PendingPays[t].Reset();
@@ -3421,10 +3511,6 @@ void ADCCCasinoCascade::FillOptions(const ADCCCharacterBase* Who, TArray<FString
 		}
 		else if (Table == 4)
 		{
-			for (int32 i = 0; i < 6; ++i)
-			{
-				Add(WheelWord[i], 20 + i);
-			}
 			Add(TEXT("Pull the lever"), 1);
 		}
 		else if (Table == 1)

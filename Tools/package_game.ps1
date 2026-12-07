@@ -27,7 +27,8 @@ function Write-Status([string]$Text) {
 Remove-Item $Status -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $Archive | Out-Null
 
-$Editor = Get-Process UnrealEditor -ErrorAction SilentlyContinue
+# The editor proper only: a -game test window (Tools/run_test.py) does not lock what packaging writes.
+$Editor = Get-CimInstance Win32_Process -Filter "Name='UnrealEditor.exe'" | Where-Object { $_.CommandLine -notmatch ' -game' }
 if ($Editor) {
     Write-Status 'PACKAGE_FAILED editor is open'
     exit 1

@@ -119,6 +119,12 @@ namespace
 			FTimerHandle Timer;
 		};
 		TSharedRef<FJob> Job = MakeShared<FJob>();
+		// Pictures for things that are not gear rows (the event page's prize), and rows whose picture is not their mesh.
+		static FDCCEquipmentDef Extras[2];
+		Extras[0].Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Beach_house/Meshes/Smalle_props/SM_mic.SM_mic")));
+		// The boombox (2026-12-07, Zoe): the Prize Counter's boombox and the loot row share the id "Boombox", and the
+		// picture is the model the Safe Room and the Boythrob video use (Arcade/DCCBoombox.cpp), not the row's kitchen prop.
+		Extras[1].Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/DCC/Props/Boombox/Boombox/StaticMeshes/Boombox.Boombox")));
 		for (const TPair<FName, uint8*>& Row : Table->GetRowMap())
 		{
 			const FString Out = Folder / (Row.Key.ToString() + TEXT(".png"));
@@ -128,11 +134,8 @@ namespace
 				continue;
 			}
 			Job->Ids.Add(Row.Key);
-			Job->Defs.Add(reinterpret_cast<const FDCCEquipmentDef*>(Row.Value));
+			Job->Defs.Add(Row.Key == FName(TEXT("Boombox")) ? &Extras[1] : reinterpret_cast<const FDCCEquipmentDef*>(Row.Value));
 		}
-		// Pictures for things that are not gear rows (the event page's prize).
-		static FDCCEquipmentDef Extras[1];
-		Extras[0].Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Beach_house/Meshes/Smalle_props/SM_mic.SM_mic")));
 		if (bOverwrite || !FPaths::FileExists(Folder / TEXT("HotMic.png")))
 		{
 			Job->Ids.Add(TEXT("HotMic"));

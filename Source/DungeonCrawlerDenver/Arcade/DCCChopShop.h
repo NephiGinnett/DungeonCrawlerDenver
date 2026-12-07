@@ -15,6 +15,10 @@
  */
 namespace DCCChopShop
 {
+	/** The Safe Room's garage bay, its cyan pad and the counter's CHOP SHOP tab. Off since 2026-12-06 (Zoe: no Repo Rally
+	 *  for a while). Truck upgrades stay in everyone's profile; turn this on to bring the shop back. */
+	inline constexpr bool bShopOpen = false;
+
 	struct FUpgrade
 	{
 		FName Id;

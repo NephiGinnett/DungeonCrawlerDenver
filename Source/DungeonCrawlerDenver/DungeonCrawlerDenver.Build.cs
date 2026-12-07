@@ -16,6 +16,7 @@ public class DungeonCrawlerDenver : ModuleRules
 			"Engine",
 			"InputCore",
 			"MediaAssets",
+			"MoviePlayer", // UI/DCCLoadingScreen: a loading screen drawn on its own thread while an arena builds
 			"AudioMixer", // the Elsewhere cut's sound (UMediaSoundComponent is a USynthComponent), 2026-12-04
 			"EnhancedInput",
 			"AIModule",
@@ -73,6 +74,8 @@ public class DungeonCrawlerDenver : ModuleRules
 		if (Target.Platform == UnrealTargetPlatform.Win64)
 		{
 			PublicSystemLibraries.Add("comdlg32.lib");
+			// The boombox decodes its song with Media Foundation (Arcade/DCCBoombox.cpp, DecodeSong).
+			PublicSystemLibraries.AddRange(new string[] { "mfplat.lib", "mfreadwrite.lib", "mfuuid.lib" });
 		}
 
 		// DCC.NpcRetarget (Arcade/DCCNpcRetarget.cpp, editor only): builds IK Rigs and a retargeter in code and batch

@@ -79,7 +79,7 @@ namespace DCCControls
 		// The fixed controls a remappable key must not land on (on foot and in the truck).
 		static const TMap<FKey, FString> Fixed = {
 			{ EKeys::W, TEXT("moving") }, { EKeys::A, TEXT("moving") }, { EKeys::S, TEXT("moving") }, { EKeys::D, TEXT("moving") },
-			{ EKeys::SpaceBar, TEXT("jumping") }, { EKeys::LeftShift, TEXT("sprinting") }, { EKeys::LeftControl, TEXT("crouch, or slide while sprinting") },
+			{ EKeys::SpaceBar, TEXT("jumping") }, { EKeys::LeftShift, TEXT("sprinting (tap to run, tap again to walk)") }, { EKeys::LeftControl, TEXT("crouch, or slide while sprinting") },
 			{ EKeys::E, TEXT("interacting") }, { EKeys::Tab, TEXT("the menu") }, { EKeys::Escape, TEXT("closing things") },
 			{ EKeys::Enter, TEXT("chat") }, { EKeys::N, TEXT("saying no") }, { EKeys::Y, TEXT("saying yes") },
 			{ EKeys::M, TEXT("mounting (dungeon runs)") }, { EKeys::P, TEXT("pausing (dungeon runs)") },

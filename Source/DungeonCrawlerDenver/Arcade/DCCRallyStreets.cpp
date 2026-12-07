@@ -359,7 +359,7 @@ void ADCCArcadeKart::DressStreetLife()
 	Prop(TEXT("/Game/Synthwave_city/Meshes/Light_base/SM_light_base"), Yard + FVector(0, 0, 0), 0.0f, FVector(0, 0, 40), false);
 	for (int32 i = 0; i < 3; ++i)
 	{
-		Prop(TEXT("/Game/Sci_Fi_city/Meshes/Crates/SM_crate_holder_01"), Yard + FVector(-5400, 400.0f + i * 1100.0f, 0), 12.0f * i, FVector(0, 0, 180), false);
+		Prop(TEXT("/Game/Sci_Fi_city/Meshes/Crate_holder/SM_crate_holder_01"), Yard + FVector(-5400, 400.0f + i * 1100.0f, 0), 12.0f * i, FVector(0, 0, 180), false);
 		const FString Crate = FString::Printf(TEXT("/Game/Cyberpunk_City/Meshes/Crates/SM_crate_0%d"), 1 + (i % 4));
 		Prop(*Crate, Yard + FVector(-5000, 600.0f + i * 1100.0f, 0), -8.0f * i, FVector(0, 0, 90), false);
 	}

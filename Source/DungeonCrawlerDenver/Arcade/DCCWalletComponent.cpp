@@ -1,8 +1,14 @@
 #include "Arcade/DCCWalletComponent.h"
+#include "Arcade/DCCBoombox.h"
 #include "Arcade/DCCFeatureVote.h"
 #include "Arcade/DCCPets.h"
 #include "Arcade/DCCTalkShowHost.h"
 #include "Arcade/DCCBoythrob.h"
+#include "Arcade/DCCCosmetics.h"
+#include "Arcade/DCCFortTiner.h"
+#include "Arcade/DCCMovie.h"
+#include "Characters/DCCRetargetFix.h"
+#include "GameFramework/Character.h"
 #include "Characters/DCCCharacterBase.h"
 #include "GameFramework/PlayerState.h"
 #include "Items/DCCInventoryComponent.h"
@@ -135,7 +141,7 @@ namespace DCCVoiceCredits
 					Crawler->Wallet->Tell(TEXT("THE HOT MIC (Epic) is yours: you are the voice of Hiss Cranson. It is on your belt."));
 				}
 			}
-			UE_LOG(LogTemp, Log, TEXT("[DCC Voice] paid %s %d tickets for %s %s"), *Key, Credit.Tickets, *Credit.Speaker, *Credit.Id);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Voice] paid %s %d gold for %s %s"), *Key, Credit.Tickets, *Credit.Speaker, *Credit.Id);
 		}
 	}
 }
@@ -239,6 +245,11 @@ void UDCCWalletComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 void UDCCWalletComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	// Prize Counter pieces are equipment (2026-12-05): every machine redraws them when the equipment list changes.
+	if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner()); Crawler && Crawler->Equipment)
+	{
+		Crawler->Equipment->OnEquipmentChanged.AddUniqueDynamic(this, &UDCCWalletComponent::OnGearChanged);
+	}
 	// Bounties are read off the profile every couple of seconds on the server: cheap, and nothing has to remember to
 	// call it. A timer, not the tick, because the tick is switched off when nothing cosmetic is worn.
 	if (GetOwner() && GetOwner()->HasAuthority() && GetWorld())
@@ -247,13 +258,6 @@ void UDCCWalletComponent::BeginPlay()
 	}
 	if (GetOwner() && GetOwner()->HasAuthority())
 	{
-		if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner()))
-		{
-			if (Crawler->Equipment)
-			{
-				Crawler->Equipment->OnEquipmentChanged.AddUniqueDynamic(this, &UDCCWalletComponent::OnGearChanged);
-			}
-		}
 		// The pawn is possessed (and has a name) a moment after it spawns.
 		GetWorld()->GetTimerManager().SetTimer(LoadRetry, FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
@@ -354,8 +358,15 @@ FString UDCCWalletComponent::ProfileKey() const
 
 FName UDCCWalletComponent::WornIn(FName Slot) const
 {
-	const FDCCWornCosmetic* Found = Worn.FindByPredicate([Slot](const FDCCWornCosmetic& W) { return W.Slot == Slot; });
-	return Found ? Found->Id : NAME_None;
+	// Worn is now only for bodies dressed by hand (NPCs, the gear bench, the dev panel's skin preview), so it wins.
+	if (const FDCCWornCosmetic* Found = Worn.FindByPredicate([Slot](const FDCCWornCosmetic& W) { return W.Slot == Slot; }))
+	{
+		return Found->Id;
+	}
+	// Everyone else wears Prize Counter pieces as equipment (2026-12-05). The gameplay hooks (the pack's climb, the
+	// helmet lamp, the jetpack, the plates, the cape, the auras, damage-number skins) all ask through here.
+	const ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	return Crawler && Crawler->Equipment ? Crawler->Equipment->GetEquippedId(DCCCosmetics::EquipSlotFor(Slot)) : NAME_None;
 }
 
 namespace
@@ -387,15 +398,11 @@ void UDCCWalletComponent::PushToClients(const FString& Key)
 	}
 	Fame = FMath::RoundToInt(DCCProfile::GetForKey(Key, TEXT("Audience"), TEXT("Fame"), 0.0f));
 	FameLevel = FMath::RoundToInt(DCCProfile::GetForKey(Key, TEXT("Audience"), TEXT("FameLevel"), 0.0f));
+	GrantSuitIfEarned(Key);
 	Owned = DCCProfile::GetCosmetics(Key);
+	// What is worn is the equipment list now (2026-12-05); the profile's old "wearing" record is only read once, by
+	// EnsureCounterPieces, to put on what a player had on before.
 	Worn.Reset();
-	for (const TPair<FName, FName>& Pair : DCCProfile::GetWearing(Key))
-	{
-		if (DCCCosmetics::Find(Pair.Value) && Owned.Contains(Pair.Value))
-		{
-			Worn.Add({ Pair.Key, Pair.Value });
-		}
-	}
 	OnRep_Worn(); // the server draws too
 	RefreshTrophies();
 	Scrap = DCCChopShop::GetScrap(Key);
@@ -457,7 +464,7 @@ void UDCCWalletComponent::Server_SellTrophy_Implementation(FName ArtifactId)
 	}
 	Tickets = DCCProfile::AddTickets(Key, Value);
 	RefreshTrophies();
-	Client_Message(FString::Printf(TEXT("Sold %s for %d tickets."), Name, Value), false);
+	Client_Message(FString::Printf(TEXT("Sold %s for %d gold."), Name, Value), false);
 }
 
 void UDCCWalletComponent::LoadFromProfile()
@@ -474,9 +481,27 @@ void UDCCWalletComponent::LoadFromProfile()
 	{
 		StoreFreePulls(Key, StoredFreePulls(Key) + 10);
 		DCCProfile::SetForKey(Key, TEXT("Maint"), TEXT("FreePullGrant"), MaintenancePullGrant);
-		Tell(TEXT("Maintenance: 10 free pulls at the tubes. They spend before tickets."));
+		Tell(TEXT("Maintenance: 10 free pulls at the tubes. They spend before gold."));
 	}
 	PushToClients(Key);
+	// Once the crawler save is in (and not while a lane duel holds it), make sure bought counter pieces are there.
+	PieceAttempts = 0;
+	GetWorld()->GetTimerManager().SetTimer(PieceTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		// Copy the capture first: ClearTimer destroys this lambda mid-call, and the captured `this` with it. Using it
+		// after the clear crashed every launch of 2026-12-07.1228 on load.
+		UDCCWalletComponent* Self = this;
+		const ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Self->GetOwner());
+		if (Crawler && Crawler->bSaveLoaded && !Crawler->bSaveHeld)
+		{
+			Self->GetWorld()->GetTimerManager().ClearTimer(Self->PieceTimer);
+			Self->EnsureCounterPieces();
+		}
+		else if (++Self->PieceAttempts > 120)
+		{
+			Self->GetWorld()->GetTimerManager().ClearTimer(Self->PieceTimer);
+		}
+	}), 0.5f, true, 0.5f);
 }
 
 void UDCCWalletComponent::Server_Spray_Implementation(FVector At, FVector Normal, FVector ViewDir, const TArray<uint8>& RGB)
@@ -485,8 +510,79 @@ void UDCCWalletComponent::Server_Spray_Implementation(FVector At, FVector Normal
 	DCCSpray::ServerSpray(Crawler, Crawler ? Crawler->GetPlayerState() : nullptr, At, Normal, ViewDir, RGB);
 }
 
+void UDCCWalletComponent::Server_Boombox_Implementation(const FString& SongKey, const FString& Title)
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	if (!DCCIntegrity::Allow(Crawler, TEXT("boombox"), 1.0f, 3.0f))
+	{
+		return;
+	}
+	ADCCBoombox::ServerUse(Crawler, SongKey, Title);
+}
+
+void UDCCWalletComponent::Server_BoomboxChunk_Implementation(const FString& SongKey, int32 Offset, int32 Total, const TArray<uint8>& Data)
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	if (Data.Num() > DCCBoombox::ChunkBytes || !DCCIntegrity::Allow(Crawler, TEXT("boomboxchunk"), 8.0f, 16.0f))
+	{
+		return;
+	}
+	ADCCBoombox* Box = ADCCBoombox::FindFor(Crawler);
+	if (Box && Box->SongKey == SongKey)
+	{
+		Box->ServerChunk(Offset, Total, Data);
+	}
+}
+
+void UDCCWalletComponent::Server_BoomboxWant_Implementation(const FString& SongKey)
+{
+	if (!DCCIntegrity::Allow(Cast<ADCCCharacterBase>(GetOwner()), TEXT("boomboxwant"), 2.0f, 10.0f) || !GetWorld())
+	{
+		return;
+	}
+	for (TActorIterator<ADCCBoombox> It(GetWorld()); It; ++It)
+	{
+		if (It->SongKey == SongKey)
+		{
+			It->ServerWant(this);
+			return;
+		}
+	}
+}
+
+void UDCCWalletComponent::Client_BoomboxChunk_Implementation(const FString& SongKey, int32 Offset, int32 Total, const TArray<uint8>& Data)
+{
+	DCCBoombox::ReceiveChunk(SongKey, Offset, Total, Data);
+}
+
 void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 {
+	// The boombox (DCCBoombox): bought like the spray can; the song is picked on the buyer's own PC first.
+	if (CosmeticId == DCCBoombox::Id)
+	{
+		const FString BoxKey = ProfileKey();
+		if (BoxKey.IsEmpty() || !DCCIntegrity::Allow(Cast<ADCCCharacterBase>(GetOwner()), TEXT("shop"), 5.0f, 10.0f))
+		{
+			return;
+		}
+		if (DCCProfile::GetCosmetics(BoxKey).Contains(CosmeticId))
+		{
+			Client_Message(TEXT("New song saved. Your boombox plays it while you wear it in the trinket slot."), false);
+			ADCCBoombox::ServerUse(Cast<ADCCCharacterBase>(GetOwner()), FString(), FString()); // a trinket, if it went missing
+			return;
+		}
+		if (!DCCProfile::SpendTickets(BoxKey, DCCBoombox::Price))
+		{
+			Client_Message(FString::Printf(TEXT("The boombox costs %d gold. You have %d."), DCCBoombox::Price, DCCProfile::GetTickets(BoxKey)), false);
+			return;
+		}
+		Tickets = DCCProfile::GetTickets(BoxKey);
+		DCCProfile::GrantCosmetic(BoxKey, CosmeticId);
+		Owned = DCCProfile::GetCosmetics(BoxKey);
+		Client_Message(TEXT("Bought a boombox. It is in your bag: wear it in the trinket slot and it plays your song. Only people near you hear it."), false);
+		ADCCBoombox::ServerUse(Cast<ADCCCharacterBase>(GetOwner()), FString(), FString()); // the trinket, into the bag
+		return;
+	}
 	if (!DCCIntegrity::Allow(Cast<ADCCCharacterBase>(GetOwner()), TEXT("shop"), 5.0f, 10.0f))
 	{
 		return;
@@ -507,7 +603,7 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 		}
 		if (!DCCProfile::SpendTickets(Key, DCCSpray::Price))
 		{
-			Client_Message(FString::Printf(TEXT("The spray can costs %d tickets. You have %d."), DCCSpray::Price, DCCProfile::GetTickets(Key)), false);
+			Client_Message(FString::Printf(TEXT("The spray can costs %d gold. You have %d."), DCCSpray::Price, DCCProfile::GetTickets(Key)), false);
 			return;
 		}
 		Tickets = DCCProfile::GetTickets(Key);
@@ -529,7 +625,7 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 		}
 		if (!DCCProfile::SpendTickets(Key, Potion->Price))
 		{
-			Client_Message(FString::Printf(TEXT("A %s costs %d tickets. You have %d."), Potion->Name, Potion->Price, DCCProfile::GetTickets(Key)), false);
+			Client_Message(FString::Printf(TEXT("A %s costs %d gold. You have %d."), Potion->Name, Potion->Price, DCCProfile::GetTickets(Key)), false);
 			return;
 		}
 		Tickets = DCCProfile::GetTickets(Key);
@@ -579,7 +675,7 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 		const bool bAlreadyPaid = DCCProfile::GetCosmetics(Key).Contains(CosmeticId);
 		if (!bAlreadyPaid && !DCCProfile::SpendTickets(Key, Gun->Price))
 		{
-			Client_Message(FString::Printf(TEXT("%s costs %d tickets. You have %d."), Gun->Name, Gun->Price, DCCProfile::GetTickets(Key)), false);
+			Client_Message(FString::Printf(TEXT("%s costs %d gold. You have %d."), Gun->Name, Gun->Price, DCCProfile::GetTickets(Key)), false);
 			return;
 		}
 		if (!bAlreadyPaid)
@@ -593,6 +689,8 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 			: FString::Printf(TEXT("Bought %s. It's in your bag. Equip it from the Character tab. Right mouse aims, left click shoots."), Gun->Name), false);
 		return;
 	}
+	// Everything else on the counter is an equipment piece (2026-12-05), bought with gold. The profile keeps the
+	// receipt; the piece itself goes in the bag and straight on, like any gear.
 	const DCCCosmetics::FItem* Item = DCCCosmetics::Find(CosmeticId);
 	if (!Item)
 	{
@@ -603,19 +701,53 @@ void UDCCWalletComponent::Server_Buy_Implementation(FName CosmeticId)
 		Server_Wear_Implementation(CosmeticId);
 		return;
 	}
+	if (Item->Price < 0)
+	{
+		Client_Message(FString::Printf(TEXT("%s is not for sale. %s"), Item->Name, Item->Blurb), false);
+		return;
+	}
+	ADCCCharacterBase* Buyer = Cast<ADCCCharacterBase>(GetOwner());
+	if (!Buyer || !Buyer->Inventory || !Buyer->Equipment)
+	{
+		return;
+	}
 	if (!DCCProfile::SpendTickets(Key, Item->Price))
 	{
-		Client_Message(FString::Printf(TEXT("%s costs %d tickets. You have %d."), Item->Name, Item->Price, DCCProfile::GetTickets(Key)), false);
+		Client_Message(FString::Printf(TEXT("%s costs %d gold. You have %d."), Item->Name, Item->Price, DCCProfile::GetTickets(Key)), false);
 		return;
 	}
 	DCCProfile::GrantCosmetic(Key, CosmeticId);
-	if (Item->Slot == TEXT("Head"))
-	{
-		StowHeadGear();
-	}
-	DCCProfile::SetWearing(Key, Item->Slot, CosmeticId); // bought it, so put it on
+	Buyer->Inventory->AddGearRecord(CosmeticId);
+	WearPiece(CosmeticId); // bought it, so put it on
+	DCCSave::Save(Buyer);
 	PushToClients(Key);
-	Client_Message(FString::Printf(TEXT("Bought %s. You're wearing it."), Item->Name), false);
+	Client_Message(FString::Printf(TEXT("Bought %s. You're wearing it (%s slot, on the Character tab)."), Item->Name,
+		*DCCCosmetics::SlotLabel(Item->Slot)), false);
+}
+
+bool UDCCWalletComponent::WearPiece(FName Id)
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	if (!Crawler || !Crawler->HasAuthority() || !Crawler->Inventory || !Crawler->Equipment || !DCCCosmetics::Find(Id))
+	{
+		return false;
+	}
+	for (int32 Slot = 0; Slot < int32(EDCCEquipmentSlot::MAX); ++Slot)
+	{
+		if (Crawler->Equipment->GetEquippedId(EDCCEquipmentSlot(Slot)) == Id)
+		{
+			return true; // already on
+		}
+	}
+	int32 At = Crawler->Inventory->Items.IndexOfByPredicate([Id](const FDCCInventoryItem& Row) { return Row.EquipmentItemId == Id; });
+	if (At == INDEX_NONE)
+	{
+		// Bought, but this crawler's save has no copy (an older buy, or it was dropped): the receipt brings it back.
+		Crawler->Inventory->AddGearRecord(Id);
+		At = Crawler->Inventory->Items.IndexOfByPredicate([Id](const FDCCInventoryItem& Row) { return Row.EquipmentItemId == Id; });
+	}
+	// EquipItem takes it out of the bag; whatever held the slot (a helmet, another hat) goes back in.
+	return At != INDEX_NONE && Crawler->Inventory->EquipItem(At);
 }
 
 void UDCCWalletComponent::Server_Wear_Implementation(FName CosmeticId)
@@ -626,65 +758,89 @@ void UDCCWalletComponent::Server_Wear_Implementation(FName CosmeticId)
 	{
 		return;
 	}
-	if (Item->Slot == TEXT("Head"))
+	if (!WearPiece(CosmeticId))
 	{
-		StowHeadGear();
+		Client_Message(FString::Printf(TEXT("Could not put on %s."), Item->Name), false);
+		return;
 	}
-	DCCProfile::SetWearing(Key, Item->Slot, CosmeticId);
+	if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner()))
+	{
+		DCCSave::Save(Crawler);
+	}
 	PushToClients(Key);
 	Client_Message(FString::Printf(TEXT("Wearing %s."), Item->Name), false);
 }
 
-void UDCCWalletComponent::StowHeadGear()
-{
-	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
-	if (!Crawler || !Crawler->Equipment || !Crawler->Inventory)
-	{
-		return;
-	}
-	const FName HeadId = Crawler->Equipment->GetEquippedId(EDCCEquipmentSlot::Head);
-	if (HeadId.IsNone())
-	{
-		return;
-	}
-	FDCCEquipmentDef Def;
-	const bool bFound = Crawler->Equipment->FindItem(HeadId, Def);
-	const FString Name = (bFound && !Def.DisplayName.IsEmpty()) ? Def.DisplayName.ToString() : HeadId.ToString();
-	// Unequip puts it in the bag. Adding it here first would leave two copies.
-	if (Crawler->Equipment->Unequip(EDCCEquipmentSlot::Head))
-	{
-		Client_Message(FString::Printf(TEXT("Your %s went in your bag."), *Name), true);
-	}
-}
-
 void UDCCWalletComponent::OnGearChanged(UDCCEquipmentComponent* Changed)
 {
+	RebuildVisuals();
+}
+
+void UDCCWalletComponent::EnsureCounterPieces()
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
 	const FString Key = ProfileKey();
-	if (Key.IsEmpty() || !Changed || Changed->GetEquippedId(EDCCEquipmentSlot::Head).IsNone())
+	if (!Crawler || !Crawler->HasAuthority() || Key.IsEmpty() || !Crawler->Inventory || !Crawler->Equipment)
 	{
 		return;
 	}
-	const FName Hat = DCCProfile::GetWearing(Key).FindRef(TEXT("Head"));
-	if (Hat.IsNone())
+	// Old tickets become gold, one for one (Zoe, 2026-12-05: "remove tickets").
+	const int32 Converted = DCCProfile::ConvertTicketsToGold(Key);
+	if (Converted > 0)
 	{
-		return;
+		Tell(FString::Printf(TEXT("Tickets are gone. Your %d tickets are now %d gold."), Converted, Converted));
 	}
-	DCCProfile::SetWearing(Key, TEXT("Head"), NAME_None);
-	PushToClients(Key);
-	const DCCCosmetics::FItem* Item = DCCCosmetics::Find(Hat);
-	Client_Message(FString::Printf(TEXT("Took off your %s. One thing on your head at a time."), Item ? Item->Name : TEXT("hat")), true);
+	// Every piece this player bought is on the body or in the bag. Older buys lived only on the profile.
+	const TMap<FName, FName> WasWearing = DCCProfile::GetWearing(Key);
+	TArray<FString> Moved;
+	for (const FName& Id : DCCProfile::GetCosmetics(Key))
+	{
+		const DCCCosmetics::FItem* Item = DCCCosmetics::Find(Id);
+		if (!Item)
+		{
+			continue; // the spray can, booth guns: not catalogue pieces
+		}
+		bool bHas = Crawler->Inventory->Items.ContainsByPredicate([Id](const FDCCInventoryItem& Row) { return Row.EquipmentItemId == Id; });
+		for (int32 Slot = 0; !bHas && Slot < int32(EDCCEquipmentSlot::MAX); ++Slot)
+		{
+			bHas = Crawler->Equipment->GetEquippedId(EDCCEquipmentSlot(Slot)) == Id;
+		}
+		if (bHas)
+		{
+			continue;
+		}
+		Crawler->Inventory->AddGearRecord(Id);
+		Moved.Add(Item->Name);
+		// It was on before the move: put it on again, unless that slot already holds something.
+		if (WasWearing.FindRef(Item->Slot) == Id && Crawler->Equipment->GetEquippedId(DCCCosmetics::EquipSlotFor(Item->Slot)).IsNone())
+		{
+			WearPiece(Id);
+		}
+	}
+	if (!Moved.IsEmpty())
+	{
+		DCCSave::Save(Crawler);
+		Tell(FString::Printf(TEXT("Prize Counter items are gear now. In your bag or on you: %s. Wear them from the Character tab."),
+			*FString::Join(Moved, TEXT(", "))));
+	}
+	Tickets = DCCProfile::GetTickets(Key);
 }
 
 void UDCCWalletComponent::Server_TakeOff_Implementation(FName Slot)
 {
 	const FString Key = ProfileKey();
-	if (Key.IsEmpty())
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	if (Key.IsEmpty() || !Crawler || !Crawler->Equipment)
 	{
 		return;
 	}
-	DCCProfile::SetWearing(Key, Slot, NAME_None);
+	// Into the bag, like taking off any gear.
+	if (Crawler->Equipment->Unequip(DCCCosmetics::EquipSlotFor(Slot)))
+	{
+		DCCSave::Save(Crawler);
+	}
 	PushToClients(Key);
-	Client_Message(FString::Printf(TEXT("Took off your %s."), *DCCCosmetics::SlotLabel(Slot).ToLower()), false);
+	Client_Message(FString::Printf(TEXT("Took off your %s. It is in your bag."), *DCCCosmetics::SlotLabel(Slot).ToLower()), false);
 }
 
 void UDCCWalletComponent::Server_SetMineLamp_Implementation(bool bOn)
@@ -750,7 +906,7 @@ void UDCCWalletComponent::AwardTickets(APlayerState* PlayerState, int32 Amount, 
 		return;
 	}
 	const int32 Balance = DCCProfile::AddTickets(Key, Amount);
-	const FString Line = FString::Printf(TEXT("+%d tickets: %s"), Amount, *Why);
+	const FString Line = FString::Printf(TEXT("+%d gold: %s"), Amount, *Why);
 	if (APawn* Pawn = PlayerState->GetPawn())
 	{
 		if (UDCCWalletComponent* Wallet = Pawn->FindComponentByClass<UDCCWalletComponent>())
@@ -769,7 +925,12 @@ void UDCCWalletComponent::AwardTickets(APlayerState* PlayerState, int32 Amount, 
 			Rover->Client_RallyNote(Line);
 		}
 	}
-	UE_LOG(LogTemp, Log, TEXT("[DCC Tickets] %s +%d (%s) = %d"), *Key, Amount, *Why, Balance);
+	UE_LOG(LogTemp, Log, TEXT("[DCC Gold] %s +%d (%s) = %d"), *Key, Amount, *Why, Balance);
+}
+
+void UDCCWalletComponent::Client_PlayMovie_Implementation(const FString& Name)
+{
+	ADCCMoviePlayer::Play(GetWorld(), Name);
 }
 
 void UDCCWalletComponent::Client_Message_Implementation(const FString& Message, bool bNotice)
@@ -803,8 +964,102 @@ void UDCCWalletComponent::ApplyOutfit(const TArray<FName>& CosmeticIds)
 	RebuildVisuals();
 }
 
+bool UDCCWalletComponent::GrantSuitIfEarned(const FString& Key)
+{
+	// Hiss's quest (2026-12-04): reach Fame SuitFame and the Boythrob outfit is yours. Granted, not worn: the shop's
+	// Outfit tile and Hiss both say so.
+	if (Key.IsEmpty() || !GetOwner() || !GetOwner()->HasAuthority())
+	{
+		return false;
+	}
+	const int32 SavedFame = FMath::RoundToInt(DCCProfile::GetForKey(Key, TEXT("Audience"), TEXT("FameLevel"), 0.0f));
+	if (SavedFame >= 10)
+	{
+		GrantSkin(DCCCosmetics::ScottKenLook); // Scott only (GrantSkin checks): a fan favourite at Fame 10
+	}
+	if (DCCProfile::GetCosmetics(Key).Contains(DCCCosmetics::BoythrobLook) || SavedFame < DCCCosmetics::SuitFame)
+	{
+		return false;
+	}
+	DCCProfile::GrantCosmetic(Key, DCCCosmetics::BoythrobLook);
+	Owned = DCCProfile::GetCosmetics(Key);
+	if (const ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner()); Crawler && Crawler->bSaveLoaded && !Crawler->bSaveHeld)
+	{
+		EnsureCounterPieces(); // into the bag now
+	}
+	Client_Message(FString::Printf(TEXT("FAME %d. Hiss kept his word: the Boythrob outfit is yours. Put it on from the Tab menu's SKINS page."), DCCCosmetics::SuitFame), false);
+	return true;
+}
+
+bool UDCCWalletComponent::GrantSkin(FName SkinId)
+{
+	const FString Key = ProfileKey();
+	const DCCCosmetics::FSkinInfo* Skin = DCCCosmetics::FindSkin(SkinId);
+	const DCCCosmetics::FItem* Item = DCCCosmetics::Find(SkinId);
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const FString Name = Pawn && Pawn->GetPlayerState() ? Pawn->GetPlayerState()->GetPlayerName() : FString();
+	if (Key.IsEmpty() || !Skin || !Item || !GetOwner()->HasAuthority() || !DCCCosmetics::SkinFor(*Skin, Name)
+		|| DCCProfile::GetCosmetics(Key).Contains(SkinId))
+	{
+		return false;
+	}
+	DCCProfile::GrantCosmetic(Key, SkinId);
+	Owned = DCCProfile::GetCosmetics(Key);
+	if (const ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner()); Crawler && Crawler->bSaveLoaded && !Crawler->bSaveHeld)
+	{
+		EnsureCounterPieces();
+	}
+	Client_Message(FString::Printf(TEXT("NEW SKIN: %s. Put it on from the Tab menu's SKINS page."), Item->Name), false);
+	UE_LOG(LogTemp, Log, TEXT("[DCC Skins] %s earned %s"), *Key, *SkinId.ToString());
+	return true;
+}
+
+USkeletalMesh* UDCCWalletComponent::LookMesh(FName LookId) const
+{
+	// Every skin's body (DCCCosmetics::Skins); the Boythrob outfit is each band member's own.
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	const FString Name = Pawn && Pawn->GetPlayerState() ? Pawn->GetPlayerState()->GetPlayerName() : FString();
+	const FString Path = DCCCosmetics::SkinMeshPath(LookId, Name);
+	return Path.IsEmpty() ? nullptr : LoadObject<USkeletalMesh>(nullptr, *Path);
+}
+
+void UDCCWalletComponent::ApplyLook()
+{
+	ACharacter* Body = Cast<ACharacter>(GetOwner());
+	USkeletalMeshComponent* Mesh = Body ? Body->GetMesh() : nullptr;
+	if (!Mesh)
+	{
+		return;
+	}
+	const FName LookId = DCCCosmetics::Find(WornIn(DCCCosmetics::Look)) ? WornIn(DCCCosmetics::Look) : NAME_None;
+	USkeletalMesh* Want = LookId.IsNone() ? nullptr : LookMesh(LookId);
+	if (Want)
+	{
+		if (Mesh->GetSkeletalMeshAsset() != Want)
+		{
+			if (Mesh->GetSkeletalMeshAsset() != LookSwapped.Get())
+			{
+				OwnMesh = Mesh->GetSkeletalMeshAsset(); // the crawler's own body (or a new one set since), to put back
+			}
+			Mesh->SetSkeletalMeshAsset(Want);
+			DCCRetarget::EnsureForMesh(Mesh);
+		}
+		LookSwapped = Want;
+	}
+	else if (LookSwapped.IsValid())
+	{
+		if (Mesh->GetSkeletalMeshAsset() == LookSwapped.Get() && OwnMesh.IsValid())
+		{
+			Mesh->SetSkeletalMeshAsset(OwnMesh.Get());
+			DCCRetarget::EnsureForMesh(Mesh);
+		}
+		LookSwapped = nullptr;
+	}
+}
+
 void UDCCWalletComponent::RebuildVisuals()
 {
+	ApplyLook();
 	for (FLivePart& Live : LiveParts)
 	{
 		if (UStaticMeshComponent* Part = Live.Component.Get())
@@ -821,7 +1076,20 @@ void UDCCWalletComponent::RebuildVisuals()
 	}
 
 	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	for (const FDCCWornCosmetic& Entry : Worn)
+	// What to draw: bodies dressed by hand (Worn), then the counter pieces in the equipment slots, one per slot.
+	TArray<FDCCWornCosmetic> Drawn = Worn;
+	if (const ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Owner); Crawler && Crawler->Equipment)
+	{
+		for (const FDCCEquippedItem& Gear : Crawler->Equipment->Equipped)
+		{
+			const DCCCosmetics::FItem* Piece = DCCCosmetics::Find(Gear.ItemId);
+			if (Piece && !Drawn.ContainsByPredicate([Piece](const FDCCWornCosmetic& W) { return W.Slot == Piece->Slot; }))
+			{
+				Drawn.Add({ Piece->Slot, Gear.ItemId });
+			}
+		}
+	}
+	for (const FDCCWornCosmetic& Entry : Drawn)
 	{
 		const DCCCosmetics::FItem* Item = DCCCosmetics::Find(Entry.Id);
 		if (!Item)
@@ -851,13 +1119,18 @@ void UDCCWalletComponent::RebuildVisuals()
 			LiveParts.Add({ Component, Part, Item->Anchor, Item->Slot == DCCCosmetics::Aura, FName(*(FString(TEXT("Cosmetic.")) + Entry.Id.ToString())) });
 		}
 	}
-	SetComponentTickEnabled(!LiveParts.IsEmpty());
+	// A worn look keeps ticking: something else (a respawn, the crawler's own look) may put the old body back.
+	SetComponentTickEnabled(!LiveParts.IsEmpty() || LookSwapped.IsValid());
 	UpdateVisuals();
 }
 
 void UDCCWalletComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+	if (LookSwapped.IsValid())
+	{
+		ApplyLook();
+	}
 	UpdateVisuals();
 }
 
@@ -880,6 +1153,7 @@ void UDCCWalletComponent::RefreshBounties()
 	{
 		return;
 	}
+	Tickets = DCCProfile::GetTickets(Key); // the gold balance, for the HUD and the counter (gold moves everywhere)
 	// Shipped voice lines (DCCVoiceCredits above). A visitor only once their profile has merged here, so the payment
 	// cannot be overwritten by the copy their PC brings.
 	if (const APawn* Pawn = Cast<APawn>(GetOwner()); Pawn && (Pawn->IsLocallyControlled() || bProfileSent))
@@ -901,7 +1175,7 @@ void UDCCWalletComponent::RefreshBounties()
 		{
 			if (New & (1 << i))
 			{
-				Tell(FString::Printf(TEXT("Bounty done: %s (+%d tickets). Claim it at the Prize Counter, BOUNTIES tab."), All[i].Name, All[i].Reward));
+				Tell(FString::Printf(TEXT("Bounty done: %s (+%d gold). Claim it at the Prize Counter, BOUNTIES tab."), All[i].Name, All[i].Reward));
 				if (ADCCCharacterBase* Owner = Cast<ADCCCharacterBase>(GetOwner()))
 				{
 					Owner->ReactTo(DCCReactions::MomentWin, false);
@@ -1161,12 +1435,12 @@ void UDCCWalletComponent::Server_BuySupply_Implementation(FName ItemId)
 	}
 	if (!DCCProfile::SpendTickets(Key, Price))
 	{
-		Client_Message(FString::Printf(TEXT("%s is %d tickets. Not enough."), Item->Name, Price), true);
+		Client_Message(FString::Printf(TEXT("%s is %d gold. Not enough."), Item->Name, Price), true);
 		return;
 	}
 	Tickets = DCCProfile::GetTickets(Key);
 	Climb->GiveItem(Crawler, ItemId, true);
-	Client_Message(FString::Printf(TEXT("Bought: %s (-%d tickets). %s"), Item->Name, Price, Item->Blurb), false);
+	Client_Message(FString::Printf(TEXT("Bought: %s (-%d gold). %s"), Item->Name, Price, Item->Blurb), false);
 }
 
 void UDCCWalletComponent::Server_CageVote_Implementation(bool bUp)
@@ -1202,6 +1476,20 @@ void UDCCWalletComponent::Server_MineTalk_Implementation(uint8 Choice)
 	for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It; ++It)
 	{
 		It->MineTalk(Crawler, Choice);
+		break;
+	}
+}
+
+void UDCCWalletComponent::Server_TownTalk_Implementation(ADCCFortTinerNPC* Who, uint8 Choice)
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	if (!Crawler || !Who || (Choice != 1 && Choice != 2) || !DCCIntegrity::Allow(Crawler, TEXT("TownTalk"), 2.0f, 4.0f))
+	{
+		return;
+	}
+	for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It; ++It)
+	{
+		It->TownTalk(Crawler, Who, Choice);
 		break;
 	}
 }
@@ -1300,7 +1588,7 @@ void UDCCWalletComponent::DoSummon(uint8 Tube, bool bFree)
 		}
 		else if (!DCCProfile::SpendTickets(Key, DCCSummons::Price))
 		{
-			Client_Message(FString::Printf(TEXT("A summon costs %d tickets. You have %d."), DCCSummons::Price, DCCProfile::GetTickets(Key)), false);
+			Client_Message(FString::Printf(TEXT("A summon costs %d gold. You have %d."), DCCSummons::Price, DCCProfile::GetTickets(Key)), false);
 			return;
 		}
 	}
@@ -1368,6 +1656,16 @@ void UDCCWalletComponent::Server_SkipIntro_Implementation()
 	for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It && Who; ++It)
 	{
 		It->VoteSkipIntro(Who);
+	}
+}
+
+void UDCCWalletComponent::Server_IntroReady_Implementation()
+{
+	const APawn* Pawn = Cast<APawn>(GetOwner());
+	APlayerState* Who = Pawn ? Pawn->GetPlayerState() : nullptr;
+	for (TActorIterator<ADCCArcadeClimb> It(GetWorld()); It && Who; ++It)
+	{
+		It->IntroReady(Who);
 	}
 }
 
@@ -1457,7 +1755,7 @@ void UDCCWalletComponent::DoSummonTen(uint8 Tube, bool bFree)
 		}
 		else if (!DCCProfile::SpendTickets(Key, DCCSummons::TenPrice))
 		{
-			Client_Message(FString::Printf(TEXT("A ten-pull costs %d tickets. You have %d."), DCCSummons::TenPrice, DCCProfile::GetTickets(Key)), false);
+			Client_Message(FString::Printf(TEXT("A ten-pull costs %d gold. You have %d."), DCCSummons::TenPrice, DCCProfile::GetTickets(Key)), false);
 			return;
 		}
 	}
@@ -1478,7 +1776,7 @@ void UDCCWalletComponent::DoSummonTen(uint8 Tube, bool bFree)
 		bRare |= Pulls.Last().Tier >= 1;
 	}
 	// The guarantee: if nothing came up Rare or better, the last one is rerolled until it does.
-	for (int32 Try = 0; !bRare && Try < 60; ++Try)
+	for (int32 Try = 0; !bRare && Try < 400; ++Try)
 	{
 		Pulls[9] = DCCSummons::Roll(Tiers, Key, Table);
 		bRare = Pulls[9].Tier >= 1;
@@ -1503,7 +1801,7 @@ void UDCCWalletComponent::DoSummonTen(uint8 Tube, bool bFree)
 	Client_SummonTen(TenFriends, TenTiers, TenVariants, TenWeapons, Free);
 	const FString Notice = bFromFree
 		? FString::Printf(TEXT("%s used 10 free pulls at F.I.A.T. Ten friends are crammed in the tube, waiting to hear who gets to stay."), *Key)
-		: FString::Printf(TEXT("%s fed F.I.A.T. %d tickets at once. Ten friends are crammed in the tube, waiting to hear who gets to stay."), *Key, DCCSummons::TenPrice);
+		: FString::Printf(TEXT("%s fed F.I.A.T. %d gold at once. Ten friends are crammed in the tube, waiting to hear who gets to stay."), *Key, DCCSummons::TenPrice);
 	ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(Notice));
 }
 

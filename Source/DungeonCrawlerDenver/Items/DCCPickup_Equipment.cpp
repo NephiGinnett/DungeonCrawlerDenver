@@ -1,4 +1,6 @@
 #include "Items/DCCPickup_Equipment.h"
+#include "Arcade/DCCCosmetics.h"
+#include "Equipment/DCCEquipmentComponent.h"
 
 #include "Equipment/DCCEquipmentTypes.h"
 #include "Components/StaticMeshComponent.h"
@@ -33,7 +35,17 @@ void ADCCPickup_Equipment::BeginPlay()
 	}
 
 	static const FString Context(TEXT("ADCCPickup_Equipment::BeginPlay"));
-	const FDCCEquipmentDef* Row = EquipmentTable->FindRow<FDCCEquipmentDef>(EquipmentItemId, Context);
+	const FDCCEquipmentDef* TableRow = EquipmentTable->FindRow<FDCCEquipmentDef>(EquipmentItemId, Context, false);
+	FDCCEquipmentDef Filled;
+	if (TableRow)
+	{
+		Filled = *TableRow;
+		Filled.ItemId = EquipmentItemId;
+		UDCCEquipmentComponent::FillPlaceholderMesh(Filled);
+	}
+	// A Prize Counter piece on the floor (2026-12-05) has no table row; it keeps the pickup's default mesh.
+	const bool bCounterPiece = !TableRow && DCCCosmetics::ToEquipmentDef(EquipmentItemId, Filled);
+	const FDCCEquipmentDef* Row = (TableRow || bCounterPiece) ? &Filled : nullptr;
 	if (!Row)
 	{
 		UE_LOG(LogTemp, Warning, TEXT("ADCCPickup_Equipment: '%s' is not a row in DT_DCCEquipment."),

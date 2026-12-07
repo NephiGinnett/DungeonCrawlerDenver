@@ -142,9 +142,19 @@ namespace DCCItemToast
 		}
 		if (Def.ResistanceLevel != EDCCResistanceLevel::Normal)
 		{
-			Out.Add(FString::Printf(TEXT("%s: %s"),
-				*UEnum::GetDisplayValueAsText(Def.ResistanceDamageType).ToString(),
-				*UEnum::GetDisplayValueAsText(Def.ResistanceLevel).ToString()));
+			FString Types = UEnum::GetDisplayValueAsText(Def.ResistanceDamageType).ToString();
+			for (const EDCCDamageType Also : Def.AlsoResists)
+			{
+				if (Also != Def.ResistanceDamageType)
+				{
+					Types += TEXT(", ") + UEnum::GetDisplayValueAsText(Also).ToString();
+				}
+			}
+			Out.Add(FString::Printf(TEXT("%s: %s"), *UEnum::GetDisplayValueAsText(Def.ResistanceLevel).ToString(), *Types));
+		}
+		if (Def.bGrantsFlight)
+		{
+			Out.Add(TEXT("Lets you fly (belt slot)"));
 		}
 		if (Def.bIsCursed)
 		{

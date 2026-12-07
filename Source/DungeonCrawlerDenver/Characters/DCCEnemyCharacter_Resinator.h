@@ -46,6 +46,10 @@ public:
 	float BreakFraction = 0.30f;
 	/** The big one. */
 	bool bBossGolem = false;
+	/** The original body (2026-12-07, Zoe: "the original version of the resinator that you had made, before he had his new
+	 *  models. He was like a handsome golem"): engine shapes at 2.4x with the hard hat and the platinum, never the Meshy or
+	 *  rigged models, and none of the boss's burrows or sweeps (it fights as a golem: wanders a little, swings, throws rock). */
+	bool bClassicBody = false;
 
 	/** Short names for the HUD's intel line and the arena's messages. */
 	static const TCHAR* DamageTypeName(EDCCDamageType Type);
@@ -86,6 +90,8 @@ public:
 	static constexpr float StrikeSweep = 0.45f;
 	static constexpr float StrikeRecover = 0.9f;
 	static constexpr float StrikeReach = 900.0f;
+	/** A sweep, swipe or throw is winding up or swinging right now (the rivals use it to back off). */
+	bool IsWindingUp() const;
 	/** Its body, not its capsule: the nearest point of HitBox (the model's bounds, a little inside the spikes). */
 	virtual float DistanceToBody(const FVector& From) const override;
 	/** A box the shape of the body: aimed shots and the crosshair hit it anywhere (it blocks only Visibility traces). Sized
@@ -232,6 +238,16 @@ class DUNGEONCRAWLERDENVER_API ADCCEnemyCharacter_Resinator : public ADCCEnemyCh
 
 public:
 	ADCCEnemyCharacter_Resinator();
+};
+
+/** The hidden boss (Arcade/DCCMountainGrotto.cpp): the Resinator as first cast, in his original body. */
+UCLASS()
+class DUNGEONCRAWLERDENVER_API ADCCEnemyCharacter_PilotResinator : public ADCCEnemyCharacter_RedGolem
+{
+	GENERATED_BODY()
+
+public:
+	ADCCEnemyCharacter_PilotResinator();
 };
 
 

@@ -43,6 +43,9 @@ namespace DCCSave
 	/** Every crawler with a save here, the five and Zoe, and the saved crawl. Then everyone goes to the Den, fresh. */
 	int32 ResetAll(UWorld* World);
 
+	/** True if this crawler has a save on this machine. */
+	bool HasSave(const FString& Key);
+
 	/** "CJ", or the player's name when no crawler identity is set. Empty for non-players. */
 	FString SaveKeyFor(const ADCCCharacterBase* Crawler);
 }

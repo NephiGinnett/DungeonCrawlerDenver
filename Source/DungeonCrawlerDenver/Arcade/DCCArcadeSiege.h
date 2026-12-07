@@ -64,6 +64,8 @@ public:
 	ADCCArcadeSiege();
 
 	virtual FName GetGameId() const override { return TEXT("Siege"); }
+	/** The wall is ours: chat must not cheer it down (DCCAudience). */
+	virtual bool BossBarIsEnemy() const override { return false; }
 	virtual bool ShowsSpellBelt() const override { return true; }
 	virtual bool KeepsStatusPanel() const override { return true; }
 	virtual FString GetTip() const override;

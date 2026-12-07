@@ -24,18 +24,36 @@ namespace
 void UDCCRoundOverWidget::Vote(bool bPlayAgain)
 {
 	MyVote = bPlayAgain ? 1 : 2;
+	bVoteOwed = !SendVote();
+}
+
+bool UDCCRoundOverWidget::SendVote()
+{
+	const bool bPlayAgain = MyVote == 1;
 	const APlayerController* PC = GetOwningPlayer();
 	if (const ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr)
 	{
 		if (Crawler->Wallet)
 		{
 			Crawler->Wallet->Server_ArcadeVote(bPlayAgain);
+			return true;
 		}
 	}
 	else if (ADCCRover* Rover = PC ? Cast<ADCCRover>(PC->GetPawn()) : nullptr)
 	{
 		// Driving (Repo Rally, Neon Mile): the vote leaves from the car (2026-11-13: it was being dropped).
 		Rover->Server_ArcadeVote(bPlayAgain);
+		return true;
+	}
+	return false;
+}
+
+void UDCCRoundOverWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+	if (bVoteOwed && MyVote != 0)
+	{
+		bVoteOwed = !SendVote();
 	}
 }
 

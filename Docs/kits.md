@@ -80,6 +80,77 @@ Things learned on the tour:
 - The first load of a set compiles its shaders (minutes, once per machine). One first load of the Saloon crashed
   in the engine's own cache threads; the retry was fine.
 
+## Every other pack map, toured 2026-12-05
+
+Zoe: "I don't mind if we copy any layouts" (2026-12-05). All 50 remaining sample maps were loaded as sets on the bench
+and filmed (`Saved/TestShots/tour_<Name>/`, and one video, `Saved/TestShots/map_tour_2026-12-05.mp4`). The names
+below are not `DCCSets.cpp` aliases yet: load one with its path, `DCC.Set /Game/... sky 3`, and give it an alias when
+a game starts using it. Sizes are the loaded bounds; a landscape map's bounds run to its whole terrain.
+
+**Best picks:** `Diner`, `BeachHouse` and `UndergroundSciFi` for Dead Air; `Forge` for the mountain mine's lava levels;
+`ResearchRoomA` for a Gate Run lab; `Jungle`, `HiddenShrine` and `Tropical` as Ring stages; `Villa` and `Tropical` as
+Safe Rooms; `SynthWorld` and `Cyberpunk` for Neon Mile; `SoulSlum` and `ThaiMarket` for Repo Rally districts;
+`EgyptTemple` and `Sewer` as DCD dungeon floors.
+
+Caveats: most insides are dark without the map's own sun (the tour strips it), so give a set light or keep its sun.
+Several maps still show the grey checker on some walls (missing materials: `CaveCamp`, `ModernHouse`, `Geothermal`,
+`SoulCave`, `UndergroundSciFi`, `StarterMap1`). Over ~5000 actors (`DesertTemple`, `MapsDemo`, `SciFiCity`,
+`SubwayTunnels`, `SynthCity`) test the frame rate first. `Geothermal` crashed the graphics driver once on its first
+load; the retry was fine.
+
+| Name | Map | What it really is | Size (m) | Use it for |
+|---|---|---|---|---|
+| `Brutalist` | `Abandonned_Brutalist/Level/L_abandonned_Brutalist` | overgrown concrete ruin: terraces, courtyards, an autumn tree | 186 x 292 x 50 | Gate Run "ruins" theme; a Ring outdoor stage on the top terrace |
+| `AlienCave` | `Alien_Cave_biome/Level/L_alien_cave` | a chunk of purple-lit alien rock, dark inside | 89 x 84 x 56 | Zophie's lair; a Gate Run cave room |
+| `Monolith` | `Alien_Portal/Level/L_monolith` | a dark rocky field with one glowing black monolith | 103 x 268 x 33 | Dead Air at night; too dark and empty to carry a game alone |
+| `Ancient` | `Ancient_civilization/Level/L_Ancient_civilization_level` | a canyon with red ancient machine rings and walkways | 504 x 557 x 106 | Gate Run "lost civilisation" floor; a boss approach |
+| `BeachHouse` | `Beach_house/L_level_showcase/L_showcase_level` | a wooden house on a tropical beach, palms, fire in the hearth, **6 working doors** | 75 x 70 x 25 | **Dead Air**: a haunted beach house; a Safe Room "vacation" |
+| `CaveCamp` | `Cave_Camp/Levels/L_showcase` | turquoise cave pool under a hill; some walls draw the grey checker (missing material) | 172 x 172 x 39 | Pieces (already used in Room 01); the pool as a Fourteener rest stop |
+| `CaveBiome` | `Cave_Camp/Levels/L_biome` | pine forest landscape with a trail and a lake (15 actors: landscape + foliage) | 296 x 347 x 54 | Fourteener's lower trail; a Repo Rally country road |
+| `Cyberpunk` | `Cyberpunk_City/Level/L_Cyberpunk_city` | a canyon of tall lit towers, neon, **15 working doors**; dark at street level | 632 x 216 x 277 | **Neon Mile** / Repo Rally night city; a Gate Run city floor |
+| `DamCity` | `Dam_city/Level/L_dam_city` | a giant dam with saucer-shaped buildings over a red canyon | 453 x 434 x 411 | A Fourteener-style climb up the dam face; Gate Run spectacle floor |
+| `DamCityNight` | `Dam_city/Level/L_dam_city_night` | the same at night | same | The same, for a night run |
+| `DesertTemple` | `Desert_Temple_Kit/Level/L_Desert_temple` | red rock canyon with a ruined stone temple gate (9190 actors: heavy) | 207 x 326 x 176 | Gate Run desert theme (heavy; test frame rate first) |
+| `DesertCave` | `Desert_cave/Level/L_showcase_map` | open desert with mesas and two pyramids | 504 x 523 x 77 | A desert Repo Rally; backdrop. Inside views wash out white (fog) |
+| `Diner` | `Diner/Level/L_Showcase_level` | **a neon 1950s diner** in a night parking lot ringed by pines, 2 doors | 504 x 504 x 11 | **Dead Air: the diner**; a Safe Room diner; a Repo Rally stop |
+| `EgyptTemple` | `Egyptian_Temple_kit/Levels/L_Egyptian_temple` | a compact stone tomb: dark halls, stairs, purple-lit pools | 88 x 111 x 25 | **A DCD dungeon floor** (tomb crawl); Gate Run rooms |
+| `EvilPlanet` | `Evil_planet/Level/L_Evil_planet` | a huge dark industrial wasteland with spires | 1500 x 1029 x 244 | Too big whole; the World Dungeon's deep floors, a boss approach backdrop |
+| `HiddenShrine` | `Hidden_shrine/Level/L_hidden_shrine` | a shrine on a rock island under red blossom trees, lanterns; dark from inside | 172 x 250 x 60 | A Ring outdoor stage; Gate Run "shrine" theme |
+| `HiddenTemple` | `Hidden_temple/Level/L_hidden_temple` | a sandstone temple carved into a rock stack over turquoise water; dark inside | 306 x 417 x 173 | Gate Run temple theme; a Fourteener-style climb up the rock |
+| `IceStation` | `Ice_Station/Level/L_showcase_level` | a huge snowfield and ice shelf in white fog, 4 doors | 2442 x 547 x 104 | Too big whole; the Fourteener's summit snowfield as a backdrop. The pack's pieces are the interior kit we already use |
+| `Jungle` | `Jungle_Ruins_Kit/Level/L_Jungle_showcase` | a jungle island with a ring of white temple ruins in the middle, water all round | 273 x 289 x 138 | **A Ring outdoor stage** (the temple ring); Gate Run jungle theme |
+| `Kingdom` | `Kingdom_Capital/Levels/L_showcase_map` | a giant river valley landscape (the tour camera could not find an inside) | 652 x 721 x 303 | Too big whole; a backdrop |
+| `Forge` | `Legendary_Forge/Maps/L_showcase_forge` | **dark brick dungeon halls with lava running in channels** | 309 x 183 x 135 | **The mountain mine's lower levels** (lava, Ore Vein); a DCD dungeon floor |
+| `MapsDemo` | `Maps/Demonstration` | a lab and factory interior full of machines, 9 doors (10921 actors: very heavy) | 254 x 106 x 40 | Gate Run machine room, if the frame rate holds; else pieces |
+| `MedievalRuins` | `Medieval_ruins/Levels/L_showcase_level` | forested hills with scattered ruins (landscape) | 493 x 360 x 87 | Gate Run outdoor floor; mostly landscape, few rooms |
+| `Megastructure` | `Megastructure_Scifi_World/Level/L_Showcase_level` | a vast dark sci-fi girder structure hanging in space | 561 x 543 x 288 | Gate Run spectacle floor; "between floors" in the World Dungeon |
+| `ModernHouse` | `Modern_House_V1/Maps/Demo` | a small dark house, 9 doors, walls still in grey checker (missing materials) | 24 x 25 x 4 | Dead Air small house, once its materials are fixed |
+| `Villa` | `Modern_villa_kit/Level/L_modern_villa_showcase` | a modern villa with a pool and palms, 7 doors | 42 x 44 x 12 | **A Safe Room for rich crawlers**; a Primetime "away" set; Dead Air luxury haunt |
+| `SubwayTunnels` | `ModularSubwayTunnels/maps/Metro` | a long curved subway tube with lights, 35 doors (7071 actors) | 137 x 290 x 53 | Gate Run "under Denver" (with `Metro`); Repo Rally tunnel |
+| `Sewer` | `Modular_Sewer_Kit/Levels/L_sewer_showcase_map` | modular sewer tunnels, very dark (3714 actors) | 163 x 144 x 39 | **A DCD dungeon floor: the sewers**; Dead Air |
+| `Planet385` | `Planet385CY/Levels/L_Showcase` | a craggy alien rock island with a dead tree | 196 x 157 x 116 | Gate Run alien theme; a Ring stage on another world |
+| `WhiteDesert` | `SF_White_desert/Level/L_showcase_level` | a pale salt desert with rusted tanks and red-stained rock | 224 x 340 x 69 | Gate Run wasteland; a Repo Rally desert scrapyard |
+| `Geothermal` | `SF_geothermal_city/Level/L_geothermal_city` | a rocky geothermal valley with a circular town, 25 doors; some ground still grey checker. It crashed the graphics driver once while loading | 556 x 1126 x 84 | Too big whole; Gate Run outdoor floor if it loads reliably |
+| `ParagonSample` | `SampleMap/ParagonSample` | a sandy savanna with twisted trees and a ruined arch | 143 x 140 x 48 | A Ring outdoor stage; Gate Run outdoor room |
+| `ResearchRoomA` | `SciFiWorld/Maps/SciFiCreaturesResearchRoomA` | **a finished, bright sci-fi lab**: creatures in glowing tanks, desks, a portal | 31 x 21 x 5 | **A Gate Run sci-fi room** or boss lab; Dead Air "the lab"; a Primetime away set |
+| `SciFiCliff` | `SciFi_Cliff/Level/l_showcase_map_Scifi_cliff` | a dark sci-fi base dug into a cliff | 704 x 206 x 205 | Gate Run approach; backdrop. Very dark inside |
+| `ValleyVillage` | `Sci_FI_Valley_Village/Level/L_showcase_level` | a red-rock canyon village of terraces, 14 doors | 839 x 795 x 124 | Too big whole; Gate Run canyon floor in pieces |
+| `SciFiCity` | `Sci_Fi_city/Maps/L_showcase_map` | an enormous sci-fi city of copper towers and domes, 58 doors (10358 actors: very heavy) | 977 x 1552 x 277 | Too big whole; a skyline backdrop |
+| `SoulCave` | `SoulCave/Maps/LV_Soul_Cave` | a big brown rock cave with a lit interior; some walls grey (missing materials) | 222 x 214 x 79 | The mountain's cave mouths (already used as pieces); a DCD cave floor |
+| `SoulSlum` | `SoulCity/Maps/LV_Soul_Slum` | a hazy slum of shacks stacked up a hillside, lit windows | 1195 x 397 x 210 | **Repo Rally**: a shanty district; Gate Run city floor; backdrop |
+| `StarterMap1` | `StarterBundle/CollectionMaps/Map1` | a sci-fi pod in checker (inside views blew out white) | 115 x 95 x 38 | Pieces only |
+| `SciFiInterior2` | `StarterBundle/ModularSci_Int/Maps/SciFi_INT_EX2` | dark blue sci-fi corridors and rooms | 21 x 51 x 5 | Gate Run sci-fi corridors (pairs with `HallwayA`) |
+| `SciFiInterior3` | `StarterBundle/ModularSci_Int/Maps/SciFi_INT_EX3` | the same corridors, lit blue | 21 x 51 x 5 | Gate Run sci-fi corridors, the lit version |
+| `HallwayE` | `StarterBundle/ModularScifiHallways/Maps/SciFi_Example_E_Ext` | a cross of clean sci-fi halls, 5 doors | 31 x 35 x 5 | Gate Run sci-fi hub room |
+| `SunTemple` | `Sun_Temple_Kit/Levels/L_Sun_temple_showcase` | a long pale stone temple hall with a sun disc, open to the sky | 322 x 89 x 79 | Gate Run temple boss room; the pieces we already use for the Throne |
+| `SynthWorld` | `Synthwave_World/Level/L_Synthwave_world` | **a synthwave city**: purple towers, a neon grid floor, a stars-and-water plaza | 765 x 2055 x 431 | **Neon Mile**; Repo Rally's vaporwave city (already built from these packs) |
+| `SynthCity` | `Synthwave_city/Level/L_showcase_synthwave_city` | a neon city of glowing towers under a giant red sunset, 8777 actors | 4447 x 3780 x 70 | Too big whole; Neon Mile skyline backdrop |
+| `SynthCreator7` | `Synthwave_creator/Level/L_Synthwave_world_07` | a purple synthwave lake with palms and grid mountains | 1829 x 1800 x 57 | A Den window view; Neon Mile's horizon |
+| `ThaiMarket` | `Thai_Market/Level/L_Thai_market` | a market town of stalls and lanes, 34 doors (fog washes the inside views) | 521 x 310 x 23 | **Repo Rally**: a market district; Dead Air night market |
+| `Tropical` | `Tropcial_Island_Biome/Level/L_showcase_level` | a sunny palm island with a turquoise pool and sand | 117 x 205 x 17 | **A Safe Room getaway**; a Ring beach stage |
+| `UndergroundSciFi` | `UndergroundSciFi/Maps/UndergroundSciFi_Demo` | an underground bunker: rooms, mesh walls, 23 doors; some walls grey checker | 78 x 45 x 15 | **Dead Air: the bunker**; a DCD dungeon floor |
+| `Viking` | `Viking_village/Levels/L_viking_village` | a viking village of turf-roof longhouses by a lake in a pine forest, 27 doors | 504 x 623 x 43 | Gate Run village theme; a Ring outdoor stage; Dead Air in the woods |
+
 ## The piece kits and their grids
 
 | Pack | Floor grid | Wall pieces (L x T x H cm) | Notes |

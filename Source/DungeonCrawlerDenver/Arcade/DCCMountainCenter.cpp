@@ -34,6 +34,7 @@
 #include "Arcade/DCCAudience.h"
 #include "Arcade/DCCFireworks.h"
 #include "Arcade/DCCWalletComponent.h"
+#include "Arcade/DCCCosmetics.h"
 #include "Camera/CameraComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Engine/TextRenderActor.h"
@@ -54,6 +55,9 @@
 #include "Items/DCCInventoryComponent.h"
 #include "Session/DCCStarterKits.h"
 #include "Stats/DCCStatsComponent.h"
+
+// Which way the Meshy skeleton miner faces once imported (its legs should point out into the cavern, +X).
+static constexpr float MinerSkeletonYaw = -90.0f;
 
 namespace DCCCage { bool Seated(const ADCCCharacterBase* Body); } // DCCMountainMine.cpp
 
@@ -370,9 +374,17 @@ void ADCCArcadeClimb::BuildCenter()
 	CenterThreshold[0] = Block(C + FVector(0, -H - 40.0f, 6), FVector(HallHalf * 2 - 60.0f, 40, 10), FLinearColor(3.0f, 1.9f, 0.5f), 0.0f, false);
 	CenterThreshold[1] = Block(C + FVector(0, -H - 40.0f, 6), FVector(HallHalf * 2 - 60.0f, 40, 10), FLinearColor(4.0f, 0.25f, 0.08f), 0.0f, false);
 	if (AActor* Red = CenterThreshold[1].Get()) { Red->SetActorHiddenInGame(true); }
-	Sign(C + FVector(0, -H - 90.0f, 1500), -90.0f, TEXT("THE CENTER"), FColor(255, 214, 120), 60.0f);
-	Sign(C + FVector(0, -H - 90.0f, 1360), -90.0f, TEXT("PLATINUM MINE  -  RED ROCK RESINATOR"), FColor(255, 150, 120), 26.0f);
-	Sign(C + FVector(0, -H - 90.0f, 1250), -90.0f, TEXT("Cross the line to begin. There is no walking back out."), FColor(235, 230, 220), 18.0f);
+	// The signs hang on stone (2026-12-04, Zoe: "the signs really are a bit out of place"): they used to stand free on six thin
+	// poles in the open. A rock lintel now carries the cavern wall across the top of the hall's mouth, under the roof, and the
+	// three boards sit flat on its face, so Sign finds the wall behind them and builds no posts.
+	{
+		const float LintelBottom = 1180.0f;
+		TiledBlock(C + FVector(0, -H + 160.0f, (LintelBottom + WallH) * 0.5f), FVector(HallHalf * 2 + 200.0f, 300.0f, WallH - LintelBottom),
+			Rock, CliffMat, 800.0f, true, true);
+	}
+	Sign(C + FVector(0, -H - 20.0f, 1560), -90.0f, TEXT("THE CENTER"), FColor(255, 214, 120), 60.0f);
+	Sign(C + FVector(0, -H - 20.0f, 1420), -90.0f, TEXT("PLATINUM MINE  -  RED ROCK RESINATOR"), FColor(255, 150, 120), 26.0f);
+	Sign(C + FVector(0, -H - 20.0f, 1320), -90.0f, TEXT("Cross the line to begin. There is no walking back out."), FColor(235, 230, 220), 18.0f);
 
 	// Rock (2026-12-03, Zoe: "the floor and walls in the boss chamber could be a little more rocky and abnormal"): boulders and
 	// crags half sunk into every wall, outcrops up high, four pillars of rock from floor to roof, flat stones heaved up through
@@ -511,36 +523,27 @@ void ADCCArcadeClimb::BuildCenter()
 		Sign(P + FVector(150, 0, 175), 180.0f, TEXT("Stand on the plate."), FColor(235, 230, 220), 16.0f);
 	}
 
-	// The old miner, sitting against the south-west wall with his pack, and his note.
+	// The old miner, sitting against the south-west wall with his bag, and his note. The Meshy skeleton (2026-12-04, Zoe: "I
+	// thought we were going to replace this guy with the skeleton miner model"), dynamite poking out of his bag, his lamp still
+	// lit. No sign: the note is read with E when you stand by him (the HUD prompt says so).
 	{
-		const FVector M = C + CenterMinerNote() + FVector(-380, 0, 0);
-		const FLinearColor Bone(0.88f, 0.85f, 0.76f);
-		auto B = [&](const TCHAR* Sh, FVector At, FVector Size, FLinearColor Col, FRotator R = FRotator::ZeroRotator)
+		const FVector M = C + CenterMinerNote() + FVector(-200, 0, 0);
+		Prop(TEXT("/Game/DCC/Props/MinerSkeleton/MinerSkeleton_Game/StaticMeshes/MinerSkeleton_Game.MinerSkeleton_Game"),
+			M, MinerSkeletonYaw, FVector(0, 0, 125), false);
+		// A bundle of sticks out of the bag on his left, and two loose on the floor by his hand.
+		const FLinearColor Red(0.85f, 0.1f, 0.07f), Fuse(0.9f, 0.85f, 0.7f);
+		const FVector Bag = M + FVector(10, 62, 0);
+		for (int32 i = 0; i < 4; ++i)
 		{
-			Shape(Sh, M + At, Size, Col, R, false);
-		};
-		B(TEXT("Cube"), FVector(0, 0, 28), FVector(40, 34, 16), Bone);                 // pelvis
-		B(TEXT("Cube"), FVector(0, 0, 62), FVector(7, 7, 60), Bone);                   // spine
-		B(TEXT("Cube"), FVector(2, 0, 50), FVector(48, 7, 9), Bone);                   // ribs
-		B(TEXT("Cube"), FVector(2, 0, 66), FVector(46, 7, 9), Bone);
-		B(TEXT("Cube"), FVector(2, 0, 82), FVector(40, 7, 9), Bone);
-		B(TEXT("Sphere"), FVector(6, 0, 118), FVector(32, 28, 34), Bone);              // skull
-		B(TEXT("Cone"), FVector(6, 0, 142), FVector(46, 46, 22), FLinearColor(1.0f, 0.78f, 0.08f)); // hard hat
-		B(TEXT("Sphere"), FVector(28, 0, 136), FVector(10, 10, 10), FLinearColor(3.0f, 2.4f, 1.0f)); // its lamp
-		B(TEXT("Cylinder"), FVector(34, 14, 36), FVector(9, 9, 62), Bone, FRotator(90, 0, 0));        // thighs
-		B(TEXT("Cylinder"), FVector(34, -14, 36), FVector(9, 9, 62), Bone, FRotator(90, 0, 0));
-		B(TEXT("Cylinder"), FVector(68, 14, 22), FVector(9, 9, 56), Bone);                            // shins
-		B(TEXT("Cylinder"), FVector(68, -14, 22), FVector(9, 9, 56), Bone);
-		B(TEXT("Cylinder"), FVector(18, 26, 62), FVector(8, 8, 52), Bone, FRotator(25, 0, 0));        // arms
-		B(TEXT("Cylinder"), FVector(18, -26, 62), FVector(8, 8, 52), Bone, FRotator(25, 0, 0));
-		B(TEXT("Cube"), FVector(-30, 0, 66), FVector(34, 46, 64), FLinearColor(0.32f, 0.2f, 0.1f)); // his pack
-		for (int32 i = 0; i < 3; ++i)
-		{
-			B(TEXT("Cylinder"), FVector(-30, -14 + 14 * i, 112), FVector(8, 8, 40), FLinearColor(0.85f, 0.1f, 0.07f)); // dynamite
+			const FVector At = Bag + FVector(-6 + 8 * (i % 2), -8 + 6 * i, 62 + 4 * (i % 2));
+			Shape(TEXT("Cylinder"), At, FVector(7, 7, 30), Red, FRotator(0, 0, 12 - 8 * i), false);
+			Shape(TEXT("Cylinder"), At + FVector(0, 0, 19), FVector(1.5f, 1.5f, 10), Fuse, FRotator::ZeroRotator, false);
 		}
-		Light(M + FVector(30, 0, 160), FLinearColor(1.0f, 0.75f, 0.4f), 2500.0f, 600.0f);
-		Sign(C + CenterMinerNote() + FVector(60, 0, 190), 0.0f, TEXT("OLD MINER'S NOTE"), FColor(255, 214, 120), 22.0f);
-		Sign(C + CenterMinerNote() + FVector(60, 0, 140), 0.0f, TEXT("Press E. His pack is the crate beside him."), FColor(235, 230, 220), 14.0f);
+		Shape(TEXT("Cylinder"), M + FVector(55, 70, 5), FVector(7, 7, 30), Red, FRotator(90, 30, 0), false);
+		Shape(TEXT("Cylinder"), M + FVector(62, 52, 5), FVector(7, 7, 30), Red, FRotator(90, 70, 0), false);
+		Shape(TEXT("Cylinder"), M + FVector(48, 48, 10), FVector(6, 6, 9), FLinearColor(0.35f, 0.35f, 0.38f), FRotator::ZeroRotator, false); // a grenade's cap
+		Shape(TEXT("Sphere"), M + FVector(48, 48, 6), FVector(14, 14, 14), FLinearColor(0.18f, 0.24f, 0.12f), FRotator::ZeroRotator, false); // and its body
+		Light(M + FVector(40, 0, 160), FLinearColor(1.0f, 0.75f, 0.4f), 2500.0f, 600.0f);
 	}
 
 	// The staircase down (2026-11-29): eight steps in a short shaft under the boss, closed by a hatch of two doors that rise and
@@ -561,12 +564,8 @@ void ADCCArcadeClimb::BuildCenter()
 		CenterStairGlow = Shape(TEXT("Cube"), C + FVector(0, 150, -332), FVector(HoleX * 2 - 40.0f, 340, 6), FLinearColor(3.0f, 2.4f, 1.4f), FRotator::ZeroRotator, false);
 		if (AActor* Glow = CenterStairGlow.Get()) { Glow->SetActorHiddenInGame(true); }
 		Light(C + FVector(0, 150, -150), FLinearColor(1.0f, 0.85f, 0.55f), 7000.0f, 900.0f);
-		CenterStairSign[0] = Sign(C + FVector(0, -HoleY - 120.0f, 330), -90.0f, TEXT("STAIRS DOWN  -  FLOOR 2"), FColor(255, 214, 120), 34.0f);
-		CenterStairSign[1] = Sign(C + FVector(0, HoleY + 120.0f, 330), 90.0f, TEXT("STAIRS DOWN  -  FLOOR 2"), FColor(255, 214, 120), 34.0f);
-		for (int32 i = 0; i < 2; ++i)
-		{
-			if (AActor* Board = CenterStairSign[i].Get()) { Board->SetActorHiddenInGame(true); }
-		}
+		// No signs over the hole (2026-12-07, Zoe: "2 signs, right in the center of the boss arena ... just in the way"): the
+		// opening hatch and the lit stairs say it.
 	}
 
 	// Floor 2's landing, far below the cavern, where those who take the stairs wait for the rest of the party. Dressed as the way
@@ -644,6 +643,9 @@ void ADCCArcadeClimb::StartCenter()
 	const double Now = ServerTime();
 	const FVector C = GetActorLocation() + FVector(0.0f, 0.0f, CenterZ);
 	bCenterEngaged = true;
+	CenterStartedAt = Now;
+	SpawnedCenterBoss = nullptr;
+	bHumExplained = false;
 	CenterResult = 0;
 	CenterLavaClock = 0.0f;
 	CenterLavaRate = 1.0f;
@@ -661,6 +663,12 @@ void ADCCArcadeClimb::StartCenter()
 	{
 		Boss->bIsAlly = false;
 		CenterFoes.Add(Boss);
+		SpawnedCenterBoss = Boss;
+		// What the last attempt took off it stays off (2026-12-04): a wipe brings the golems back, not its health.
+		if (Boss->Stats && CenterBossKept < 1.0f)
+		{
+			Boss->Stats->CurrentHitPoints = FMath::Max(1, FMath::RoundToInt(Boss->Stats->MaxHitPoints * CenterBossKept));
+		}
 	}
 	// Two golems, one each side (2026-12-01, Zoe: "maybe we just need 2 of the red rock resonators, because the HP pool is quite
 	// high"; it was four).
@@ -698,7 +706,7 @@ void ADCCArcadeClimb::CenterDescend(ADCCCharacterBase* Who, int32 Spot)
 		bCenterPackSpawned = true; // the old miner's pack, beside him in the hall
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-		GetWorld()->SpawnActor<ADCCLootContainer_OldMinersPack>(C + CenterMinerNote() + FVector(-150.0f, 120.0f, 10.0f), FRotator(0, 20, 0), Params);
+		GetWorld()->SpawnActor<ADCCLootContainer_OldMinersPack>(C + CenterMinerNote() + FVector(-120.0f, 150.0f, 10.0f), FRotator(0, 20, 0), Params);
 	}
 	Who->ForgetFall(3.0);
 	if (Spot <= 0)
@@ -778,7 +786,7 @@ void ADCCArcadeClimb::CenterBrief(ADCCCharacterBase* Who)
 	const FString Me = PS->GetPlayerName();
 	const bool bFirst = !CenterBriefed.Contains(Me);
 	CenterBriefed.AddUnique(Me);
-	const FVector At = GetActorLocation() + FVector(0.0f, 0.0f, CenterZ) + CenterMinerNote() + FVector(-380, 0, 100);
+	const FVector At = GetActorLocation() + FVector(0.0f, 0.0f, CenterZ) + CenterMinerNote() + FVector(-200, 0, 100);
 	// His note, a line at a time (the subtitles last about four seconds each).
 	const TCHAR* Lines[] = {
 		TEXT("Kid, that's the Red Rock Resinator. When it hums, everything near it shakes apart, and the lava comes down three times as fast."),
@@ -845,9 +853,28 @@ void ADCCArcadeClimb::CenterResolve(uint8 Result)
 	}
 	TArray<APlayerController*> Players;
 	GetPlayers(Players);
+	// The Supercan (2026-12-07, Zoe: "make the supercan an interactable item in the saferoom lobby after clearing the
+	// resinator with all allies alive"): a win with every crawler still standing marks each of them, and the can stands
+	// in the Safe Room for any party with one of them in it (ADCCSupercanFight).
+	bool bAllStanding = Result == 1;
+	for (APlayerController* PC : Players)
+	{
+		const ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+		bAllStanding &= Crawler && Crawler->IsAlive() && !Crawler->IsDowned();
+	}
 	for (APlayerController* PC : Players)
 	{
 		ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+		if (Result == 1 && Crawler && Crawler->Wallet)
+		{
+			Crawler->Wallet->GrantSkin(DCCCosmetics::ScottPirateLook); // Scott only (GrantSkin checks)
+			if (bAllStanding && PC->PlayerState)
+			{
+				DCCProfile::SetForKey(DCCProfile::KeyFor(PC->PlayerState), TEXT("Supercan"), TEXT("Earned"), 1.0f);
+				Crawler->Wallet->Tell(TEXT("Everyone made it. Something is waiting for you in the Safe Room."));
+				UE_LOG(LogTemp, Log, TEXT("[DCC Supercan] %s cleared the Resinator with the whole party standing"), *DCCProfile::KeyFor(PC->PlayerState));
+			}
+		}
 		if (!Crawler || !InCenter(Crawler))
 		{
 			continue;
@@ -861,7 +888,7 @@ void ADCCArcadeClimb::CenterResolve(uint8 Result)
 			}
 			if (Crawler->Wallet)
 			{
-				Crawler->Wallet->Tell(TEXT("The Red Rock Resinator comes apart. +500 points."));
+				Crawler->Wallet->Tell(TEXT("The Red Rock Resinator comes apart. +500 gold."));
 			}
 		}
 	}
@@ -1027,8 +1054,9 @@ void ADCCArcadeClimb::TickCenter(float DeltaSeconds)
 			}
 			if (InArena(Crawler))
 			{
-				if (!bCenterEngaged)
+				if (!bCenterEngaged && (CenterStartedAt < 0.0 || Now - CenterStartedAt > 8.0)) // a reset fight waits a moment
 				{
+					UE_LOG(LogTemp, Log, TEXT("[DCC Center] %s crossed the line at %s"), *PS->GetPlayerName(), *Crawler->GetActorLocation().ToCompactString());
 					StartCenter();
 					bCenterEverHad = true;
 					CageHiss(TEXT("MC_BOSS_START"), true); // B-B-B-BOSS BATTLE
@@ -1100,7 +1128,30 @@ void ADCCArcadeClimb::TickCenter(float DeltaSeconds)
 	}
 	if (!Boss)
 	{
-		CenterResolve(1);
+		// Won only on a real kill (2026-12-05, Zoe: the Resinator was "defeated" moments after a fight began, twice). The boss
+		// this fight spawned must still exist and be at 0 HP. Anything else (it fell out of the world, was cleaned up, never
+		// spawned) ends the fight unresolved: the foes go, and the next crawler over the line starts it fresh.
+		const ADCCEnemyCharacter_RedGolem* Spawned = SpawnedCenterBoss.Get();
+		const bool bKilled = Spawned && Spawned->Stats && Spawned->Stats->CurrentHitPoints <= 0;
+		if (bKilled)
+		{
+			CenterResolve(1);
+			return;
+		}
+		UE_LOG(LogTemp, Warning, TEXT("[DCC Center] the Resinator went missing %.1f s into the fight (%s): not a win; resetting the fight"),
+			float(Now - CenterStartedAt), Spawned ? *FString::Printf(TEXT("at %s, %d HP"), *Spawned->GetActorLocation().ToCompactString(),
+			Spawned->Stats ? Spawned->Stats->CurrentHitPoints : -1) : TEXT("gone"));
+		for (const TWeakObjectPtr<ADCCEnemyCharacter_RedGolem>& W : CenterFoes)
+		{
+			if (ADCCEnemyCharacter_RedGolem* G = W.Get())
+			{
+				G->Destroy();
+			}
+		}
+		CenterFoes.Reset();
+		SpawnedCenterBoss = nullptr;
+		CenterFighters.Reset();
+		bCenterEngaged = false;
 		return;
 	}
 	// Rivals down here (2026-11-30, Zoe: "all the crawlers need to move out of the vibration zone, and stay away from the lava!
@@ -1143,14 +1194,29 @@ void ADCCArcadeClimb::TickCenter(float DeltaSeconds)
 		{
 			Flee += -FVector(Local.X, Local.Y, 0.0f).GetSafeNormal() * 1000.0f; // inward, toward the island
 		}
+		// Too close to the Resinator itself while it is winding up a swing or about to surface: back off a little too.
+		if (Boss && Boss->IsAlive())
+		{
+			const FVector D = At - Boss->GetActorLocation();
+			const float Keep = 900.0f;
+			if (D.Size2D() < Keep && Boss->IsWindingUp())
+			{
+				Flee += D.GetSafeNormal2D() * (Keep - D.Size2D());
+			}
+		}
 		if (!Flee.IsNearlyZero())
 		{
-			R->bSiegeFight = false;
-			R->bSiegeMarch = true;
+			// A real order (ADCCEnemyCharacter::FleeToward): the old push was undone every frame by the AI's own StopMovement.
+			FVector Safe = At + Flee.GetSafeNormal2D() * 700.0f;
+			const FVector SafeLocal = Safe - O;
+			if (CenterLavaAt(FVector(SafeLocal.X, SafeLocal.Y, 0.0f)))
+			{
+				Safe = At - FVector(Local.X, Local.Y, 0.0f).GetSafeNormal() * 700.0f; // the island, not more lava
+			}
 			R->ForgetTarget();
-			R->SetMovementSpeedOverride(480.0f);
-			R->AddMovementInput(Flee.GetSafeNormal2D(), 1.0f);
-			R->SetActorRotation(FRotator(0.0f, Flee.Rotation().Yaw, 0.0f));
+			R->FleeToward(Safe, 1.2f);
+			R->bSiegeMarch = false;
+			R->bSiegeFight = true;
 		}
 		else
 		{
@@ -1245,7 +1311,11 @@ void ADCCArcadeClimb::TickCenter(float DeltaSeconds)
 			}
 			CenterPower = ComputePower();
 			CenterSetPhase(1);
-			TellDown(TEXT("THE HUM IS COMING. Get out of the red rings, or hit a glowing golem hard enough to break its channel."));
+			if (!bHumExplained)
+			{
+				bHumExplained = true;
+				TellDown(TEXT("THE HUM IS COMING. Get out of the red rings, or hit a glowing golem hard enough to break its channel."));
+			}
 			CageHiss(TEXT("MC_CENTER_CHANNEL"));
 			UE_LOG(LogTemp, Log, TEXT("[DCC Center] warning: power %.2f, %d golems"), CenterPower, GolemsAlive);
 		}
@@ -1294,13 +1364,11 @@ void ADCCArcadeClimb::TickCenter(float DeltaSeconds)
 			CenterSetLavaRate(1.0f);
 			CenterSetPhase(0);
 			CenterNextChannelAt = Now + QuietSeconds * 0.6;
-			TellDown(TEXT("The hum dies. You have a moment."));
 		}
 		else if (CenterPhase == 1 && Since >= WarnSeconds)
 		{
 			CenterSetPhase(2);
 			CenterSetLavaRate(1.0f + 2.0f * CenterPower);
-			TellDown(TEXT("THE HUM! The lava is running faster."));
 		}
 		else if (CenterPhase == 2)
 		{
@@ -1342,7 +1410,6 @@ void ADCCArcadeClimb::TickCenter(float DeltaSeconds)
 				CenterSetPhase(0);
 				CenterPower = 0.0f;
 				CenterNextChannelAt = Now + QuietSeconds;
-				TellDown(TEXT("The hum fades. About twenty seconds."));
 			}
 		}
 	}
@@ -1370,7 +1437,7 @@ void ADCCArcadeClimb::ClientTickCenter(float DeltaSeconds)
 				return;
 			}
 			Box = Shape(TEXT("Cube"), C, FVector(100.0f), FLinearColor(3.0f, 0.6f, 0.05f), FRotator::ZeroRotator, false);
-			Paint(Box.Get(), TEXT("/Game/Legendary_Forge/Materials/MI_lava"));
+			Paint(Box.Get(), TEXT("/Game/DCC/Materials/M_DCCLavaWorld")); // world-aligned: the sides wear the top's texture (2026-12-06)
 		}
 		if (AActor* Actor = Box.Get())
 		{
@@ -1433,7 +1500,7 @@ void ADCCArcadeClimb::ClientTickCenter(float DeltaSeconds)
 		{
 			ADCCEnemyCharacter_RedGolem* G = *It;
 			TArray<TWeakObjectPtr<AActor>>& Ring = CenterRings.FindOrAdd(TWeakObjectPtr<AActor>(G));
-			const bool bShow = bCenterEngaged && CenterPhase >= 1 && G->IsAlive() && G->ChannelGlow > 0.05f;
+			const bool bShow = bCenterEngaged && CenterPhase >= 1 && G->IsAlive() && G->ChannelGlow > 0.05f && !G->bClassicBody; // not the grotto's
 			if (Ring.Num() == 0 && bShow && WallMat && Cyl)
 			{
 				FActorSpawnParameters P;
@@ -1514,10 +1581,6 @@ void ADCCArcadeClimb::ClientTickCenter(float DeltaSeconds)
 				const float Side = i == 0 ? -1.0f : 1.0f;
 				Door->SetActorLocation(C + FVector(Side * (160.0f + 340.0f * Slide), 0.0f, -15.0f + 36.0f * Rise));
 			}
-			if (AActor* Board = CenterStairSign[i].Get())
-			{
-				Board->SetActorHiddenInGame(Open < 1.0f);
-			}
 		}
 		if (AActor* Glow = CenterStairGlow.Get())
 		{
@@ -1582,11 +1645,32 @@ void ADCCArcadeClimb::ClientTickCenter(float DeltaSeconds)
 }
 
 
+// ---- the live chat's nerves (2026-12-04) --------------------------------------------------------------------------------
+// The hall slopes down toward the Resinator. At its top chat starts whispering; at the glowing threshold it is screaming.
+
+float ADCCArcadeClimb::BossNearness(const AActor* Viewer, FString& OutBoss) const
+{
+	using namespace DCCCenter;
+	if (!Viewer || bCenterEngaged || bCenterFloorDone || !InCenter(Viewer))
+	{
+		return 0.0f;
+	}
+	const float Y = Viewer->GetActorLocation().Y - GetActorLocation().Y;
+	// 0 at the top of the hall (-3500 - HallLen), 1 at the threshold (-3500) and beyond.
+	const float Down = FMath::Clamp(1.0f - (-3500.0f - Y) / HallLen, 0.0f, 1.0f);
+	OutBoss = TEXT("the Resinator");
+	return 0.45f + 0.55f * Down;
+}
+
 // ---- the boss battle HUD's feed ----------------------------------------------------------------------------------------
 
 bool ADCCArcadeClimb::GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const
 {
 	using namespace DCCCenter;
+	if (GetGrottoPanel(Viewer, Out))
+	{
+		return true; // the hidden boss (DCCMountainGrotto.cpp)
+	}
 	if (!bCenterEngaged || !InCenter(Viewer))
 	{
 		return Super::GetBossPanel(Viewer, Out);
@@ -1656,7 +1740,7 @@ bool ADCCArcadeClimb::GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) con
 	{
 		for (TActorIterator<ADCCEnemyCharacter_RedGolem> It(World); It; ++It)
 		{
-			if (!It->bBossGolem)
+			if (!It->bBossGolem && !It->bClassicBody) // the grotto's pilot is not one of the Center's golems
 			{
 				FDCCBossAdd Add;
 				Add.Body = *It;
@@ -1744,6 +1828,10 @@ void ADCCArcadeClimb::CenterReset()
 	{
 		if (ADCCEnemyCharacter_RedGolem* G = W.Get())
 		{
+			if (G->bBossGolem && G->IsAlive() && G->Stats && G->Stats->MaxHitPoints > 0)
+			{
+				CenterBossKept = FMath::Min(CenterBossKept, float(G->Stats->CurrentHitPoints) / G->Stats->MaxHitPoints);
+			}
 			G->Destroy();
 		}
 	}

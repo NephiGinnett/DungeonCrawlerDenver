@@ -68,6 +68,7 @@ void DCCRivalDeeds::Report(ADCCCharacterBase* Doer, ADCCEnemyCharacter* Target, 
 	case EDCCDeed::IntimidateFailed: Delta = -14; Why = TEXT("tried to scare them and failed"); break;
 	case EDCCDeed::Stole:            Delta = -(10 + Value / 6); Why = TEXT("robbed them"); bTheft = true; break;
 	case EDCCDeed::StoleCaught:      Delta = -(12 + Value / 6); Why = TEXT("got caught with a hand in their things"); bTheft = true; break;
+	case EDCCDeed::Gifted:           Delta = 4 + FMath::Min(12, Value / 20); Why = TEXT("gave them something for nothing"); break;
 	}
 	// The one it happened to: always knows for talk and a failed theft, usually not for a clean one.
 	const bool bTargetKnows = Deed != EDCCDeed::Stole || FMath::FRand() < 0.35f;

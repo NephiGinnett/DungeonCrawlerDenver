@@ -37,6 +37,7 @@ public:
 	UDCCOnboardingComponent();
 
 	virtual void BeginPlay() override;
+	/** Puts the party's bodies from code over whatever a Blueprint saved (see AddPartyLooks). */
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	// --- Identity ------------------------------------------------------------

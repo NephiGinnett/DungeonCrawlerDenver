@@ -14,6 +14,7 @@ namespace DCCClimbItems
 	const FName GreenChileBurrito(TEXT("GreenChileBurrito"));
 	const FName Jerky(TEXT("Jerky"));
 	const FName Apple(TEXT("Apple"));
+	const FName WildSage(TEXT("WildSage"));
 	const FName CeremonialKnife(TEXT("CeremonialKnife"));
 	const FName PlatinumOre(TEXT("PlatinumOre"));
 	const FName AssayLedger(TEXT("AssayLedger"));
@@ -31,6 +32,8 @@ namespace DCCClimbItems
 			{ GreenChileBurrito, TEXT("Green Chile Burrito"), TEXT("Eat it: hunger gone. Denver's finest, foil and all."), EKind::Tool, 0, FLinearColor(0.45f, 0.75f, 0.3f), 80.0f },
 			{ Jerky, TEXT("Jerky"), TEXT("Eat it: less hungry. Chewy."), EKind::Tool, 0, FLinearColor(0.55f, 0.3f, 0.2f), 30.0f },
 			{ Apple, TEXT("Apple"), TEXT("Eat it: a little less hungry."), EKind::Tool, 0, FLinearColor(0.9f, 0.2f, 0.2f), 20.0f },
+			// Picked in the meadow (2026-12-07): chew it and the cuts close up. Heals a fifth of your health.
+			{ WildSage, TEXT("Wild Sage"), TEXT("Chew it: heals a fifth of your health. Bitter. Free, which on this show is suspicious."), EKind::Tool, 0, FLinearColor(0.55f, 0.75f, 0.6f), 10.0f },
 			// Boosts: work the moment you pick them up.
 			{ ChalkBag, TEXT("Chalk Bag"), TEXT("Climbing costs 40% less stamina for 90 seconds."), EKind::Boost, 0, FLinearColor(0.95f, 0.95f, 0.95f) },
 			{ Crampons, TEXT("Crampons"), TEXT("Ice costs you nothing extra for the rest of the round."), EKind::Boost, 0, FLinearColor(0.6f, 0.85f, 1.0f) },

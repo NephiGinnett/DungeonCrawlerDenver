@@ -27,6 +27,9 @@ public:
 	/** Puts this body in the booth (index into DCCRivalLook::BodyPath) at this size and colour, and takes a fresh picture. */
 	void Show(int32 BodyIndex, float Height, float Girth, const FLinearColor& Wash);
 
+	/** Any body, head to toe and slowly turning (2026-12-07, the SKINS page). bFullBody false gives the bust. */
+	void ShowMesh(class USkeletalMesh* Mesh, float Height, float Girth, bool bFullBody);
+
 	/** The camera runs while the page is open and not at all otherwise. */
 	void SetActive(bool bActive);
 
@@ -47,5 +50,10 @@ private:
 	bool bShowing = false;
 	bool bActive = false;
 	double LastAsked = 0.0;
-	int32 ShownBody = -1;
+	TWeakObjectPtr<class USkeletalMesh> ShownMesh;
+	bool bSpin = false;
+	FVector SpinAim = FVector::ZeroVector;
+	float SpinDistance = 0.0f;
+	float SpinRise = 0.0f;
+	float SpinYaw = 0.0f;
 };

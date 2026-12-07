@@ -76,6 +76,11 @@ namespace
 
 namespace DCCSave
 {
+	bool HasSave(const FString& Key)
+	{
+		return !Key.IsEmpty() && UGameplayStatics::DoesSaveGameExist(SlotFor(Key), 0);
+	}
+
 	FString SaveKeyFor(const ADCCCharacterBase* Crawler)
 	{
 		if (!Crawler || !Crawler->IsPlayerControlled())
@@ -148,6 +153,12 @@ namespace DCCSave
 
 		UE_LOG(LogTemp, Log, TEXT("[DCC Save] Loaded %s (%d values, saved %s)."), *Key, Applied, *SaveGame->SavedAt.ToString());
 		Crawler->bSaveLoaded = true;
+		// Everyone has Athletics (2026-12-04, Zoe: "athletics should be a skill as well ... I just couldn't see it in the game
+		// under skills"). It drives stamina for every crawler, so it belongs on every sheet; a save from before gets it here.
+		if (Crawler->Skills)
+		{
+			Crawler->Skills->GrantSkill(FName(TEXT("Athletics")), 1);
+		}
 
 		if (Crawler->Onboarding && Crawler->Stats)
 		{

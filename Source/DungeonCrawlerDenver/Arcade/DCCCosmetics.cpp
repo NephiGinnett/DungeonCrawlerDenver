@@ -1,6 +1,11 @@
 #include "Arcade/DCCCosmetics.h"
 
 #include "UI/DCCDamageSkins.h"
+#include "Equipment/DCCEquipmentTypes.h"
+#include "Arcade/DCCWalletComponent.h"
+#include "Characters/DCCCharacterBase.h"
+#include "EngineUtils.h"
+#include "Misc/ConfigCacheIni.h"
 
 namespace DCCCosmetics
 {
@@ -9,6 +14,12 @@ namespace DCCCosmetics
 	const FName Shoulders(TEXT("Shoulders"));
 	const FName Aura(TEXT("Aura"));
 	const FName Numbers(TEXT("Numbers"));
+	const FName Look(TEXT("Look"));
+	const FName BoythrobLook(TEXT("BoythrobLook"));
+	const FName ScottPirateLook(TEXT("ScottPirateLook"));
+	const FName ScottLavaLook(TEXT("ScottLavaLook"));
+	const FName ScottKenLook(TEXT("ScottKenLook"));
+	const FName SupercanLook(TEXT("SupercanLook"));
 
 	namespace
 	{
@@ -137,6 +148,23 @@ namespace DCCCosmetics
 			{
 				Add(*Skin.Id.ToString(), Skin.Name, Skin.Blurb, Numbers, Skin.Price, EAnchor::HeadTop, {});
 			}
+			// ---- Looks (2026-12-04): quest rewards, Price -1 means it is never sold ----
+			Add(TEXT("BoythrobLook"), TEXT("Boythrob Stage Outfit"),
+				TEXT("Your outfit from the Boythrob show, yours to keep. Hiss gives it to you once you reach Fame 25. Ask him about the suit."),
+				Look, -1, EAnchor::HeadTop, {});
+			// Skins (2026-12-07): earned, never sold. What each does is in ToEquipmentDef; how to get one is in Skins().
+			Add(TEXT("ScottPirateLook"), TEXT("Pirate Scott"),
+				TEXT("Scott, but the high seas. The seas are not high here. Denver is high. Close enough."),
+				Look, -1, EAnchor::HeadTop, {});
+			Add(TEXT("ScottLavaLook"), TEXT("Lava Scott"),
+				TEXT("Scott went in. Something else came out. Lava and fire cannot hurt him now."),
+				Look, -1, EAnchor::HeadTop, {});
+			Add(TEXT("ScottKenLook"), TEXT("Ken Scott"),
+				TEXT("He's just Scott. His job is beach. +2 Charisma."),
+				Look, -1, EAnchor::HeadTop, {});
+			Add(TEXT("SupercanLook"), TEXT("Supercan Vaughn"),
+				TEXT("The sponsor's mascot, worn by the man who beat it. Flies. Punches bounce off the can. -6 Charisma: nobody trusts a can."),
+				Look, -1, EAnchor::HeadTop, {});
 			return Items;
 		}
 	}
@@ -154,7 +182,162 @@ namespace DCCCosmetics
 
 	FString SlotLabel(FName Slot)
 	{
-		return Slot == Shoulders ? FString(TEXT("Armor")) : Slot.ToString();
+		return Slot == Shoulders ? FString(TEXT("Pauldrons")) : Slot == Look ? FString(TEXT("Outfit")) : Slot.ToString();
+	}
+
+	EDCCEquipmentSlot EquipSlotFor(FName Slot)
+	{
+		if (Slot == Back)      { return EDCCEquipmentSlot::Back; }
+		if (Slot == Shoulders) { return EDCCEquipmentSlot::Pauldron; }
+		if (Slot == Aura)      { return EDCCEquipmentSlot::Aura; }
+		if (Slot == Numbers)   { return EDCCEquipmentSlot::Numbers; }
+		if (Slot == Look)      { return EDCCEquipmentSlot::Outfit; }
+		return EDCCEquipmentSlot::Head;
+	}
+
+	FName SlotForEquip(EDCCEquipmentSlot Slot)
+	{
+		switch (Slot)
+		{
+		case EDCCEquipmentSlot::Head:     return Head;
+		case EDCCEquipmentSlot::Back:     return Back;
+		case EDCCEquipmentSlot::Pauldron: return Shoulders;
+		case EDCCEquipmentSlot::Aura:     return Aura;
+		case EDCCEquipmentSlot::Numbers:  return Numbers;
+		case EDCCEquipmentSlot::Outfit:   return Look;
+		default:                          return NAME_None;
+		}
+	}
+
+	bool ToEquipmentDef(FName Id, FDCCEquipmentDef& Out)
+	{
+		const FItem* Item = Find(Id);
+		if (!Item)
+		{
+			return false;
+		}
+		Out = FDCCEquipmentDef();
+		Out.ItemId = Id;
+		Out.DisplayName = FText::FromString(Item->Name);
+		Out.Description = FText::FromString(Item->Blurb);
+		Out.Slot = EquipSlotFor(Item->Slot);
+		// Worth nothing to a vendor: the profile keeps the receipt and puts a bought piece back in the bag, so a
+		// resale price would be free money.
+		Out.GoldValue = 0;
+		// Drawn by UDCCWalletComponent from the catalogue's shapes, never as a socket mesh.
+		Out.AttachSocket = NAME_None;
+		// What a skin does while worn (2026-12-07).
+		if (Id == ScottLavaLook)
+		{
+			Out.ResistanceDamageType = EDCCDamageType::Fire;
+			Out.ResistanceLevel = EDCCResistanceLevel::Immune; // the lava burns as Fire too (ADCCArcadeClimb's lava)
+		}
+		else if (Id == ScottKenLook)
+		{
+			Out.BonusCharisma = 2;
+		}
+		else if (Id == SupercanLook)
+		{
+			Out.BonusCharisma = -6;
+			Out.bGrantsFlight = true;
+			// Physical only (2026-12-07, Zoe: not "so many damage types, just physical"). The can itself, the Celestial
+			// item, keeps its own list.
+			Out.ResistanceDamageType = EDCCDamageType::Physical;
+			Out.ResistanceLevel = EDCCResistanceLevel::Resistant;
+			Out.AlsoResists = { EDCCDamageType::Bludgeoning, EDCCDamageType::Piercing }; // a mace or a spear is physical too
+		}
+		return true;
+	}
+
+	const TArray<FSkinInfo>& Skins()
+	{
+		static const TArray<FSkinInfo> All = {
+			{ BoythrobLook, TEXT(""), TEXT(""),
+				TEXT("More viewers: x1.33 for one Boythrob in the room, up to x3 for six."),
+				TEXT("Reach Fame 25 (Hiss Cranson's quest). It is given to you the moment you get there.") },
+			{ ScottPirateLook, TEXT("Scott"), TEXT("/Game/DCC/Characters/New/ScottPirate/SK_ScottPirate_New.SK_ScottPirate_New"),
+				TEXT("Just the look. Arr."),
+				TEXT("Scott only. Beat the Red Rock Resinator.") },
+			{ ScottKenLook, TEXT("Scott"), TEXT("/Game/DCC/Characters/New/ScottKen/SK_ScottKen_New.SK_ScottKen_New"),
+				TEXT("+2 Charisma."),
+				TEXT("Scott only. Reach Fame 10.") },
+			{ ScottLavaLook, TEXT("Scott"), TEXT("/Game/DCC/Characters/New/ScottLava/SK_ScottLava_New.SK_ScottLava_New"),
+				TEXT("Immune to lava and fire."),
+				// Kept vague on purpose (2026-12-07, Zoe): the lava jump and the hidden boss are surprises.
+				TEXT("Scott only. Lava is involved. Somehow.") },
+			{ SupercanLook, TEXT("Vaughn"), TEXT("/Game/DCC/Characters/New/VaughnSupercan/SK_VaughnSupercan_New.SK_VaughnSupercan_New"),
+				TEXT("Fly (belt), resist six kinds of damage, -6 Charisma."),
+				TEXT("Vaughn only. A secret.") },
+		};
+		return All;
+	}
+
+	const FSkinInfo* FindSkin(FName Id)
+	{
+		return Skins().FindByPredicate([Id](const FSkinInfo& Skin) { return Skin.Id == Id; });
+	}
+
+	namespace
+	{
+		const TCHAR* SeenSection = TEXT("DCC.SkinsSeen");
+	}
+
+	bool SkinSeen(const FString& PlayerName, FName SkinId)
+	{
+		TArray<FString> Seen;
+		GConfig->GetArray(SeenSection, *PlayerName, Seen, GGameUserSettingsIni);
+		return Seen.Contains(SkinId.ToString());
+	}
+
+	void MarkSkinSeen(const FString& PlayerName, FName SkinId)
+	{
+		if (PlayerName.IsEmpty() || SkinSeen(PlayerName, SkinId))
+		{
+			return;
+		}
+		TArray<FString> Seen;
+		GConfig->GetArray(SeenSection, *PlayerName, Seen, GGameUserSettingsIni);
+		Seen.Add(SkinId.ToString());
+		GConfig->SetArray(SeenSection, *PlayerName, Seen, GGameUserSettingsIni);
+		GConfig->Flush(false, GGameUserSettingsIni);
+	}
+
+	int32 UnseenSkins(const FString& PlayerName, const TArray<FName>& Owned)
+	{
+		if (PlayerName.IsEmpty())
+		{
+			return 0;
+		}
+		TArray<FString> Seen;
+		GConfig->GetArray(SeenSection, *PlayerName, Seen, GGameUserSettingsIni);
+		int32 Count = 0;
+		for (const FSkinInfo& Skin : Skins())
+		{
+			Count += (Owned.Contains(Skin.Id) && !Seen.Contains(Skin.Id.ToString())) ? 1 : 0;
+		}
+		return Count;
+	}
+
+	bool SkinFor(const FSkinInfo& Skin, const FString& CrawlerName)
+	{
+		return !Skin.Crawler || !*Skin.Crawler || CrawlerName.Equals(Skin.Crawler, ESearchCase::IgnoreCase);
+	}
+
+	FString SkinMeshPath(FName Id, const FString& CrawlerName)
+	{
+		if (Id == BoythrobLook)
+		{
+			// Each band member's own outfit (the same meshes the Boythrob show uses); a crawler not in the band wears Scott's.
+			static const TCHAR* Band[] = { TEXT("CJ"), TEXT("Scott"), TEXT("Marcel"), TEXT("Vaughn"), TEXT("Kyle"), TEXT("Zoe") };
+			FString Who = TEXT("Scott");
+			for (const TCHAR* B : Band)
+			{
+				if (CrawlerName.Equals(B, ESearchCase::IgnoreCase)) { Who = B; }
+			}
+			return FString::Printf(TEXT("/Game/DCC/Characters/Boythrob/%s/SK_Boythrob_%s.SK_Boythrob_%s"), *Who, *Who, *Who);
+		}
+		const FSkinInfo* Skin = FindSkin(Id);
+		return Skin && Skin->Mesh ? FString(Skin->Mesh) : FString();
 	}
 
 	const TArray<FBoothWeapon>& BoothWeapons()
@@ -174,5 +357,21 @@ namespace DCCCosmetics
 			{ FName(TEXT("ManaPotionCounter")), TEXT("Mana Potion"), TEXT("+30 mana, at once. Goes in your pack; drink it from the belt."), 15 },
 		};
 		return Rows;
+	}
+
+	float BoythrobViewerMultiplier(const UWorld* World)
+	{
+		int32 Band = 0;
+		if (World)
+		{
+			for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+			{
+				if (It->IsPlayerControlled() && It->IsAlive() && It->Wallet && It->Wallet->WornIn(Look) == BoythrobLook)
+				{
+					++Band;
+				}
+			}
+		}
+		return 1.0f + Band / 3.0f;
 	}
 }

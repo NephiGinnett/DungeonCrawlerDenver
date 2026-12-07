@@ -126,6 +126,7 @@ Existing gear now rated Legendary: BoilerplateRifle.
 | **Halo of Maximum Engagement** | Head | +2 INT, +4 CHA, +1 Evade | The audience will not look away from you. That is the blessing. That is also the other thing. |
 | **Deed to Denver, Notarised** | Trinket | +3 CON, +3 CHA | The whole city, signed back over to somebody who lives in it. Mile High Recovery Solutions would like to discuss this. |
 | **Golden Staff of Mandatory Fun** | MainHand | 1d16 Psychic, +4 INT, +3 CHA, skill: Staff | Attendance is compulsory. Enjoyment is measured. Targets report feeling a deep, team-building dread. |
+| **The Supercan** | Back | +2 CON, +2 CHA, Resistant to Fire, Cold, Electric, Poison, Necrotic, Psychic, flight (belt slot) | A sponsor's mascot, retired after one focus group. It still believes in you. Strap it on and it flies you anywhere the floor allows, and takes the fire, the frost, the shocks, the poison, the rot and the voices for you. Punches remain your problem. |
 
 Existing gear now rated Celestial: SyndicateBadge.
 
@@ -166,4 +167,4 @@ Existing gear now rated Celestial: SyndicateBadge.
 
 **Legendary**: 250-600 gold, always. Gear: MasterworkBladeSignedInPen 18%, HostileTakeover 16%, GoldenParachute 15%, AegisOfTheTermsOfService 15%, CrownOfMiddleManagement 16%, PlateOfLimitedLiability 15%, NonTransferableSponsorSignet 8%, BoilerplateRifle 10%, DemolitionNotice 12%, HalberdOfZoningVariance 12%, MonogrammedExecutiveFleece 10%, EndOfQuarter 3%, HaloOfMaximumEngagement 3%, AntlerCrownOfTheSeason 12%, MimicHelm 12%, TrafficConeGreathelm 12%, SponsorBillboardBreastplate 10%, GoblinSatchelDoNotShake 12%, NightShiftLunarStaff 14%, ResinatorHeartstone 10%, GraveholdCompanyPension 10%, StaffOfMandatoryFun 3%. Boons: StandingOvation 35%, DirectorsCut 30%, PlotArmor 30%, AdrenalineSurge 25%, IronWill 20%.
 
-**Celestial**: 600-1200 gold, always. Gear: EndOfQuarter 25%, ThunderHammerOnLease 25%, HaloOfMaximumEngagement 25%, DeedToDenverNotarised 20%, SyndicateBadge 20%, GoldenParachute 20%, HostileTakeover 20%, AegisOfTheTermsOfService 18%, PlateOfLimitedLiability 18%, NonTransferableSponsorSignet 12%, StaffOfMandatoryFun 22%, ResinatorHeartstone 15%. Boons: DivineIntervention 40%, AudienceFavorite 40%, SponsorsBlessing 40%, DirectorsCut 30%, ClarityOfPurpose 25%.
+**Celestial**: 600-1200 gold, always. Gear: EndOfQuarter 25%, ThunderHammerOnLease 25%, HaloOfMaximumEngagement 25%, DeedToDenverNotarised 20%, SyndicateBadge 20%, GoldenParachute 20%, HostileTakeover 20%, AegisOfTheTermsOfService 18%, PlateOfLimitedLiability 18%, NonTransferableSponsorSignet 12%, StaffOfMandatoryFun 22%, ResinatorHeartstone 15%, Supercan 12%. Boons: DivineIntervention 40%, AudienceFavorite 40%, SponsorsBlessing 40%, DirectorsCut 30%, ClarityOfPurpose 25%.

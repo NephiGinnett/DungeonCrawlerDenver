@@ -1,0 +1,218 @@
+{
+	"_readme": "Patch notes for the main menu's NOTES button. Newest first. A new entry's id lights the red dot until it is read. Edit with the game closed.",
+	"notes": [
+		{
+			"id": "2026-12-07f",
+			"title": "Tidying up",
+			"lines": [
+				"Picking a different crawler on the main menu shows what that crawler was last wearing, not your gear.",
+				"Scott, Kyle, Marcel and Vaughn wear their new looks everywhere now, the main menu and the game included. Only their summoned versions had them before.",
+				"The CRAWLERS tab shows everyone's new look.",
+				"Every item in your bag has a DROP HERE button. It sets the item down in front of you.",
+				"The boombox actually plays your song now. It is a trinket again: wear it and it rides on your back, playing quietly for whoever is near you. Its belt button switches the music off and on. If you already own one, it shows up in your bag.",
+				"The line for the cage: cross the painted line at a cage stop and you get a number over your head, and you can see your own. Rival crews queue up the same way, and they will not cut in front of you.",
+				"Entering the World Dungeon shows a loading screen while the mountain is built, instead of a black screen.",
+				"Health bars only show for people you can actually see, and fights on the far side of the mountain are quieter.",
+				"The round no longer ends while you are on your way down the stairs to the center.",
+				"The friendly-fire box's X closes it. A blank sign in the Safe Room and the sign in front of the cage are gone. The casino's lamps stopped casting shadows.",
+				"The slide sound stops when you stop, and is a little quieter. The torch's picture in your bag matches the torch."
+			]
+		},
+		{
+			"id": "2026-12-07e",
+			"title": "Hotfix: the crash on load",
+			"lines": [
+				"The game crashed a couple of seconds after the main menu came up, every time, on the last update. Fixed. Sorry, and thank you for the reports. Your saves were never touched.",
+				"Sliding: tapping Ctrl again mid-slide no longer stacks into a faster and faster slide. One slide at a time, with a moment to stand up between them, and a slide tops out at its usual speed."
+			]
+		},
+		{
+			"id": "2026-12-07d",
+			"title": "The big fix list",
+			"lines": [
+				"Esc opens a menu when nothing else is up: Resume, Character Sheet, Settings, Patch Notes, Leave to Main Menu and Close Game. The game keeps running behind it.",
+				"Hits land when your swing connects, not the moment you click, so your number and the blow come up together.",
+				"Power attack: hold the attack button to wind up (a meter shows the charge) and let go for a heavy hit.",
+				"Shield block: with a shield in your other hand, hold right mouse to raise it. You shuffle and cannot swing, but hits from the front do far less. BLOCKED pops up when it works. Your shield's Evade bonus still counts when it is down.",
+				"Sprint is a toggle now: tap Shift to run. Stop for a moment, or raise your sights, and you are walking again.",
+				"Up against a wall, the camera rises over your head to find room instead of jamming into the back of it.",
+				"The friendly-fire warning closes properly: the X, Esc and \"don't ask again\" all work.",
+				"Achievements: rewards waiting to be claimed show what they pay, you can click one to see what it was for, and claiming shows you exactly what landed.",
+				"The Trading Post at Fort Tiner has just two tabs, TROPHIES and TRADING POST, and only gold. The Trophy Case shows a blank slot (with a hint where to look) for each trophy you have not found, and full details for the ones you have.",
+				"Cillinan's counter has a SELL tab: everything in your bag with its price. Gear you are wearing says EQUIPPED and cannot be sold from there.",
+				"Trading: a GIVE button hands an item over for nothing, so you can give things to friends and NPCs who cannot pay.",
+				"The World Dungeon gate: run into the glowing ring to jump in. The same countdown then takes the whole party through.",
+				"A loading card holds the Mountain's intro until the shaders and textures are ready, so the show starts looking right.",
+				"Hiss Cranson nods less and looks into the camera now and then.",
+				"Fort Tiner: one sign and a smaller flame on the torch rack, so you can read it. Dirt paths lead in from the meadow. The watchtowers stand just outside the wall. Townsfolk show just their names overhead; their lines are in the subtitles.",
+				"The thing hanging in the sky near the summit was Hiss's studio set, seen from far away. It is gone outside the intro.",
+				"The streaks across the sky from the far mountain ranges are fixed.",
+				"The meadow is alive: real grass and wildflowers, a river, herbs to pick, wildlife, and a herb gatherer by the water. Worth a wander.",
+				"After the eruption, the lava does not stop where it used to. It keeps coming, all the way into Fort Tiner. Do not hang around.",
+				"Lava pools glow down their sides now, not just on top.",
+				"The mine tunnels are dark again: bring a torch. The pickaxe standing on its end in the middle of the mine floor now leans against the wall.",
+				"The eruption warning no longer prints over the quest line at the top of the screen.",
+				"Cage stops have a real queue: a circle on the floor for each person waiting, and the sign on the cage gate. Talk to whoever is at the front of the line to persuade them to let you go first, or pay them 250 gold. The cage has numbered places to stand.",
+				"The boombox plays your own songs. Buy it at the Prize Counter, then CHANGE SONG to pick an MP3 (up to 6 MB). It plays quietly, only near the boombox, and everyone nearby hears it. It has a proper boombox model now.",
+				"Training Grounds, round two: a longer obstacle run, two new stations (SHUTTLE RUN and LONG JUMP), a bell at the top of the climbing wall that you ring with E to finish, and a difficulty meter on the sparring pit from EASY to NIGHTMARE.",
+				"The Unboxing Stage in the Safe Room: stand on the square and your loot boxes open on the big screen while everyone watches from the seats.",
+				"Loot boxes: the boons are gone (they never said what they did). Potions and torches can come out of boxes now. Lots of new loot is on the way."
+			]
+		},
+		{
+			"id": "2026-12-07c",
+			"title": "Two signs gone",
+			"lines": [
+				"The two STAIRS DOWN signs in the middle of the Resinator's cavern are gone. The hatch opening and the lit stairs say it."
+			]
+		},
+		{
+			"id": "2026-12-07b",
+			"title": "Skins, quests, a twinkle, and a belt you can drag",
+			"lines": [
+				"New SKINS page in the Tab menu. Skins are earned, never sold, and they are gone from the shop. Scroll through the ones you have in a turning full-body view, read what each one does, and WEAR or TAKE OFF. A red dot marks a skin you have not looked at yet. Nothing is put on for you.",
+				"Wearing a skin does something. The Boythrob Stage Outfit brings more viewers, and more again for every other Boythrob in the room. Ken Scott: +2 Charisma. Pirate Scott: just the look. Arr. There are others.",
+				"How to get them: the Boythrob outfit comes with Fame (Hiss Cranson's quest). The rest you will have to find.",
+				"Fame now also comes from music playing near you and sprays on the walls, and from emoting (on a cooldown; emoting near a boss resets it).",
+				"New QUESTS page in the Tab menu: what this game wants of you right now, Hiss's Fame quest with a progress bar, and every bounty with a CLAIM button. A red dot means a bounty is waiting to be claimed.",
+				"Things worth walking to twinkle when they are in front of you: herbs, gear on the ground, chests with something left for you (the old miner's pack too), and bodies that still have loot.",
+				"The belt can be dragged. Open Inventory: drag a slot onto another to swap them, drag one into OFF THE BELT to take it off, or drag something from there onto a slot. RESET BELT puts it back the way it was.",
+				"Health starts coming back 5 seconds after you were last hurt, not straight away.",
+				"The Molten Resinator's roar no longer tears his chest open: he rears from the hips now, arms still flung wide. His overhead rock throw was toned down a little for the same reason."
+			]
+		},
+		{
+			"id": "2026-12-06d",
+			"title": "The Training Grounds",
+			"lines": [
+				"New: the Training Grounds, through the green door in the Safe Room's south wall, where the Chop Shop stood. Four stations to learn the game before the stakes are real.",
+				"OBSTACLE RUN: stand on START, then go. Hurdles, a zigzag, stepping stones over a lava floor (touch it and you go back to the edge) and vault walls. Fastest time.",
+				"CLIMBING WALL: stand on the green mat and Climbing goes in your hands. Hold left mouse, walk into the wall, and top out by the bell, 14 m up. Fastest time. Falls in here do not hurt. Walk away from the wall and Climbing comes back off.",
+				"DUMMY LINE: hit any dummy to start your 20 seconds. Fists, weapons, spells and throws all count. Most damage wins.",
+				"SPARRING PIT: stand on the orange mat inside the pit for a second. Three waves of interns, fastest clear. You cannot go down in the pit: at 1 HP the bout ends and you are patched up. One bout at a time, and a bout with a friend in the pit does not go on the board.",
+				"The HIGH SCORES board on the north wall shows the top three for each station. Finish all four once and your name goes under it, with 100 gold.",
+				"Each station pays half a level of XP the first time you finish it, so all four is about two levels, and a little after that. Training XP stops at level 8. The levels are real; the grounds just cannot take anyone past 8.",
+				"The World Dungeon door now says level 8 is suggested. Standing on it lists anyone under level 8 who has not trained. It warns; it never stops you."
+			]
+		},
+		{
+			"id": "2026-12-06c",
+			"title": "The Chop Shop is closed for now",
+			"lines": [
+				"The Chop Shop's garage bay is gone from the Safe Room, and the counter has no CHOP SHOP tab. Repo Rally is resting for a while. Your scrap and truck upgrades are kept for when it comes back."
+			]
+		},
+		{
+			"id": "2026-12-06b",
+			"title": "The party menu, and waiting for a friend",
+			"lines": [
+				"The gold door into the World Dungeon now counts you when you walk into its glowing ring. Before, only the gold floor in front of it did, and walking into the gate did nothing.",
+				"F2 (the party menu) is tidied up: who is here first, then invites, then the host's tools, then your password, and the ways out along the bottom.",
+				"New host tool, Fort Tiner (skip the intro): takes everyone to a fresh Floor One, standing in the fort, past Hiss's opening. Click it twice. Use it if the intro ever goes wrong. It replaced the old Start the run button, which went to the retired dungeon.",
+				"New host tool, Hold for a rejoin: if a friend crashes, the host freezes the game for everyone until they click Resume. The menu lists who dropped and who is back, everyone sees GAME HELD, and friends can rejoin while it is held.",
+				"Fixed: the NEW 1/3 to 3/3 tip cards (open your menu, loot boxes, equip something) let their text run off the card. The card now fits its words and grows with the screen."
+			]
+		},
+		{
+			"id": "2026-12-06a",
+			"title": "Damage numbers clear the face",
+			"lines": [
+				"Picture damage numbers now start just above the head they belong to, crit burst and all, so they never cover a face.",
+				"A number over someone behind you fades to a ghost instead of drawing over your body, and a number behind a wall is hidden, the way the old numbers were.",
+				"The Fourteener's distant mountains stand on a valley floor now. From High Camp they looked like floating islands with their bottoms cut off."
+			]
+		},
+		{
+			"id": "2026-12-05g",
+			"title": "Picture damage numbers",
+			"lines": [
+				"Five new damage skins at the prize counter, drawn as real pictures instead of text: Ore Vein (lava rock), Final Notice (a red rubber stamp), Sponsor Gold, Mile High (frosted granite) and Neon Mile (pink neon).",
+				"Each one arrives in its own way. Ore Vein glows and throws embers, Final Notice slams down like a stamp in a puff of dust, Sponsor Gold gets a sparkle, Neon Mile flickers on like a sign, and Mile High lands in a frost flash with snow drifting past.",
+				"Critical hits are bigger now and land on a burst in your skin's colour. With no skin, a crit is bigger with a bright glow and a \"!\"."
+			]
+		},
+		{
+			"id": "2026-12-05f",
+			"title": "The party has new bodies",
+			"lines": [
+				"CJ, Scott, Kyle, Marcel and Vaughn have new, more detailed bodies, with full materials. Rival crawlers you meet keep the old ones.",
+				"The torch's name and description say Torch. When you drop one, it lies on the floor as a torch."
+			]
+		},
+		{
+			"id": "2026-12-05e",
+			"title": "Lord Voldemortgage's new look, and the Supercan",
+			"lines": [
+				"Lord Voldemortgage has a new body, and the ring of papers around his head turns slowly. When he casts, it whirls, lifts and glows. When he charges the Balloon Payment, it spins faster as the balloon fills. When he dies, he tips onto his face and the papers fold away.",
+				"Fixed: Lord Voldemortgage drifted up and away the first time anything hit him, and never came back down. He now stays at his height.",
+				"New Celestial gear, The Supercan (Back). +2 CON, +2 CHA, and resistant to Fire, Cold, Electric, Poison, Necrotic and Psychic damage. Physical damage is still your problem.",
+				"The Supercan lets you fly. It adds a Fly slot to your belt. Press it, then use Space to rise and Ctrl to sink. Press it again and you float down without fall damage. It does not work in the climbing games."
+			]
+		},
+		{
+			"id": "2026-12-05d",
+			"title": "Polish: doors, flicker, and a bar at Fort Tiner",
+			"lines": [
+				"The Safe Room's two doors are real gates now, with their names over them. They were plain coloured blocks.",
+				"The hole in the Safe Room's south wall is closed. It was the doorway to the old lobby, and you could walk through it and fall out of the room. The old lobby is still on the Tab menu.",
+				"Fort Tiner's shop is Ma Ore behind a bar in front of the Trading Post. Press E on her and choose Shop. The gold pad you had to stand on is gone.",
+				"Fixed flickering: the east corners, ceiling and carpet edge of the Safe Room by the casino door, and the trail running into Fort Tiner. Two things were built in the same place.",
+				"Fixed: the cabin names at Fort Tiner hung inside the roofs. Each cabin has its own signpost out front now.",
+				"Fixed: mine drifts with boulders filling the whole tunnel. Rubble is fitted to the tunnel on every side now.",
+				"The torch is a stick with a flame, not a diner lamp bigger than your head. A light in your hand no longer draws a hard white spot on shiny walls.",
+				"Fixed: Gate Run's gate showed a grey test grid inside the ring. It shows stars.",
+				"Loot boxes open on the loot box screen from everywhere, including the station in the Safe Room.",
+				"SEND ALLIES HOME only shows when you have allies out.",
+				"The Chop Shop's pegboard and wrenches, and three rugs in the casino, were hidden inside the wall and under the carpet. You can see them now.",
+				"The red cross over a knocked teammate sits closer to the body when you are standing next to them.",
+				"Written lines that still said tickets or points say gold."
+			]
+		},
+		{
+			"id": "2026-12-05c",
+			"title": "Finding each other, and a better-looking mountain",
+			"lines": [
+				"A knocked teammate now shows a red cross over their body, through walls, with their name, how far away they are and their death saves. If they are behind you, an arrow on the edge of the screen points the way. Walk up and press E to help them up. You do not have to aim at them; E picks the downed friend nearest you.",
+				"Points are gone. Everything on the mountain that gave points (height, the summit, ledge camps, belaying a teammate, mine kills, getting inside before the lava) now pays gold the moment you earn it.",
+				"The Safe Room plays Chizz's \"Freaks\" now instead of the old song.",
+				"A red dot shows when something is waiting: on the ACHIEVEMENTS tab for rewards to claim, on the LOOT BOXES button for sealed boxes, and next to the [Tab] hint at the bottom of the screen.",
+				"Fort Tiner is real timber now: log palisade, gate, well, lanterns, a proper campfire, and real fire on the torch rack.",
+				"Lucky Tuesday's timber sets, mine rails and the gallery fire got the same treatment.",
+				"The small campfires that appear while climbing are ledge camps: two climbers resting together on a high ledge pitch one. Each pays 25 gold, saves your spot and doubles stamina regen nearby. They now look like camps, with a tent, a fire and a flag.",
+				"Fixed: while climbing, the camera could slip inside the mountain, so you saw through the rock.",
+				"Fixed: big plain grey blocks on the mountain. They were filler behind the distant ranges, seen from the back; the ranges are solid from both sides now, and the mountain's own walls wear its rock.",
+				"Fixed: the event feed sometimes named a player by a code name (BP_ThirdPersonCharacter...) instead of their name.",
+				"Fixed: the achievements page's open button did nothing you could see. It now claims every reward and opens the loot box screen.",
+				"Fixed: hats floated above the heads of the Fort Tiner townsfolk and the rival crawlers. They sit on the head now."
+			]
+		},
+		{
+			"id": "2026-12-05b",
+			"title": "Games against each other",
+			"lines": [
+				"Trade with another player: press E on them, then Trade with them. Both sides put up items and gold, and both must accept. Any change clears both accepts.",
+				"Duels: press E on another player, then Challenge them to a duel. Only the two of you can hurt each other, even in the Safe Room. First knocked to 1 HP loses, and everyone gets their health back after.",
+				"Look Away: press E on another player, then Play Look Away. Each round one of you points and the other looks, 3 seconds to pick. Look where they point and you get slapped.",
+				"The loaner kiosk on the lane duel now shows its gear as item boxes, like the inventory.",
+				"Fixed: guests climbed at a third of their real speed. Climbing is now the same speed for everyone.",
+				"Patch notes live here now. The red dot means there is something you have not read.",
+				"Fort Tiner has a torch rack just inside the gate. Press E to take one (two each). The mine is dark.",
+				"Lucky Tuesday's mine levels branch into long, winding hallways now, with camps at the far dead ends."
+			]
+		},
+		{
+			"id": "2026-12-05a",
+			"title": "Multiplayer fixes",
+			"lines": [
+				"Fixed: guests could fall through the mine elevator. Riders now stay on the car floor on every machine.",
+				"Fixed: intros, the elevator and the eruption ran on each player's own clock, up to 17 seconds apart. Everyone now runs on the host's clock.",
+				"Fixed: summoned friends T-posed for guests.",
+				"Fixed: a crash for guests when the party left the Den (the casino floor).",
+				"Fixed: the Center could pay out the floor without the boss dying.",
+				"Fixed: staying seated at the wheel let you spin past its cooldown.",
+				"Fixed: players on different builds could join each other. Now the game says which build you need.",
+				"The intro skip no longer waits on players who crashed. The host, or half the party, can skip."
+			]
+		}
+	]
+}

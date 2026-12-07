@@ -1056,5 +1056,43 @@
     "HandlingSkillId": "",
     "FumbleOnNatural": 1,
     "AttackCooldownOverride": 0.0
+  },
+  {
+    "Name": "Supercan",
+    "ItemId": "Supercan",
+    "DisplayName": "The Supercan",
+    "Slot": "Back",
+    "Description": "A sponsor's mascot, retired after one focus group. It still believes in you. Strap it on and it flies you anywhere the floor allows, and takes the fire, the frost, the shocks, the poison, the rot and the voices for you. Punches remain your problem.",
+    "BonusStrength": 0,
+    "BonusIntelligence": 0,
+    "BonusConstitution": 2,
+    "BonusDexterity": 0,
+    "BonusCharisma": 2,
+    "WeaponDamageDie": 0,
+    "WeaponDamageType": "Physical",
+    "EvadeBonus": 0,
+    "Rarity": "Celestial",
+    "AttackRangeOverride": 0.0,
+    "MassKilograms": 2.0,
+    "Mesh": "/Game/DCC/Equipment/Supercan/SM_Supercan/StaticMeshes/SM_Supercan.SM_Supercan",
+    "AttachSocket": "spine_03Socket",
+    "GoldValue": 1500,
+    "bIsCursed": false,
+    "WeaponSkillId": "",
+    "SplashRadius": 0.0,
+    "HandlingSkillId": "",
+    "FumbleOnNatural": 1,
+    "AttackCooldownOverride": 0.0,
+    "ResistanceDamageType": "Fire",
+    "ResistanceLevel": "Resistant",
+    "AlsoResists": [
+      "Cold",
+      "Electric",
+      "Poison",
+      "Necrotic",
+      "Psychic"
+    ],
+    "bGrantsFlight": true,
+    "GroundMesh": "/Game/DCC/Equipment/Supercan/SM_Supercan/StaticMeshes/SM_Supercan.SM_Supercan"
   }
 ]

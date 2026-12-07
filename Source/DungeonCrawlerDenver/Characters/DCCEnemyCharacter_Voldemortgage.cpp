@@ -11,6 +11,29 @@
 #include "Animation/AnimSequence.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "NiagaraComponent.h"
+#include "NiagaraFunctionLibrary.h"
+#include "NiagaraSystem.h"
+
+namespace
+{
+	// From Tools/split_voldemortgage.py (SourceArt/Voldemortgage2026/halo.json): where the halo's middle sits on the
+	// 180 cm body, in actor space (X forward, Y right), and the ring's up. The front edge rides higher than the back.
+	const FVector HaloCentreCm(-2.06f, -1.3f, 173.42f);
+	const FVector HaloUp(-0.5139f, -0.0775f, 0.8543f);
+	// The body is 180 cm; he stands about 2.6 m.
+	constexpr float BodyScale = 1.45f;
+	// The glTF import keeps Blender's X and flips its Y (mesh = Bx, -By, Bz), so the model faces the mesh's +Y with his
+	// shoulders along X. Yaw -90 turns that front onto the actor's forward (a screen probe in the Den showed his shoulders
+	// lying along his facing at 0). The halo numbers above are already in actor space and need no turn.
+	constexpr float BodyYaw = -90.0f;
+	// A faint light inside the ring at rest, so the papers read in a dark room; casting adds to it.
+	constexpr float HaloRestGlow = 600.0f;
+}
 
 ADCCEnemyCharacter_Voldemortgage::ADCCEnemyCharacter_Voldemortgage()
 {
@@ -169,6 +192,135 @@ ADCCEnemyCharacter_Voldemortgage::ADCCEnemyCharacter_Voldemortgage()
 	ChannelingLabel->SetTextRenderColor(FColor(255, 90, 80));
 	ChannelingLabel->SetText(FText::GetEmpty());
 	ChannelingLabel->SetVisibility(false);
+
+	// The 2026-12-05 model: a static body under a bobbing rig, and the paper halo on a tilted pivot over his head.
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> NewBody(
+		TEXT("/Game/DCC/Characters/Voldemortgage/V2026/Voldemortgage2026/StaticMeshes/SM_Voldemortgage2026.SM_Voldemortgage2026"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> NewHalo(
+		TEXT("/Game/DCC/Characters/Voldemortgage/V2026/Voldemortgage2026/StaticMeshes/SM_Voldemortgage2026_Halo.SM_Voldemortgage2026_Halo"));
+	const float HalfHeight = GetCapsuleComponent() ? GetCapsuleComponent()->GetUnscaledCapsuleHalfHeight() : 90.0f;
+	BodyRig = CreateDefaultSubobject<USceneComponent>(TEXT("BodyRig"));
+	BodyRig->SetupAttachment(GetRootComponent());
+	BodyRig->SetRelativeLocation(FVector(0.0f, 0.0f, -HalfHeight));
+	BodyRig->SetRelativeScale3D(FVector(BodyScale));
+
+	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
+	BodyMesh->SetupAttachment(BodyRig);
+	BodyMesh->SetRelativeRotation(FRotator(0.0f, BodyYaw, 0.0f));
+	BodyMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BodyMesh->SetGenerateOverlapEvents(false);
+
+	HaloPivot = CreateDefaultSubobject<USceneComponent>(TEXT("HaloPivot"));
+	HaloPivot->SetupAttachment(BodyRig);
+	HaloPivot->SetRelativeLocation(HaloCentreCm);
+	HaloPivot->SetRelativeRotation(FRotationMatrix::MakeFromZ(HaloUp.GetSafeNormal()).Rotator());
+
+	HaloMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("HaloMesh"));
+	HaloMesh->SetupAttachment(HaloPivot);
+	HaloMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HaloMesh->SetGenerateOverlapEvents(false);
+
+	HaloLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("HaloLight"));
+	HaloLight->SetupAttachment(HaloPivot);
+	HaloLight->IntensityUnits = ELightUnits::Candelas;
+	HaloLight->SetIntensity(HaloRestGlow);
+	HaloLight->SetAttenuationRadius(900.0f);
+	HaloLight->SetLightColor(FLinearColor(0.35f, 0.8f, 1.0f)); // his eyes
+	HaloLight->SetCastShadows(false);
+
+	if (NewBody.Succeeded() && NewHalo.Succeeded())
+	{
+		BodyMesh->SetStaticMesh(NewBody.Object);
+		HaloMesh->SetStaticMesh(NewHalo.Object);
+		if (USkeletalMeshComponent* Old = GetMesh())
+		{
+			Old->SetHiddenInGame(true);
+			Old->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::OnlyTickPoseWhenRendered;
+		}
+	}
+}
+
+void ADCCEnemyCharacter_Voldemortgage::OnCastFx(float HoldSeconds, FName SkillId)
+{
+	const UWorld* World = GetWorld();
+	if (!World || !HaloPivot || World->GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	CastFxUntil = World->GetTimeSeconds() + FMath::Max(1.4f, HoldSeconds);
+	if (UNiagaraSystem* Burst = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Free_Spells/VFX_Niagara/NS_Free_Spells_Buff_Soul.NS_Free_Spells_Buff_Soul")))
+	{
+		if (CastBurst.IsValid())
+		{
+			CastBurst->DeactivateImmediate();
+		}
+		CastBurst = UNiagaraFunctionLibrary::SpawnSystemAttached(Burst, HaloPivot, NAME_None, FVector::ZeroVector, FRotator::ZeroRotator,
+			EAttachLocation::KeepRelativeOffset, true);
+	}
+}
+
+void ADCCEnemyCharacter_Voldemortgage::TickHalo(float DeltaSeconds)
+{
+	const UWorld* World = GetWorld();
+	if (!World || !BodyRig || !HaloMesh || !HaloMesh->GetStaticMesh())
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	const float Feet = -(GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f);
+
+	// What the halo wants to be doing: drifting at rest, whirling while he casts, and winding up with the Balloon Payment.
+	float WantSpin = HaloIdleSpin, WantLift = 0.0f, WantFlare = 0.0f;
+	if (Now < CastFxUntil)
+	{
+		WantSpin = HaloCastSpin;
+		WantLift = 14.0f;
+		WantFlare = 1.0f;
+	}
+	else if (CastBurst.IsValid())
+	{
+		CastBurst->Deactivate();
+		CastBurst = nullptr;
+	}
+	if (Boss && Boss->IsCharging())
+	{
+		const float P = Boss->GetChargeProgress();
+		WantSpin = FMath::Lerp(160.0f, 760.0f, P);
+		WantLift = 10.0f + 22.0f * P;
+		WantFlare = 0.35f + 0.65f * P;
+	}
+
+	if (IsDead())
+	{
+		// He tips forward onto his face and the papers settle: no spin, the halo shrinks away.
+		if (DiedAt < 0.0)
+		{
+			DiedAt = Now;
+			DeathDrop = 0.0f;
+			FHitResult Hit;
+			const FVector From = GetActorLocation() + FVector(0.0f, 0.0f, Feet);
+			FCollisionQueryParams Query(SCENE_QUERY_STAT(VoldemortgageFloor), false, this);
+			if (World->LineTraceSingleByChannel(Hit, From + FVector(0, 0, 20), From - FVector(0.0f, 0.0f, 3000.0f), ECC_WorldStatic, Query))
+			{
+				DeathDrop = FMath::Max(0.0f, From.Z - Hit.ImpactPoint.Z);
+			}
+		}
+		const float T = FMath::Clamp(float(Now - DiedAt) / 1.3f, 0.0f, 1.0f);
+		const float Fall = T * T;
+		BodyRig->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, Feet - DeathDrop * Fall), FRotator(-84.0f * Fall, 0.0f, 0.0f));
+		HaloMesh->SetRelativeScale3D(FVector(FMath::Max(0.01f, 1.0f - T)));
+		HaloLight->SetIntensity(0.0f);
+		return;
+	}
+
+	BodyRig->SetRelativeLocation(FVector(0.0f, 0.0f, Feet + 4.0f * FMath::Sin(float(Now) * 1.3f)));
+	HaloSpin = FMath::FInterpTo(HaloSpin, WantSpin, DeltaSeconds, 3.0f);
+	HaloLift = FMath::FInterpTo(HaloLift, WantLift, DeltaSeconds, 5.0f);
+	HaloFlare = FMath::FInterpTo(HaloFlare, WantFlare, DeltaSeconds, 6.0f);
+	HaloAngle = FMath::Fmod(HaloAngle + HaloSpin * DeltaSeconds, 360.0f);
+	HaloMesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, HaloLift + 1.5f * FMath::Sin(float(Now) * 2.1f)), FRotator(0.0f, HaloAngle, 0.0f));
+	HaloMesh->SetRelativeScale3D(FVector(1.0f + 0.25f * HaloFlare));
+	HaloLight->SetIntensity(HaloRestGlow + 8000.0f * HaloFlare);
 }
 
 void ADCCEnemyCharacter_Voldemortgage::BeginPlay()
@@ -190,9 +342,39 @@ void ADCCEnemyCharacter_Voldemortgage::BeginPlay()
 	}
 }
 
+void ADCCEnemyCharacter_Voldemortgage::KeepHover(float DeltaSeconds)
+{
+	// Every hit staggers its target with LaunchCharacter, which puts a character in MOVE_Falling. He has no gravity, so
+	// he never landed and drifted up and away for good (found 2026-12-05: 5 m up after a few of Lil' Zophie's bites).
+	// Back to flying at once, so the shove brakes to a short jolt, then ease back to his hover height.
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!HasAuthority() || !Movement || IsDead())
+	{
+		return;
+	}
+	if (Movement->MovementMode == MOVE_Falling)
+	{
+		Movement->SetMovementMode(MOVE_Flying);
+	}
+	FVector At = GetActorLocation();
+	if (!bHomeZSet)
+	{
+		HomeZ = At.Z;
+		bHomeZSet = true;
+	}
+	if (FMath::Abs(At.Z - HomeZ) > 1.0f)
+	{
+		At.Z = FMath::FInterpTo(At.Z, HomeZ, DeltaSeconds, 3.0f);
+		Movement->Velocity.Z = 0.0f;
+		SetActorLocation(At, true);
+	}
+}
+
 void ADCCEnemyCharacter_Voldemortgage::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	KeepHover(DeltaSeconds);
+	TickHalo(DeltaSeconds);
 
 	if (!BalloonMesh || !Boss)
 	{

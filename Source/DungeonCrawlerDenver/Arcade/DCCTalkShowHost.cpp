@@ -1,4 +1,5 @@
 #include "Arcade/DCCTalkShowHost.h"
+#include "Arcade/DCCHissHead.h"
 #include "Components/StaticMeshComponent.h"
 #include "Dialogue/DCCVoiceLines.h"
 #include "GameFramework/GameStateBase.h"
@@ -6,6 +7,7 @@
 #include "NiagaraFunctionLibrary.h"
 #include "Characters/DCCSynthAudio.h"
 #include "Characters/DCCRetargetFix.h"
+#include "Arcade/DCCCosmetics.h"
 #include "Session/DCCSession.h"
 #include "Session/DCCProfile.h"
 #include "Net/UnrealNetwork.h"
@@ -150,6 +152,7 @@ ADCCTalkShowHost::ADCCTalkShowHost()
 void ADCCTalkShowHost::BeginPlay()
 {
 	Super::BeginPlay();
+	DCCHissHead::Attach(Mesh); // gentler nods, and now and then a look into the camera (2026-12-06)
 	Script.Reset(); // nothing until somebody walks up
 	NextLineIndex = 0;
 }
@@ -502,14 +505,32 @@ void ADCCTalkShowHost::BuildSuitScript(ADCCCharacterBase* Asker)
 		TEXT("Keep the suit? With those numbers? Sweetheart, that tracksuit has more fans than you do."),
 		TEXT("The suit belongs to the network. You want merch, you need a Fame level I can say out loud without laughing."),
 		TEXT("Ha! No. Come back when ten thousand people tune in to watch you tie your shoes.") };
+	// The quest (2026-12-04): reach FAME SuitFame and the suit is yours. He says it every time, with where you stand.
+	const int32 Need = DCCCosmetics::SuitFame;
+	if (Fame >= Need)
+	{
+		FDCCDialogueLine Yes;
+		Yes.LineId = NAME_None;
+		Yes.SpeakerId = SpeakerId;
+		Yes.Text = FText::FromString(FString::Printf(TEXT("FAME %d? Fine. FINE. The network says it is yours. Try not to sweat through it on camera.  [The Boythrob outfit is yours: wear it from the shop, under Outfit.]"), Fame));
+		Yes.DisplaySeconds = 6.5f;
+		Script.Add(Yes);
+		return;
+	}
 	const int32 Pick = FMath::RandRange(0, 2);
 	FDCCDialogueLine No;
 	No.LineId = Rows[Pick];
 	No.SpeakerId = SpeakerId;
 	// The words, with the numbers he is laughing at.
-	No.Text = FText::FromString(FString::Printf(TEXT("%s  [%s: FAME %d. It takes FAME 25.]"), Texts[Pick], *Name, Fame));
+	No.Text = FText::FromString(FString::Printf(TEXT("%s  [%s: FAME %d of %d]"), Texts[Pick], *Name, Fame, Need));
 	No.DisplaySeconds = 6.0f;
 	Script.Add(No);
+	FDCCDialogueLine Deal;
+	Deal.LineId = NAME_None;
+	Deal.SpeakerId = SpeakerId;
+	Deal.Text = FText::FromString(FString::Printf(TEXT("But. Hit FAME %d and the suit is yours. I'll even have it dry-cleaned.  [QUEST: KEEP THE SUIT. Every Fame level counts. %d to go.]"), Need, Need - Fame));
+	Deal.DisplaySeconds = 6.0f;
+	Script.Add(Deal);
 }
 
 // Every machine: his "!" (once three of the six have cleared Floor One), and the event itself, from its replicated start.

@@ -1,5 +1,6 @@
 #include "Characters/DCCRivalLook.h"
 
+#include "AnimationRuntime.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Characters/DCCCreatureLook.h"
 #include "Characters/DCCRetargetFix.h"
@@ -43,6 +44,41 @@ namespace DCCRivalLook
 		static FAutoConsoleVariableRef CVarForceBody(TEXT("dcc.RivalForceBody"), GForceBody,
 			TEXT("Make every procedural rival wear this body index (0-4 party, 5+ forged), -1 for the usual mix."));
 
+		/** The top of a body's head in its own mesh space: straight above the head bone, at the top of the mesh. */
+		bool CrownOf(const USkeletalMesh* Mesh, FName HeadBone, FTransform& OutHead, FVector& OutCrown)
+		{
+			const FReferenceSkeleton& Ref = Mesh->GetRefSkeleton();
+			const int32 Bone = Ref.FindBoneIndex(HeadBone);
+			if (Bone == INDEX_NONE)
+			{
+				return false;
+			}
+			OutHead = FAnimationRuntime::GetComponentSpaceTransformRefPose(Ref, Bone);
+			OutCrown = FVector(OutHead.GetLocation().X, OutHead.GetLocation().Y, Mesh->GetImportedBounds().GetBox().Max.Z);
+			return OutCrown.Z > OutHead.GetLocation().Z; // no usable bounds: leave the socket alone
+		}
+
+		/** Old Gus's miner's helmet floated a hand's width over his hair (Zoe's screenshot, 2026-12-05): the borrowed head
+		 *  socket kept CJ's offset from the head bone, and a forged body's head bone sits at a different height inside its
+		 *  head. So the socket keeps CJ's offset from the CROWN instead, and CJ's facing, whatever this body's bone does.
+		 *  Hats fitted on CJ then fit every forged body; the gear bench can still nudge one body on top. */
+		void FitToCrown(const USkeletalMesh* Model, const USkeletalMesh* Body, USkeletalMeshSocket& Sock)
+		{
+			FTransform ModelHead, BodyHead;
+			FVector ModelCrown, BodyCrown;
+			if (!Model || !Body || !CrownOf(Model, Sock.BoneName, ModelHead, ModelCrown) || !CrownOf(Body, Sock.BoneName, BodyHead, BodyCrown))
+			{
+				return;
+			}
+			const FTransform OnModel = FTransform(Sock.RelativeRotation, Sock.RelativeLocation) * ModelHead;   // in CJ's mesh space
+			const FTransform Want(OnModel.GetRotation(), BodyCrown + (OnModel.GetLocation() - ModelCrown));
+			const FTransform Local = Want.GetRelativeTransform(BodyHead);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Sockets] %s headSocket fitted to the crown: %s (CJ's offset was %s)"), *Body->GetName(),
+				*Local.GetLocation().ToCompactString(), *Sock.RelativeLocation.ToCompactString());
+			Sock.RelativeLocation = Local.GetLocation();
+			Sock.RelativeRotation = Local.Rotator();
+		}
+
 		/** Forged meshes carry no sockets of their own (the Python API cannot add them), so hang the four gear sockets
 		 *  on first use, copied from CJ's mesh: same skeleton, same bone names. */
 		void EnsureSockets(USkeletalMesh* Body)
@@ -61,11 +97,19 @@ namespace DCCRivalLook
 					continue;
 				}
 				USkeletalMeshSocket* Sock = NewObject<USkeletalMeshSocket>(Body);
+				// A socket made at runtime on a mesh asset must be rooted (2026-12-04 crash, Scott and Kyle, loading and on the pose
+				// bench): a packaged game loads some meshes into the never-collected "disregard for GC" pool, and the engine stops
+				// the game if one of those points at an object that is not in the root set.
+				Sock->AddToRoot();
 				Sock->SocketName = From->SocketName;
 				Sock->BoneName = From->BoneName;
 				Sock->RelativeLocation = From->RelativeLocation;
 				Sock->RelativeRotation = From->RelativeRotation;
 				Sock->RelativeScale = From->RelativeScale;
+				if (Sock->SocketName == TEXT("headSocket"))
+				{
+					FitToCrown(Model, Body, *Sock);
+				}
 #if WITH_EDITOR
 				Body->AddSocket(Sock);
 #else

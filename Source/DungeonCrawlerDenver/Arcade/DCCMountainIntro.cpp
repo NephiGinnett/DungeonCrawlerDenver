@@ -12,11 +12,14 @@
 
 #include "Arcade/DCCArcadeGames.h"
 #include "Arcade/DCCSets.h"
+#include "Arcade/DCCHissHead.h"
 #include "InputCoreTypes.h"
 #include "GameFramework/PlayerState.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "HAL/IConsoleManager.h"
 #include "Engine/LevelStreamingDynamic.h"
+#include "Engine/Level.h"
+#include "Engine/TextRenderActor.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Dialogue/DCCVoiceLines.h"
 #include "Onboarding/DCCOnboardingComponent.h"
@@ -33,6 +36,11 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "ShaderPipelineCache.h"
+#include "ContentStreaming.h"
+#if WITH_EDITOR
+#include "ShaderCompiler.h"
+#endif
 
 namespace DCCIntro
 {
@@ -142,12 +150,55 @@ void ADCCArcadeClimb::VoteSkipIntro(APlayerState* Who)
 		Voted += (PC && PC->PlayerState && IntroSkippers.Contains(PC->PlayerState->GetPlayerName())) ? 1 : 0;
 	}
 	IntroSkipVotes = Voted;
-	IntroSkipNeeded = Players.Num();
 	UE_LOG(LogTemp, Log, TEXT("[DCC Intro] %s votes to skip (%d of %d)"), *Who->GetPlayerName(), Voted, Players.Num());
-	if (Voted >= Players.Num())
+	// 2026-12-04 (Zoe: the cutscene loaded differently for each player and the skip "caused issues"): the host's skip, or
+	// half the party's, ends it for everyone. Waiting on all six left it running whenever one player missed the prompt.
+	const APlayerController* WhoPC = Who->GetPlayerController();
+	const bool bHost = WhoPC && WhoPC->IsLocalController();
+	IntroSkipNeeded = FMath::Max(1, (Players.Num() + 1) / 2);
+	if (bHost || Voted >= IntroSkipNeeded)
 	{
 		IntroSeconds = FMath::Max(0.0f, float(ServerTime() - IntroStartedAt));
 		UE_LOG(LogTemp, Log, TEXT("[DCC Intro] skipped"));
+	}
+}
+
+void ADCCArcadeClimb::IntroReady(APlayerState* Who)
+{
+	if (HasAuthority() && Who)
+	{
+		IntroReadyNames.Add(Who->GetPlayerName());
+	}
+}
+
+// Server: hold the intro until every machine is loaded (or 25 s), by pushing its start (and the round's clocks) on.
+void ADCCArcadeClimb::TickIntroLoad()
+{
+	if (!bIntroLoadWait || !HasAuthority())
+	{
+		return;
+	}
+	const double Now = ServerTime();
+	TArray<APlayerController*> Players;
+	GetPlayers(Players);
+	int32 Ready = 0;
+	for (APlayerController* PC : Players)
+	{
+		Ready += PC && PC->PlayerState && IntroReadyNames.Contains(PC->PlayerState->GetPlayerName()) ? 1 : 0;
+	}
+	if ((Players.Num() > 0 && Ready >= Players.Num()) || Now - IntroLoadSince > 25.0)
+	{
+		bIntroLoadWait = false;
+		UE_LOG(LogTemp, Log, TEXT("[DCC Intro] loading done after %.1f s (%d of %d ready); the intro starts"), Now - IntroLoadSince, Ready, Players.Num());
+		return;
+	}
+	if (IntroStartedAt < Now + 0.5)
+	{
+		const double Shift = Now + 1.2 - IntroStartedAt;
+		IntroStartedAt += Shift;
+		StartedAt += Shift;
+		NextRockAt += Shift;
+		NextGustAt += Shift;
 	}
 }
 
@@ -213,6 +264,7 @@ void ADCCArcadeClimb::BuildIntroStudio()
 			{
 				Body->PlayAnimation(Talk, true);
 			}
+			DCCHissHead::Attach(Body); // gentler nods, and now and then a look into the camera (2026-12-06)
 			IntroHiss = Hiss;
 		}
 	};
@@ -255,14 +307,16 @@ void ADCCArcadeClimb::BuildIntroStudio()
 			FHitResult Screen;
 			const FVector Eye(C.X, C.Y, Floor + 330.0f);
 			const FVector Wall = W->LineTraceSingleByChannel(Screen, Eye, Eye + FVector(0, 1600.0f, 0), ECC_Visibility) ? Screen.ImpactPoint : Eye + FVector(0, 900.0f, 0);
-			Me->Sign(Wall + FVector(110.0f, -25.0f, 0), -90.0f, TEXT("DUNGEON CRAWLER DENVER"), FColor(255, 200, 80), 42.0f); // left of the plant
-			Me->Sign(Wall + FVector(110.0f, -25.0f, -65.0f), -90.0f, TEXT("with HISS CRANSON  -  PRIMETIME"), FColor(235, 220, 255), 20.0f);
+			Me->IntroStudioExtras.Add(Me->Sign(Wall + FVector(110.0f, -25.0f, 0), -90.0f, TEXT("DUNGEON CRAWLER DENVER"), FColor(255, 200, 80), 42.0f)); // left of the plant
+			Me->IntroStudioExtras.Add(Me->Sign(Wall + FVector(110.0f, -25.0f, -65.0f), -90.0f, TEXT("with HISS CRANSON  -  PRIMETIME"), FColor(235, 220, 255), 20.0f));
 			Me->Light(Me->IntroStudioSpot + FVector(0, -400.0f, 350.0f), FLinearColor(1.0f, 0.85f, 0.6f), 6000.0f, 1200.0f);
 			PlaceHiss();
+			Me->IntroStudioShown = -1; // the set came in visible: hide or show it again on the next tick
 			UE_LOG(LogTemp, Log, TEXT("[DCC Intro] studio set ready: Hiss at %s, title at %s"), *Me->IntroStudioSpot.ToCompactString(), *Wall.ToCompactString());
 		});
 	if (Set)
 	{
+		IntroStudioSet = Set;
 		return;
 	}
 
@@ -286,6 +340,51 @@ void ADCCArcadeClimb::BuildIntroStudio()
 	PlaceHiss();
 }
 
+// The studio set is 1 km off the mountain and low: from the summit cameras (and from high on the rock in play) it was a
+// grey box in the haze. So it is drawn only in the studio shots, and unloaded once the intro is over.
+void ADCCArcadeClimb::ShowIntroStudio(bool bShow, bool bUnload)
+{
+	ULevelStreamingDynamic* Set = IntroStudioSet.Get();
+	ULevel* Level = Set ? Set->GetLoadedLevel() : nullptr;
+	if (Level)
+	{
+		for (AActor* Actor : Level->Actors)
+		{
+			if (Actor)
+			{
+				Actor->SetActorHiddenInGame(!bShow);
+			}
+		}
+	}
+	TArray<TWeakObjectPtr<AActor>> Ours = IntroStudioExtras;
+	Ours.Add(IntroHiss);
+	for (const TWeakObjectPtr<AActor>& Weak : Ours)
+	{
+		if (AActor* Actor = Weak.Get())
+		{
+			Actor->SetActorHiddenInGame(!bShow);
+			if (bUnload)
+			{
+				Actor->Destroy();
+			}
+		}
+	}
+	if (bUnload)
+	{
+		IntroStudioExtras.Reset();
+		if (Set)
+		{
+			DCCSets::Unload(Set);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Intro] studio set unloaded"));
+		}
+		IntroStudioSet.Reset();
+		IntroStudioShown = 0;
+		return;
+	}
+	// Not loaded yet: try again next tick (the ready callback also asks for that).
+	IntroStudioShown = Level ? int8(bShow) : int8(-1);
+}
+
 // Every machine: the camera, the voice, the subtitles, and the frozen player.
 void ADCCArcadeClimb::TickIntroClient(float DeltaSeconds)
 {
@@ -295,10 +394,36 @@ void ADCCArcadeClimb::TickIntroClient(float DeltaSeconds)
 	{
 		return;
 	}
+	// The loading card (2026-12-06): this machine tells the server once its shaders are prepared and its textures streamed
+	// (checked for at least 2 s, so streaming requests have registered), and never later than 22 s in.
+	if (IsIntroLoading() && !bIntroReadySent)
+	{
+		const double Real = World->GetRealTimeSeconds();
+		if (IntroLocalLoadSince < 0.0)
+		{
+			IntroLocalLoadSince = Real;
+		}
+		IntroShadersLeft = int32(FShaderPipelineCache::NumPrecompilesRemaining());
+#if WITH_EDITOR
+		IntroShadersLeft += GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0;
+#endif
+		IntroTexturesLeft = int32(IStreamingManager::Get().GetRenderAssetStreamingManager().GetNumWantingResources());
+		const double Waited = Real - IntroLocalLoadSince;
+		if ((Waited > 2.0 && IntroShadersLeft == 0 && IntroTexturesLeft == 0) || Waited > 22.0)
+		{
+			if (ADCCCharacterBase* Me = Cast<ADCCCharacterBase>(PC->GetPawn()); Me && Me->Wallet)
+			{
+				bIntroReadySent = true;
+				Me->Wallet->Server_IntroReady();
+				UE_LOG(LogTemp, Log, TEXT("[DCC Intro] this machine is ready after %.1f s (shaders %d, textures %d)"), Waited, IntroShadersLeft, IntroTexturesLeft);
+			}
+		}
+	}
 	if (!IsIntroRunning())
 	{
 		if (bIntroLocked)
 		{
+			ShowIntroStudio(false, /*bUnload=*/true);
 			bIntroLocked = false;
 			PC->ResetIgnoreMoveInput();
 			PC->ResetIgnoreLookInput();
@@ -347,7 +472,8 @@ void ADCCArcadeClimb::TickIntroClient(float DeltaSeconds)
 	// Holding SPACE votes to skip (once); letting go early starts the hold again.
 	if (!bIntroSkipSent)
 	{
-		IntroSkipHold = PC->IsInputKeyDown(EKeys::SpaceBar) ? IntroSkipHold + DeltaSeconds : 0.0f;
+		// ENTER, not SPACE (2026-12-04): SPACE is also jump, so holding it to skip made crawlers hop about under the cutscene.
+		IntroSkipHold = PC->IsInputKeyDown(EKeys::Enter) ? IntroSkipHold + DeltaSeconds : 0.0f;
 		if (IntroSkipHold >= IntroSkipHoldSeconds)
 		{
 			bIntroSkipSent = true;
@@ -362,6 +488,17 @@ void ADCCArcadeClimb::TickIntroClient(float DeltaSeconds)
 	}
 
 	const float T = float(ServerTime() - IntroStartedAt);
+	if (T < 0.0f)
+	{
+		// Still loading: the HUD draws the card over this. The camera waits on the first shot's opening frame.
+		IntroSubtitle.Reset();
+		IntroBars = 1.0f;
+		if (IntroStudioShown != 0)
+		{
+			ShowIntroStudio(false);
+		}
+		return;
+	}
 	int32 K = Shots.Num() - 1;
 	for (int32 i = 0; i < Shots.Num(); ++i)
 	{
@@ -372,6 +509,11 @@ void ADCCArcadeClimb::TickIntroClient(float DeltaSeconds)
 		}
 	}
 	const DCCIntro::FShot& Shot = Shots[K];
+	const bool bStudioShot = DCCIntro::KindOf[K] == 2 || DCCIntro::KindOf[K] == 4;
+	if (IntroStudioShown != int8(bStudioShot))
+	{
+		ShowIntroStudio(bStudioShot);
+	}
 	if (K != IntroShot)
 	{
 		IntroShot = K;

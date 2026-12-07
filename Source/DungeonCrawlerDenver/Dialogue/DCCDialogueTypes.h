@@ -109,5 +109,11 @@ enum class EDCCNPCInteractionOption : uint8
 
 	Leave,
 
+	/** Fort Tiner, Old Gus (2026-12-07): "...if you think it's going to erupt... why not leave town?" Opens the hidden quest. */
+	AskAboutLeaving,
+
+	/** Fort Tiner, once Gus has been asked: talk this townsperson into leaving (Charisma, one try each). */
+	PersuadeToLeave,
+
 	MAX UMETA(Hidden)
 };

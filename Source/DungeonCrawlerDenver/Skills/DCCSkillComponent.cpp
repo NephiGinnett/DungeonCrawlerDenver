@@ -330,6 +330,29 @@ void UDCCSkillComponent::Server_SetBeltPin_Implementation(FName SkillId, int32 S
 	}
 }
 
+void UDCCSkillComponent::Server_SetBeltKey_Implementation(const FString& Key, int32 Slot)
+{
+	// A skill must be one you know; anything else must be a belt kind's name ("#Torch", "#Tool:Piton"), short and plain.
+	if (Key.IsEmpty() || Key.Len() > 64 || Key.Contains(TEXT("|")) || (!Key.StartsWith(TEXT("#")) && !IsSkillKnown(FName(*Key))))
+	{
+		return;
+	}
+	Slot = FMath::Clamp(Slot, -1, 9);
+	BeltPins.RemoveAll([&Key, Slot](const FString& Pin)
+	{
+		FString Id, S;
+		return Pin.Split(TEXT("|"), &Id, &S, ESearchCase::IgnoreCase, ESearchDir::FromEnd) && (Id == Key || (Slot > 0 && FCString::Atoi(*S) == Slot));
+	});
+	if (Slot != 0)
+	{
+		BeltPins.Add(FString::Printf(TEXT("%s|%d"), *Key, Slot));
+	}
+	if (BeltPins.Num() > 40)
+	{
+		BeltPins.RemoveAt(0, BeltPins.Num() - 40); // a long history of drags never grows the save without end
+	}
+}
+
 int32 UDCCSkillComponent::GetWarmth(int32 Code) const
 {
 	const float Now = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
@@ -923,7 +946,7 @@ float UDCCSkillComponent::GetEffectiveRange(const FDCCSkillDef& Skill) const
 {
 	if (Skill.RangePerRank <= 0.0f)
 	{
-		return Skill.Range;
+		return DCCSkillReach::Base(Skill);
 	}
 
 	// Rank 0 (untrained) and Rank 1 both get the base range - untrained use is
@@ -932,7 +955,7 @@ float UDCCSkillComponent::GetEffectiveRange(const FDCCSkillDef& Skill) const
 	const int32 Rank = GetSkillRank(Skill.SkillId);
 	const int32 RanksAboveFirst = FMath::Max(0, Rank - 1);
 
-	return Skill.Range + Skill.RangePerRank * RanksAboveFirst;
+	return DCCSkillReach::Base(Skill) + Skill.RangePerRank * RanksAboveFirst;
 }
 
 EDCCSkillFailure UDCCSkillComponent::CanActivate(FName SkillId, AActor* Target) const

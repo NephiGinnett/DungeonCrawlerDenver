@@ -93,6 +93,49 @@ namespace DCCAttackStyle
 		}
 	}
 
+	// Measured 2026-12-06 (Tools/measure_swing_impacts.py, clip seconds): Stab 2.37 long, strikes at 0.55; Slash 2.03 / 0.88;
+	// Overhead 1.20 / 0.38; Blunt 6.93 / 1.28; Punch (boxing warm-up) 6.33 / 1.12; Shoot 1.00 / 0.18; Charged 3.17 / 1.02.
+	// The long clips (Blunt, Punch) carried a second of standing before the swing: that was the delay.
+	static constexpr float WindupKept = 0.3f;   // clip seconds of windup still played before the strike
+	static constexpr float FollowKept = 0.7f;   // and of follow-through after it
+	static FSwingTiming Around(float Strike, float Length, float Windup = WindupKept)
+	{
+		FSwingTiming T;
+		T.Start = FMath::Max(0.0f, Strike - Windup);
+		T.Impact = Strike;
+		T.End = FMath::Min(Length, Strike + FollowKept);
+		return T;
+	}
+
+	FSwingTiming Timing(EStyle Style)
+	{
+		switch (Style)
+		{
+		case Stab: return Around(0.55f, 2.367f);
+		case Slash:
+		case Chop: return Around(0.883f, 2.033f);
+		case Overhead: return Around(0.383f, 1.2f);
+		case Blunt: return Around(1.283f, 6.933f);
+		case Shoot: return Around(0.183f, 1.0f, 0.05f); // a gunshot is the click itself
+		case Throw: return Around(0.183f, 1.0f, 0.12f);
+		case Punch:
+		default: return Around(1.117f, 6.333f, 0.22f);
+		}
+	}
+
+	FSwingTiming ChargedTiming() { return Around(1.017f, 3.167f, 0.4f); }
+	const TCHAR* ChargedClipPath() { return TEXT("/Game/DCC/Characters/Shared/AnimsFixed/A_DCC_DW_ChargedSlash.A_DCC_DW_ChargedSlash"); }
+	const TCHAR* BlockClipPath() { return SNSIdle; }
+
+	float PlayRate(EStyle Style, bool bPlayer)
+	{
+		FString Path;
+		float Rate = 1.0f;
+		bool bBorrowed = false;
+		ClipFor(Style, Path, Rate, bBorrowed);
+		return bPlayer ? Rate * 1.4f : Rate;
+	}
+
 	UAnimationAsset* FindClip(const TCHAR* Path)
 	{
 		// No static TObjectPtr cache. That map is invisible to GC, so after a

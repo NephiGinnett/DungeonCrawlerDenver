@@ -1162,6 +1162,14 @@
     "MaxGold": 0,
     "ScatterRadius": 120.0,
     "EquipmentItemId": "ResinatorHeartstone"
+   },
+   {
+    "PickupClass": "/Script/DungeonCrawlerDenver.DCCPickup_Equipment",
+    "Chance": 0.12,
+    "MinGold": 0,
+    "MaxGold": 0,
+    "ScatterRadius": 120.0,
+    "EquipmentItemId": "Supercan"
    }
   ],
   "BoonEntries": [

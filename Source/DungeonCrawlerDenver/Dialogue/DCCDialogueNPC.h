@@ -203,8 +203,8 @@ public:
 	/** Server. A crawler hit this person for Damage. */
 	void TakeHit(ADCCCharacterBase* By, int32 Damage);
 
-	/** Server. Someone tried their pockets. Returns the item taken, or NAME_None (caught or empty). */
-	FName PickPocket(ADCCCharacterBase* By, bool bSucceeded);
+	/** Server. Someone tried their pockets for Want ("Gold" the purse, None anything). Returns what was taken, or NAME_None. */
+	FName PickPocket(ADCCCharacterBase* By, bool bSucceeded, FName Want = NAME_None);
 
 	/** The living NPC under By's crosshair within Range (measured to the capsule's edge), or null. */
 	static ADCCDialogueNPC* FindUnderCrosshair(const ADCCCharacterBase* By, float Range);

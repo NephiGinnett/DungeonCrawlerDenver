@@ -17,6 +17,56 @@
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
+namespace
+{
+	// About twenty feed lines name people with GetActorNameOrLabel, which in a game build is the object's code name, so the
+	// feed read "BP_ThirdPersonCharacter_C_1 gets Zoe back on their feet" (2026-12-05). One pass here, where every line is
+	// stored, swaps a crawler's code name for the first line of their DisplayName, so a new feed line cannot bring it back.
+	FText WithCrawlerNames(const UWorld* World, const FText& Text)
+	{
+		if (!World || Text.IsEmpty())
+		{
+			return Text;
+		}
+		FString Line = Text.ToString();
+		TArray<TPair<FString, FString>> Swaps;
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			const ADCCCharacterBase* Who = *It;
+			if (!Who || Who->DisplayName.IsEmpty())
+			{
+				continue;
+			}
+			const FString Code = Who->GetActorNameOrLabel();
+			if (Code.IsEmpty() || !Line.Contains(Code, ESearchCase::CaseSensitive))
+			{
+				continue;
+			}
+			FString Name = Who->DisplayName.ToString();
+			int32 Cut = INDEX_NONE;
+			if (Name.FindChar(TEXT('\n'), Cut) && Cut > 0)
+			{
+				Name = Name.Left(Cut);
+			}
+			if (!Name.IsEmpty() && Name != Code)
+			{
+				Swaps.Emplace(Code, Name);
+			}
+		}
+		if (Swaps.Num() == 0)
+		{
+			return Text;
+		}
+		// Longest first, so "..._C_1" never eats the front of "..._C_12".
+		Swaps.Sort([](const TPair<FString, FString>& A, const TPair<FString, FString>& B) { return A.Key.Len() > B.Key.Len(); });
+		for (const TPair<FString, FString>& Swap : Swaps)
+		{
+			Line.ReplaceInline(*Swap.Key, *Swap.Value, ESearchCase::CaseSensitive);
+		}
+		return FText::FromString(Line);
+	}
+}
+
 ADCCGameState::ADCCGameState()
 {
 	PrimaryActorTick.bCanEverTick = false;
@@ -52,7 +102,7 @@ void ADCCGameState::AddLogEntry(EDCCLogCategory Category, const FText& Text)
 
 	FDCCEventLogEntry Entry;
 	Entry.Category = Category;
-	Entry.Text = Text;
+	Entry.Text = WithCrawlerNames(GetWorld(), Text);
 	Entry.TimeSeconds = GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f;
 
 	EventLog.Add(Entry);
@@ -129,7 +179,7 @@ void ADCCGameState::LogRoll(const UObject* WorldContext, EDCCLogCategory Categor
 
 	FDCCEventLogEntry Entry;
 	Entry.Category = Category;
-	Entry.Text = Text;
+	Entry.Text = WithCrawlerNames(World, Text);
 	Entry.TimeSeconds = World->GetTimeSeconds();
 	Entry.Instigator = Instigator;
 	Entry.RollTarget = RollTarget;
@@ -175,9 +225,12 @@ void ADCCGameState::AddChatMessage(EDCCChatChannel Channel, const FString& Sende
 
 	ChatMessages.Add(Message);
 
+	// The viewers go first (2026-12-04): a boss fight floods Chatter at several lines a second, and the party's own messages
+	// share this history, so the oldest audience line is dropped before anything a person typed.
 	while (ChatMessages.Num() > FMath::Max(1, MaxChatMessages))
 	{
-		ChatMessages.RemoveAt(0);
+		const int32 Oldest = ChatMessages.IndexOfByPredicate([](const FDCCChatMessage& M) { return M.Channel == EDCCChatChannel::Chatter; });
+		ChatMessages.RemoveAt(Oldest != INDEX_NONE && Oldest < ChatMessages.Num() - 1 ? Oldest : 0);
 	}
 }
 

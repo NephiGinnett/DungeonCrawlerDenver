@@ -148,13 +148,10 @@ void ADCCEnemyCharacter::BeginPlay()
 	// the header. Resolved once here rather than searched for every tick.
 	CachedBossComponent = FindComponentByClass<UDCCBossComponent>();
 
-	// Only the server thinks. Clients would otherwise run a second, divergent
-	// copy of this AI against their own view of the world.
-	if (!HasAuthority())
-	{
-		SetActorTickEnabled(false);
-	}
-	else
+	// Only the server thinks: Tick returns right after the shared character tick on a guest, so the AI never runs
+	// there. The tick itself stays on (2026-12-05): turning it off also stopped the guest choosing walk/idle clips,
+	// and a summoned friend, whose body is put on after it appears, stood in a T-pose on every guest's screen.
+	if (HasAuthority())
 	{
 		// Allies get the survivability cushion here rather than in the constructor,
 		// because bIsAlly is a per-instance flag - the placed actor decides, and
@@ -950,7 +947,7 @@ bool ADCCEnemyCharacter::TryUseSkill(ADCCCharacterBase* Target)
 		// CanActivate only range-checks SingleTarget skills, so cones and areas
 		// need checking here or an enemy would happily breathe fire from across
 		// the room and hit nothing.
-		if (Skill.Targeting != EDCCSkillTargeting::Self && DistanceToTarget > Skill.Range)
+		if (Skill.Targeting != EDCCSkillTargeting::Self && DistanceToTarget > DCCSkillReach::Base(Skill))
 		{
 			continue;
 		}
@@ -1169,6 +1166,26 @@ void ADCCEnemyCharacter::Tick(float DeltaSeconds)
 	}
 
 	AAIController* AIController = Cast<AAIController>(GetController());
+
+	// Getting out of danger beats everything (FleeToward): a path where there is a navmesh, straight at it where there is not.
+	if (GetWorld()->GetTimeSeconds() < FleeUntil)
+	{
+		const FVector To = FleeTo - GetActorLocation();
+		if (To.Size2D() > 80.0f)
+		{
+			bool bPathing = false;
+			if (AIController)
+			{
+				bPathing = AIController->MoveToLocation(FleeTo, 60.0f, false, true, false, true) != EPathFollowingRequestResult::Failed;
+			}
+			if (!bPathing)
+			{
+				AddMovementInput(To.GetSafeNormal2D(), 1.0f);
+			}
+			SetActorRotation(FRotator(0.0f, To.Rotation().Yaw, 0.0f));
+		}
+		return;
+	}
 
 	// Tower defense marchers are moved by the arena. They only use this AI when a player
 	// is standing in the road in front of them.

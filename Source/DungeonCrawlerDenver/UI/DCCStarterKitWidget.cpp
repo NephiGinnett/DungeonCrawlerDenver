@@ -59,7 +59,7 @@ TSharedRef<SWidget> UDCCStarterKitWidget::RebuildWidget()
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SNew(STextBlock).Font(Font(10, true)).ColorAndOpacity(FLinearColor(1.0f, 0.86f, 0.5f))
-						.Text(FText::FromString(FString::Printf(TEXT("+ %d tickets"), Kit.Tickets)))
+						.Text(FText::FromString(FString::Printf(TEXT("+ %d gold"), Kit.Tickets)))
 					]
 				]
 			]

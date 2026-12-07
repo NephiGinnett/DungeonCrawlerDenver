@@ -19,6 +19,8 @@ class DUNGEONCRAWLERDENVER_API ADCCArcadeLobby : public ADCCArcadeArena
 	GENERATED_BODY()
 public:
 	virtual bool IsHarmless() const override { return true; } // the Safe Room
+	/** Harmless everywhere but the Training Grounds' dummy line and sparring pit (2026-12-06, Arcade/DCCTraining.h). */
+	virtual bool IsHarmlessAt(const FVector& World) const override;
 protected:
 	virtual void BuildLocal() override;
 	virtual void ServerBegin() override;
@@ -27,7 +29,10 @@ protected:
 	virtual void GetStartTransforms(TArray<FTransform>& Out) const override;
 	virtual FSky GetSky() const override;
 public:
-	virtual bool ShowsHealth() const override { return false; } // nothing can hurt you in the Den
+	/** Nothing can hurt you in the Den, so no health bar; except in the Training Grounds, which has a fight in it. */
+	virtual bool ShowsHealth() const override;
+	/** The Supercan's fight (Arcade/DCCSupercanFight.h), when one is on. */
+	virtual bool GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	/** False on the Safe Room players enter. The vote pads stay on this class. */
@@ -118,7 +123,7 @@ private:
 	/** The Chop Shop (2026-11-14): the same counter screen, opened on its upgrades tab. */
 	FVector ChopPadCenter() const { return GetActorLocation() + FVector(-2000.0f, -1050.0f, 0.0f); }
 	/** South doorway, east of the prize counter. The middle of that wall is the FIAT tubes. */
-	FVector OtherRoomDoorCenter() const { return GetActorLocation() + FVector(3600.0f, -1620.0f, 0.0f); }
+	FVector OtherRoomDoorCenter() const { return GetActorLocation() + FVector(3600.0f, -1380.0f, 0.0f); }
 	/** PRIMETIME (Arcade/DCCTalkShowHost, 2026-11-23): Hiss Cranson's stage at the west end of the room, facing east. */
 	FVector TalkShowCenter() const;
 	void BuildTalkShow();
@@ -156,6 +161,11 @@ private:
 	void TickPads(float DeltaSeconds);
 	/** Safe Room only. Standing on the gold pad takes the party into the World Dungeon. */
 	void TickDungeonDoor();
+	/** Server: who has jumped into the World Dungeon's ring, and when (2026-12-06, Zoe: run into the portal; all within 3 s
+	 *  is the "Cannonball!" achievement). A jumper is hidden and held until the party goes. */
+	TMap<TWeakObjectPtr<APlayerState>, double> PortalJumped;
+	void PortalJump(class ACharacter* Body, APlayerState* PS);
+	bool bPortalAllIn = false;
 	/** The south doorway, in both rooms. */
 	void BuildOtherRoomDoor();
 	/** Shared 20 s / 5 s countdown for a doorway. Choice 0 clears it. */
@@ -219,7 +229,7 @@ struct FDCCRockfall
  * the same ledge for a few seconds PITCH A CAMP: faster rest there, and it
  * becomes everyone's respawn point.
  *
- * Points become arcade tickets when the round ends.
+ * Rewards are gold, paid the moment they are earned (2026-12-05; they were points that became tickets at the end).
  */
 UCLASS()
 class DUNGEONCRAWLERDENVER_API ADCCArcadeClimb : public ADCCArcadeArena
@@ -237,7 +247,8 @@ public:
 	float IntroSeconds = 0.0f;
 	bool IsIntroRunning() const;
 	/** Skipping (2026-11-30, Zoe: "let players hold space during hiss's cutscene at the start to skip through it"): holding
-	 *  SPACE for a second votes to skip; it ends once every crawler in the round has voted (at once, playing alone). */
+	 *  SPACE for a second votes to skip; it ends once every crawler in the round has voted (at once, playing alone).
+	 *  2026-12-04: ENTER now, and the host alone or half the party is enough. */
 	UPROPERTY(Replicated)
 	int32 IntroSkipVotes = 0;
 	UPROPERTY(Replicated)
@@ -250,6 +261,8 @@ public:
 	bool bIntroSkipSent = false;
 	static constexpr float IntroSkipHoldSeconds = 1.0f;
 	double IntroEndsAt() const { return IntroStartedAt + IntroSeconds; }
+	/** Seconds of the intro left, for the HUD's countdown. */
+	double IntroSecondsLeft() const { return IntroEndsAt() - ServerTime(); }
 	/** The whole intro's length: each shot as long as its voice line (at least a few seconds). */
 	static float IntroLength();
 	/** Local, for the HUD: the line being said, the letterbox (0..1), the FLOOR ONE card (0..1). */
@@ -258,6 +271,19 @@ public:
 	float IntroCardAlpha = 0.0f;
 	void TickIntroClient(float DeltaSeconds);
 	void TickIntroServer();
+	/** The loading screen before the intro (2026-12-06, Zoe): the server holds the intro's start (pushes IntroStartedAt on)
+	 *  until every machine says its shaders and textures are ready, or 25 s pass. Clients show a card meanwhile. */
+	bool IsIntroLoading() const { return IntroStartedAt >= 0.0 && ServerTime() < IntroStartedAt; }
+	void IntroReady(class APlayerState* Who);
+	void TickIntroLoad();
+	bool bIntroLoadWait = false;
+	double IntroLoadSince = 0.0;
+	TSet<FString> IntroReadyNames;
+	/** Local: this machine's loading state, for the card, and whether it told the server. */
+	bool bIntroReadySent = false;
+	double IntroLocalLoadSince = -1.0;
+	int32 IntroShadersLeft = 0;
+	int32 IntroTexturesLeft = 0;
 	void BuildIntroStudio();
 	int32 IntroShot = -1;
 	bool bIntroLocked = false;
@@ -269,9 +295,16 @@ public:
 	/** Where Hiss stands in the studio, and the way he faces (the camera's side). Set when the Studio set is in. */
 	FVector IntroStudioSpot = FVector::ZeroVector;
 	FVector IntroStudioFace = FVector(1, 0, 0);
+	/** The studio set, and what we placed in it. Shown only in the studio shots and unloaded after the intro (2026-12-06:
+	 *  seen from the summit it was a grey box floating in the haze). */
+	TWeakObjectPtr<class ULevelStreamingDynamic> IntroStudioSet;
+	TArray<TWeakObjectPtr<AActor>> IntroStudioExtras;
+	int8 IntroStudioShown = -1;
+	void ShowIntroStudio(bool bShow, bool bUnload = false);
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void OnRespawned(APlayerController* PC) override;
 	virtual bool ShowsClimbHud() const override { return true; }
+	virtual bool AllowsFlight() const override { return false; }
 	/** A tag in the top tenth of the mountain: an achievement, once a round each. */
 	virtual void OnTagged(class ADCCCharacterBase* Painter, const FVector& At) override;
 	TSet<FString> SummitTaggers;
@@ -291,6 +324,8 @@ public:
 	void UseToolId(class ADCCCharacterBase* Crawler, FName ToolId);
 	/** Fort Tiner's Trading Post (2026-11-15): stand on its pad to buy climbing kit with tickets. */
 	FVector TradingPostPad() const { return FortCenter() + FVector(250.0f, 1200.0f - 330.0f - 420.0f, 0.0f); }
+	/** Ma Ore's bar in front of the Trading Post (2026-12-05): its middle, turned to face the campfire. */
+	FTransform TradingPostBar() const;
 	bool IsAtTradingPost(const FVector& Location) const { return FVector::Dist2D(Location, TradingPostPad()) < 700.0f && FMath::Abs(Location.Z - TradingPostPad().Z) < 500.0f; }
 
 	/**
@@ -354,6 +389,8 @@ public:
 	 *  the cage, and whether this actor is in it or standing at the shaft beside it (so the count shows before boarding). */
 	int32 CageSeatsTaken() const;
 	bool NearCage(const AActor* Who) const;
+	/** Is there a cage at all (a Mountain run, not a plain Fourteener). */
+	bool CageInService() const;
 	/** Is the stop's gate open (the cage docked there, or passing it on the way up). */
 	bool StopGateOpen(int32 Gate, const FCageNow& Cage) const;
 	static float StopZ(int32 Gate);
@@ -391,6 +428,8 @@ public:
 	bool CenterFloorDone() const { return bCenterFloorDone; }
 	uint8 CenterResultNow() const { return CenterResult; }
 	virtual bool GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const override;
+	/** The live chat gets loud on the walk down the hall toward the Resinator. */
+	virtual float BossNearness(const AActor* Viewer, FString& OutBoss) const override;
 
 	/** Dev: start the cage now; move its clock on; give a crawler round points. */
 	void DebugStartCage();
@@ -553,6 +592,9 @@ private:
 	void BuildMine();
 	/** Every machine: clutter along the levels, the Safe Room's doors and furniture (Arcade/DCCMountainMineDressing.cpp). */
 	void BuildMineDressing();
+	/** A timber set across a drift (graphics pass, 2026-12-05): two worn posts and a cap from the Old Mine pack, painted
+	 *  blocks if the pack is missing. Base is the floor at the middle of the drift; Across points from one post to the other. */
+	void TimberSet(const FVector& Base, const FVector& Across, float HalfSpan, float Height, float Thick);
 public:
 	/** Dev: stand 130 cm in front of a Safe Room door (0-2 the entrances, 3 the way out). */
 	void DebugGoToSafeDoor(ADCCCharacterBase* Who, int32 Index);
@@ -601,7 +643,44 @@ private:
 		float BestS = 0.0f;     // furthest along the corridor so far, and when it last got further (stuck walkers step on)
 		double ProgressAt = 0.0;
 		FString Name;
+		/** The line at a cage stop (2026-12-06, Zoe: "persuade each person in line one by one"): talked or paid out of the
+		 *  line, they stand aside and ride after the crawlers if there is room. Who has already tried their charm on them. */
+		bool bAside = false;
+		TArray<TWeakObjectPtr<APlayerState>> Charmed;
 	};
+	/** The queue at a cage stop: spot Index (0 the front) of the line along the left wall, and the six marked spots on the
+	 *  car's floor (local to the car's centre). */
+	FVector MineLineSpot(int32 Gate, int32 Index) const;
+	static FVector CageSpot(int32 Index) { return FVector((Index % 3 - 1) * 115.0f, (Index / 3 == 0 ? -1.0f : 1.0f) * 80.0f, 0.0f); }
+	static constexpr int32 MineLineLength = 6;
+public:
+	/** Per gate, replicated for the talk panel: the name of whoever is at the front of the line, and how many are still in it. */
+	UPROPERTY(Replicated)
+	TArray<FString> MineLineFront;
+	UPROPERTY(Replicated)
+	TArray<uint8> MineLineLeft;
+private:
+	/** Server: the crew still in line at a stop, front first. */
+	void MineLine(int32 Gate, TArray<FMineFoe*>& Out);
+	/**
+	 * The line at each cage stop, crawlers and rival crews together (2026-12-07, Zoe: "when you interact with the cage line
+	 * you should be taking your spot in line ... numbers appear over the players head as they cross the threshold"). Whoever
+	 * crosses the painted threshold into the stop takes the next number, shown over their head (ADCCCharacterBase::LinePlace);
+	 * stepping back out, boarding or dying gives it up. A crew's members stand on the circles of their own numbers, and none
+	 * of them boards while a crawler ahead of them in the line has not. Server only.
+	 */
+	TArray<TWeakObjectPtr<ADCCCharacterBase>> CageQueue[3];
+	/** How far out from the cage the stop's line reaches: the threshold, painted across the floor. */
+	static constexpr float CageQueueDepth = 150.0f + (MineLineLength + 1) * 105.0f + 60.0f;
+	/** A local point is inside a stop's line (past its threshold, on its landing). Slack widens it, for stepping back out. */
+	bool InCageQueue(int32 Gate, const FVector& Local, float Slack = 0.0f) const;
+	/** 0 when not in that stop's line, else the number (1 the front). */
+	int32 CageQueuePlace(int32 Gate, const ADCCCharacterBase* Who) const;
+	/** A crawler (a player) is ahead of Who in its stop's line. */
+	bool CrawlerAheadInQueue(int32 Gate, const ADCCCharacterBase* Who) const;
+	void TickCageQueue();
+	/** Who was given a number last tick, so a number can be taken off again. */
+	TArray<TWeakObjectPtr<ADCCCharacterBase>> CageQueueNumbered;
 	TArray<FMineFoe> MineFoes;
 	uint8 MineFoesOut = 0;     // bit per gate: its foes have spawned
 	uint8 MineCrewRolled = 0;  // bit per gate: the crew dice were rolled
@@ -625,6 +704,12 @@ private:
 	/** Server: the cage's leg last tick, who boarded on which leg, who has been standing in it at the summit. */
 	int32 CageLastLeg = -1;
 	TMap<TWeakObjectPtr<AActor>, int32> CageBoarded;
+	/** Seats taken right now, counted by the server (2026-12-04, Zoe: "the npcs don't seem to take up a spot"): crawlers, a crew
+	 *  riding its stop, summit rivals and party recruits all take one. Replicated so the banner and the number agree everywhere. */
+	UPROPERTY(Replicated)
+	uint8 CageSeatsNet = 0;
+	/** Server: does this body take one of the six seats (and so ride rather than being set back on the landing). */
+	bool TakesCageSeat(const class ADCCCharacterBase* Body) const;
 	TMap<TWeakObjectPtr<APlayerState>, double> CageSummitSince;
 	/** Every machine: the bars round the car, and each mine stop's gate on the shaft. */
 	TArray<TWeakObjectPtr<AActor>> CageBarParts;
@@ -641,6 +726,11 @@ private:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_CageHiss(const FString& Row, const FString& Text);
 	double HissQuietUntil = 0.0;
+	/** Hiss never talks over himself (2026-12-04, Zoe: "make sure that multiple hiss lines can't go through"): a line that must be
+	 *  said waits here until he has finished, and is dropped if it waited too long to still make sense. */
+	struct FHissQueued { FString Tag; double At = 0.0; };
+	TArray<FHissQueued> HissQueue;
+	void DrainHissQueue();
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_RivalSays(const FString& Name, const FString& Text, const FVector& At);
 	TMap<TWeakObjectPtr<const AActor>, double> RivalNextSay;
@@ -691,6 +781,11 @@ private:
 	// ---- The Center's state (Arcade/DCCMountainCenter.cpp) ----
 	UPROPERTY(Replicated)
 	bool bCenterEngaged = false;
+	/** Server: when the end of the round first waited for a crawler at the Junction (on the way to the stairs); -1 none. */
+	double JunctionHoldSince = -1.0;
+	bool bHumExplained = false;
+	float CenterBossKept = 1.0f;   // the Resinator's health share left after a wipe; it comes back no healthier
+	    // the hum is explained once a fight; after that the boss panel's cast bar says it
 	UPROPERTY(Replicated)
 	uint8 CenterPhase = 0;          // 0 quiet, 1 warning, 2 channelling
 	UPROPERTY(Replicated)
@@ -736,7 +831,6 @@ public:
 private:
 	TWeakObjectPtr<AActor> CenterHatch[2];
 	TWeakObjectPtr<AActor> CenterStairGlow;
-	TWeakObjectPtr<AActor> CenterStairSign[2];
 	int32 CenterSeenResult = 0;
 	void CenterTickStairs(const TArray<class ADCCCharacterBase*>& Down);
 	FVector CenterLanding() const { return FVector(0.0f, 0.0f, -3300.0f); } // local to the Center's floor centre: Floor 2's landing
@@ -746,6 +840,11 @@ private:
 	double CenterNextChannelAt = 0.0;
 	double CenterWipeSince = -1.0;
 	TArray<TWeakObjectPtr<class ADCCEnemyCharacter_RedGolem>> CenterFoes;
+	/** The Resinator this fight spawned, and when (2026-12-05). The fight is won only when this one is dead: a boss that went
+	 *  missing (fell out, cleaned up) used to read as "no boss left" and paid out the floor in under a second. */
+	TWeakObjectPtr<class ADCCEnemyCharacter_RedGolem> SpawnedCenterBoss;
+	double LastCageRideLog = 0.0; // ClientTickCage's rider log
+	double CenterStartedAt = -1.0;
 	TMap<TWeakObjectPtr<class ADCCEnemyCharacter_RedGolem>, int32> CenterStartHp;
 	TSet<TWeakObjectPtr<class ADCCEnemyCharacter_RedGolem>> CenterBroken;
 	TMap<TWeakObjectPtr<APlayerState>, float> CenterHumAcc;
@@ -773,9 +872,89 @@ private:
 	// The old miner sits in the hall above the cavern now, against its west wall, just outside the fight (2026-12-03, Zoe: "move
 	// the skeleton to the lobby just outside the boss battle"). Local to the Center's floor centre; z is the hall's floor there.
 	FVector CenterMinerNote() const { return FVector(-1450.0f, -6100.0f, 260.0f); }
+public:
+	/** Standing by the old miner in the Center: E reads his note (the HUD says so). */
 	bool NearMinerNote(const AActor* Who) const;
+	/** Fort Tiner's torch rack (2026-12-05, Zoe: "we need torches available at the base camp"): E takes one, two each.
+	 *  Just inside the gate, beside the way out to the mountain (moved off the Trading Post wall the same day). */
+	FVector TorchRackSpot() const { return FortCenter() + FVector(-950.0f, 500.0f, 0.0f); }
+	bool NearTorchRack(const AActor* Who) const;
+	/** Dev (DCC.Mountain camp): pitch a camp on High Camp's shelf and stand Who 5 m from it, looking at it. */
+	void DebugPitchCamp(class ADCCCharacterBase* Who);
+	void TakeTorch(class ADCCCharacterBase* Who);
+	/** A rival crawler as tough as the party: their level, a crawler's health cushion, their class's skills. */
+	void ToughenRival(class ADCCEnemyCharacter* Body) const;
+
+	// ---- The meadow, the lava over the town, and Gus's hidden quest (2026-12-07, Arcade/DCCMountainMeadow.cpp) ----
+	/** How far out from the foot of the mountain the lava has spread over the meadow (0 until it gets down there). */
+	float TownLavaReach() const;
+	/** A ground spot (local to the arena) under the town lava. */
+	bool InTownLava(const FVector& Local) const;
+	/** Gus's hidden quest (Zoe: "why not leave town?"): 0 nobody asked, 1 asked (talk the rest round), 2 paid out. */
+	UPROPERTY(Replicated)
+	uint8 EvacStage = 0;
+	/** Townsfolk who agreed to go, and those the lava caught: a bit each, by EvacIndex. */
+	UPROPERTY(Replicated)
+	uint8 EvacAgreed = 0;
+	UPROPERTY(Replicated)
+	uint8 EvacLost = 0;
+	/** Herb patches in the meadow that have been picked (a bit each). */
+	UPROPERTY(Replicated)
+	int32 HerbsTaken = 0;
+	static int32 EvacIndex(FName Who);
+	static constexpr int32 EvacCount = 4;
+	/** Where the evacuees wait it out, at the meadow's far edge beyond the fort, past where the lava stops. */
+	FVector EvacCamp() const { return GetActorLocation() + FVector(9800.0f, 2600.0f, 0.0f); }
+	/** The meadow's river, as a line along Y (local X of its middle). The woods keep out of it too. */
+	static float MeadowRiverX(float Y) { return -7200.0f + 700.0f * FMath::Sin(Y / 2600.0f + 0.6f); }
+	/** The NPC menu's extra row for this townsperson and crawler: 0 none, 1 ask Gus, 2 persuade to leave. Every machine. */
+	int32 EvacOption(const class ADCCFortTinerNPC* Who) const;
+	/** The meadow's herb patches still to pick, for the HUD's twinkles. Every machine. */
+	void GetUnpickedHerbs(TArray<FVector>& Out) const;
+	/** Server: Choice 1 asks Gus, 2 tries to talk someone into leaving (Charisma). */
+	void TownTalk(class ADCCCharacterBase* Crawler, class ADCCFortTinerNPC* Who, uint8 Choice);
+
+	// ---- The hidden boss (2026-12-07, Arcade/DCCMountainGrotto.cpp) ----
+	/** The Resinator as first cast (the pilot), once a crawler has walked into his grotto. */
+	UPROPERTY(Replicated)
+	TObjectPtr<class ADCCEnemyCharacter> GrottoBoss;
+	/** 0 asleep (nobody has found it), 1 awake, 2 beaten. */
+	UPROPERTY(Replicated)
+	uint8 GrottoResult = 0;
+	/** Inside the grotto: the tunnel past its mouth, or the chamber. Every machine. */
+	bool InGrotto(const AActor* Who) const;
+private:
+	void BuildGrotto();
+	/** Server, twice a second: wake him when someone walks in, pay out when he falls. */
+	void TickGrotto();
+	bool GetGrottoPanel(const AActor* Viewer, struct FDCCBossPanel& Out) const;
+	/** His hum, run from TickGrotto: 0 quiet, 1 the warning, 2 humming; when the next phase starts; his health as it began. */
+	uint8 GrottoHumPhase = 0;
+	double GrottoHumAt = 0.0;
+	int32 GrottoHumHp = 0;
+	bool bGrottoHumExplained = false;
+	void TickGrottoHum(const TArray<APlayerController*>& Players);
+	void BuildMeadow();
+	/** Server, twice a second: herbs, the meadow's wildlife, the evacuees and the lava reaching the town. */
+	void TickMeadow();
+	/** Every machine: the lava sheet over the meadow, and the fort catching fire. */
+	void ClientTickTownLava();
+	/** Server, as the round ends: the reward if the whole town got out and you did too. */
+	void PayEvacuation();
+	TWeakObjectPtr<AActor> TownLava[4];
+	TArray<TWeakObjectPtr<AActor>> MeadowHerbs;
+	TArray<FVector> HerbSpots;
+	TArray<TWeakObjectPtr<class ADCCEnemyCharacter>> MeadowWildlife;
+	double NextWildlifeAt = 0.0;
+	TMap<TWeakObjectPtr<APlayerState>, uint8> EvacTried;
+	double EvacLeaveAt[EvacCount] = { -1.0, -1.0, -1.0, -1.0 };
+	uint8 EvacMoved = 0;
+	bool bWrenFled = false;
+	TArray<FVector> FortFireSpots;
+	int32 FortFiresLit = 0;
 	void SpawnTownsfolk();
-	void AddPoints(APlayerState* PlayerState, int32 Points, const TCHAR* Why);
+	/** Pays gold now (2026-12-05, Zoe: the points readout is gone). The HUD's gold toast shows it. */
+	void AddPoints(APlayerState* PlayerState, int32 Gold, const TCHAR* Why);
 	void PayOut();
 	bool bWasOnTradingPad = false;
 	FVector FortCenter() const { return GetActorLocation() + FVector(WideHalf + 3400.0f, 0.0f, 0.0f); }
@@ -824,7 +1003,7 @@ private:
 	void SpawnChests();
 
 	TMap<TWeakObjectPtr<APlayerState>, float> SessionBest;
-	TMap<TWeakObjectPtr<APlayerState>, int32> Points;
+	TMap<TWeakObjectPtr<APlayerState>, int32> Points; // gold paid this round, for the best-round record
 	TMap<TWeakObjectPtr<APlayerState>, float> BelayCredit;
 	TMap<TWeakObjectPtr<APlayerState>, FVector> Checkpoints;
 	TSet<TWeakObjectPtr<APlayerState>> Summited;

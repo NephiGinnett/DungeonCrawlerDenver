@@ -80,4 +80,10 @@ private:
 	bool bSearching = false;
 	FString PartyNote;
 	TSharedPtr<class SVerticalBox> PartyList;
+
+	// Patch notes (2026-12-05, Zoe): a NOTES button at the top right, with a red dot until the newest entry is read.
+	// Read from Content/DCC/Data/PatchNotes.json; what was read last is remembered per PC (GameUserSettings).
+	bool bNotesOpen = false;
+	void ToggleNotes();
+	TSharedRef<SWidget> BuildNotesPanel();
 };

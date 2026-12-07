@@ -10,6 +10,7 @@
 #include "Session/DCCProfile.h"
 #include "Session/DCCSession.h"
 #include "Session/DCCOnline.h"
+#include "Session/DCCHold.h"
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/PlayerController.h"
@@ -42,11 +43,6 @@ namespace
 	}
 
 	// The System's window style (UI/DCCMenuStyle, 2026-11-14): spaced capitals for headings, rounded glass buttons.
-	TSharedRef<STextBlock> Heading(const FText& Text)
-	{
-		return SNew(STextBlock).Text(Text).Font(DCCMenu::Caps(9, 240)).ColorAndOpacity(DCCMenu::Cyan);
-	}
-
 	TSharedRef<SWidget> MenuButton(const FText& Label, FOnClicked OnClicked)
 	{
 		return DCCMenu::Button(Label, DCCMenu::Cyan, OnClicked, false, true, 10, FMargin(14.0f, 7.0f));
@@ -108,13 +104,27 @@ TSharedRef<SWidget> UDCCSessionMenuWidget::RebuildWidget()
 
 	SAssignNew(InviteList, SVerticalBox);
 
+	// 2026-12-06 tidy (Zoe): who is here first, then getting people in, then the host's tools, then your password, and the
+	// ways out along the bottom. The old "Start the run" button sent everyone to the retired generated floor; FORT TINER
+	// replaces it.
+	auto Section = [](const TAttribute<FText>& Title) -> TSharedRef<SWidget>
+	{
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 4)[ DCCMenu::Rule() ]
+			+ SVerticalBox::Slot().AutoHeight()[ SNew(STextBlock).Text(Title).Font(DCCMenu::Caps(9, 240)).ColorAndOpacity(DCCMenu::Cyan) ];
+	};
+	auto Note = [](const TAttribute<FText>& Text, const FLinearColor& Colour) -> TSharedRef<SWidget>
+	{
+		return SNew(STextBlock).Text(Text).Font(Font(10)).ColorAndOpacity(Colour).AutoWrapText(true);
+	};
+
 	TSharedRef<SWidget> Root =
 		SNew(SBox)
 		.HAlign(HAlign_Center)
 		.VAlign(VAlign_Center)
 		[
 			SNew(SBox)
-			.WidthOverride(640.0f)
+			.WidthOverride(660.0f)
 			[
 				DCCMenu::Window(DCCMenu::Cyan, SNew(SBox)
 				[
@@ -125,7 +135,7 @@ TSharedRef<SWidget> UDCCSessionMenuWidget::RebuildWidget()
 					[
 						DCCMenu::Header(NSLOCTEXT("DCC", "PartyKicker", "SYSTEM  /  PARTY"), NSLOCTEXT("DCC", "PartyTitle", "PARTY"), FSlateColor(DCCMenu::Ink))
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 14)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 10)
 					[
 						SNew(STextBlock)
 						.Text_Lambda([Self]() { return Self.IsValid() ? Self->GetStatusText() : FText::GetEmpty(); })
@@ -134,13 +144,153 @@ TSharedRef<SWidget> UDCCSessionMenuWidget::RebuildWidget()
 						.AutoWrapText(true)
 					]
 
+					// A guest sees the hold, big, so nobody wonders why the game froze.
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
+					[
+						SNew(STextBlock)
+						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsClient() && DCCHold::IsHeld(W.GetWorld()); }))
+						.Text(NSLOCTEXT("DCC", "PartyHeldGuest", "THE HOST IS HOLDING THE GAME until everyone is back. Nothing moves until they resume."))
+						.Font(Font(12, true))
+						.ColorAndOpacity(Gold)
+						.AutoWrapText(true)
+					]
+
+					// Who's here (whenever networked)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SVerticalBox)
+						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return !W.IsSolo(); }))
+						+ SVerticalBox::Slot().AutoHeight()[ Section(NSLOCTEXT("DCC", "PartyWho", "WHO'S HERE")) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 12)
+						[
+							SNew(STextBlock)
+							.Text_Lambda([Self]() { return Self.IsValid() ? Self->GetPartyText() : FText::GetEmpty(); })
+							.Font(Font(12))
+							.ColorAndOpacity(Ink)
+						]
+					]
+
+					// Host (solo only)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SVerticalBox)
+						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsSolo(); }))
+						+ SVerticalBox::Slot().AutoHeight()[ Section(NSLOCTEXT("DCC", "PartyHostHeading", "HOST")) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 2).HAlign(HAlign_Left)
+						[
+							MenuButton(NSLOCTEXT("DCC", "PartyHost", "Host this game"), FOnClicked::CreateLambda([Self]()
+							{
+								if (Self.IsValid()) { Self->Host(); }
+								return FReply::Handled();
+							}))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
+						[
+							Note(NSLOCTEXT("DCC", "PartyHostNote", "Opens this game to your friends without restarting it. You get invite codes to send them."), Dim)
+						]
+					]
+
+					// Invite (host only)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SVerticalBox)
+						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsHost(); }))
+						+ SVerticalBox::Slot().AutoHeight()[ Section(NSLOCTEXT("DCC", "PartyInviteHeading", "INVITE")) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 2)[ InviteList.ToSharedRef() ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 12)
+						[
+							Note(TAttribute<FText>::CreateLambda([]()
+							{
+								// Signed in to Epic (Session/DCCOnline): friends just pick the party. Not: the old invite route.
+								return DCCOnline::InParty()
+									? NSLOCTEXT("DCC", "PartyInviteNoteOnline", "Your party is listed. Friends click JOIN A PARTY and pick it, from anywhere. The invite below is a backup.")
+									: NSLOCTEXT("DCC", "PartyInviteNote", "Send it to your friends. They copy your message and click JOIN A PARTY, then USE A COPIED INVITE. Not on your Wi-Fi? Everyone installs Tailscale and you send the Tailscale invite.");
+							}), Dim)
+						]
+					]
+
+					// Join (solo only)
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SVerticalBox)
+						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsSolo(); }))
+						+ SVerticalBox::Slot().AutoHeight()[ Section(NSLOCTEXT("DCC", "PartyJoinHeading", "JOIN A FRIEND")) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 6).HAlign(HAlign_Left)
+						[
+							MenuButton(NSLOCTEXT("DCC", "PartyPasteJoin", "Join the invite I copied"), FOnClicked::CreateLambda([Self]()
+							{
+								if (Self.IsValid()) { Self->JoinFromClipboard(); }
+								return FReply::Handled();
+							}))
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
+						[
+							SNew(SHorizontalBox)
+							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 8, 0)[ JoinBox.ToSharedRef() ]
+							+ SHorizontalBox::Slot().AutoWidth()
+							[
+								MenuButton(NSLOCTEXT("DCC", "PartyJoin", "Join"), FOnClicked::CreateLambda([Self]()
+								{
+									if (Self.IsValid()) { Self->JoinFromBox(); }
+									return FReply::Handled();
+								}))
+							]
+						]
+					]
+
+					// Host tools (host or solo): skip to the fort, everyone home, hold for a rejoin.
+					+ SVerticalBox::Slot().AutoHeight()
+					[
+						SNew(SVerticalBox)
+						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return !W.IsClient(); }))
+						+ SVerticalBox::Slot().AutoHeight()[ Section(NSLOCTEXT("DCC", "PartyToolsHeading", "HOST TOOLS")) ]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 4)
+						[
+							SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8.0f, 6.0f))
+							+ SWrapBox::Slot()
+							[
+								MenuButton(NSLOCTEXT("DCC", "PartyFortTiner", "Fort Tiner (skip the intro)"), FOnClicked::CreateLambda([Self]()
+								{
+									if (Self.IsValid()) { Self->GoToFortTiner(); }
+									return FReply::Handled();
+								}))
+							]
+							+ SWrapBox::Slot()
+							[
+								SNew(SBox)
+								.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.CanBail(); }))
+								[
+									MenuButton(NSLOCTEXT("DCC", "PartyBail", "Everyone to the Safe Room"), FOnClicked::CreateLambda([Self]()
+									{
+										if (Self.IsValid()) { Self->BailToLobby(); }
+										return FReply::Handled();
+									}))
+								]
+							]
+							+ SWrapBox::Slot()
+							[
+								SNew(SBox)
+								.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsHost(); }))
+								[
+									DCCMenu::Button(TAttribute<FText>::CreateLambda([Self]() { return Self.IsValid() ? Self->GetHoldLabel() : FText::GetEmpty(); }),
+										DCCMenu::Gold, FOnClicked::CreateLambda([Self]()
+										{
+											if (Self.IsValid()) { Self->ToggleHold(); }
+											return FReply::Handled();
+										}), false, true, 10, FMargin(14.0f, 7.0f))
+								]
+							]
+						]
+						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
+						[
+							Note(TAttribute<FText>::CreateLambda([Self]() { return Self.IsValid() ? Self->GetHoldText() : FText::GetEmpty(); }), Dim)
+						]
+					]
+
 					// Who you are, and your password. Changing crawler is on the main menu.
 					+ SVerticalBox::Slot().AutoHeight()
 					[
-						SNew(STextBlock)
-						.Text_Lambda([]() { return FText::Format(NSLOCTEXT("DCC", "PartyYouAre", "YOU ARE {0}"), FText::FromString(DCCSession::GetPreferredCrawler().ToString().ToUpper())); })
-						.Font(Font(11, true))
-						.ColorAndOpacity(Dim)
+						Section(TAttribute<FText>::CreateLambda([]() { return FText::Format(NSLOCTEXT("DCC", "PartyYouAre", "YOU ARE {0}"), FText::FromString(DCCSession::GetPreferredCrawler().ToString().ToUpper())); }))
 					]
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 2)
 					[
@@ -164,107 +314,12 @@ TSharedRef<SWidget> UDCCSessionMenuWidget::RebuildWidget()
 							}))
 						]
 					]
-					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 12)
 					[
-						SNew(STextBlock)
-						.Text_Lambda([Self]() { return Self.IsValid() ? Self->GetPasswordNote() : FText::GetEmpty(); })
-						.Font(Font(10))
-						.ColorAndOpacity(Dim)
-						.AutoWrapText(true)
+						Note(TAttribute<FText>::CreateLambda([Self]() { return Self.IsValid() ? Self->GetPasswordNote() : FText::GetEmpty(); }), Dim)
 					]
 
-					// Host (solo only)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SVerticalBox)
-						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsSolo(); }))
-						+ SVerticalBox::Slot().AutoHeight()[ Heading(NSLOCTEXT("DCC", "PartyHostHeading", "HOST")) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 2)
-						[
-							MenuButton(NSLOCTEXT("DCC", "PartyHost", "Host this game"), FOnClicked::CreateLambda([Self]()
-							{
-								if (Self.IsValid()) { Self->Host(); }
-								return FReply::Handled();
-							}))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
-						[
-							SNew(STextBlock)
-							.Text(NSLOCTEXT("DCC", "PartyHostNote", "Opens this game to your friends without restarting it. You get invite codes to send them."))
-							.Font(Font(10))
-							.ColorAndOpacity(Dim)
-							.AutoWrapText(true)
-						]
-					]
-
-					// Invite (host only)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SVerticalBox)
-						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsHost(); }))
-						+ SVerticalBox::Slot().AutoHeight()[ Heading(NSLOCTEXT("DCC", "PartyInviteHeading", "INVITE")) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 2)[ InviteList.ToSharedRef() ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 14)
-						[
-							SNew(STextBlock)
-							.Text_Lambda([]()
-							{
-								// Signed in to Epic (Session/DCCOnline): friends just pick the party. Not: the old invite route.
-								return DCCOnline::InParty()
-									? NSLOCTEXT("DCC", "PartyInviteNoteOnline", "Your party is listed. Friends click JOIN A PARTY and pick it, from anywhere. The invite below is a backup.")
-									: NSLOCTEXT("DCC", "PartyInviteNote", "Send it to your friends. They copy your message and click JOIN A PARTY, then USE A COPIED INVITE. Not on your Wi-Fi? Everyone installs Tailscale and you send the Tailscale invite.");
-							})
-							.Font(Font(10))
-							.ColorAndOpacity(Dim)
-							.AutoWrapText(true)
-						]
-					]
-
-					// Join (solo only)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SVerticalBox)
-						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.IsSolo(); }))
-						+ SVerticalBox::Slot().AutoHeight()[ Heading(NSLOCTEXT("DCC", "PartyJoinHeading", "JOIN A FRIEND")) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 6)
-						[
-							MenuButton(NSLOCTEXT("DCC", "PartyPasteJoin", "Join the invite I copied"), FOnClicked::CreateLambda([Self]()
-							{
-								if (Self.IsValid()) { Self->JoinFromClipboard(); }
-								return FReply::Handled();
-							}))
-						]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 14)
-						[
-							SNew(SHorizontalBox)
-							+ SHorizontalBox::Slot().FillWidth(1.0f).Padding(0, 0, 8, 0)[ JoinBox.ToSharedRef() ]
-							+ SHorizontalBox::Slot().AutoWidth()
-							[
-								MenuButton(NSLOCTEXT("DCC", "PartyJoin", "Join"), FOnClicked::CreateLambda([Self]()
-								{
-									if (Self.IsValid()) { Self->JoinFromBox(); }
-									return FReply::Handled();
-								}))
-							]
-						]
-					]
-
-					// Who's here (whenever networked)
-					+ SVerticalBox::Slot().AutoHeight()
-					[
-						SNew(SVerticalBox)
-						.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return !W.IsSolo(); }))
-						+ SVerticalBox::Slot().AutoHeight()[ Heading(NSLOCTEXT("DCC", "PartyWho", "WHO'S HERE")) ]
-						+ SVerticalBox::Slot().AutoHeight().Padding(0, 6, 0, 14)
-						[
-							SNew(STextBlock)
-							.Text_Lambda([Self]() { return Self.IsValid() ? Self->GetPartyText() : FText::GetEmpty(); })
-							.Font(Font(12))
-							.ColorAndOpacity(Ink)
-						]
-					]
-
-					// Message line (errors, "copied")
+					// Message line (errors, "copied", "click again")
 					+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)
 					[
 						SNew(STextBlock)
@@ -274,42 +329,10 @@ TSharedRef<SWidget> UDCCSessionMenuWidget::RebuildWidget()
 						.AutoWrapText(true)
 					]
 
-					// Actions
+					// The ways out
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
-						[
-							SNew(SBox)
-							.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return !W.IsClient(); }))
-							[
-								SNew(SButton)
-								.ContentPadding(FMargin(14.0f, 6.0f))
-								.ButtonColorAndOpacity(FLinearColor(0.35f, 0.75f, 0.35f))
-								.OnClicked_Lambda([Self]()
-								{
-									if (Self.IsValid()) { Self->StartRun(); }
-									return FReply::Handled();
-								})
-								[
-									SNew(STextBlock)
-									.Text_Lambda([Self]() { return Self.IsValid() ? Self->GetStartRunLabel() : FText::GetEmpty(); })
-									.Font(Font(12, true))
-								]
-							]
-						]
-						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
-						[
-							SNew(SBox)
-							.Visibility(Visible([](const UDCCSessionMenuWidget& W) { return W.CanBail(); }))
-							[
-								MenuButton(NSLOCTEXT("DCC", "PartyBail", "Safe Room"), FOnClicked::CreateLambda([Self]()
-								{
-									if (Self.IsValid()) { Self->BailToLobby(); }
-									return FReply::Handled();
-								}))
-							]
-						]
 						+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 8, 0)
 						[
 							SNew(SBox)
@@ -517,13 +540,44 @@ FText UDCCSessionMenuWidget::GetPartyText() const
 	return FText::FromString(Lines.TrimEnd());
 }
 
-FText UDCCSessionMenuWidget::GetStartRunLabel() const
+FText UDCCSessionMenuWidget::GetHoldLabel() const
 {
-	return ADCCTaleFloor::IsRunLive(GetWorld())
-		? NSLOCTEXT("DCC", "PartyBringIn", "Bring everyone into the run")
-		: IsHost()
-			? NSLOCTEXT("DCC", "PartyStartAll", "Start the run (everyone)")
-			: NSLOCTEXT("DCC", "PartyStartSolo", "Start a run");
+	return DCCHold::IsHeld(GetWorld())
+		? NSLOCTEXT("DCC", "PartyResume", "Resume the game")
+		: NSLOCTEXT("DCC", "PartyHold", "Hold for a rejoin");
+}
+
+FText UDCCSessionMenuWidget::GetHoldText() const
+{
+	if (!IsHost())
+	{
+		return NSLOCTEXT("DCC", "PartyToolsSolo", "FORT TINER starts a fresh Floor One with everyone in the fort, past Hiss's intro.");
+	}
+	const UWorld* World = GetWorld();
+	const TArray<FString> Missing = DCCHold::StillMissing(World);
+	const TArray<FString> Back = DCCHold::Returned(World);
+	FString Line;
+	if (!Missing.IsEmpty())
+	{
+		Line += FString::Printf(TEXT("Not back yet: %s.  "), *FString::Join(Missing, TEXT(", ")));
+	}
+	if (!Back.IsEmpty())
+	{
+		Line += FString::Printf(TEXT("Back: %s.  "), *FString::Join(Back, TEXT(", ")));
+	}
+	if (DCCHold::IsHeld(World))
+	{
+		Line += Missing.IsEmpty()
+			? TEXT("Everyone is back. Resume when you are ready.")
+			: TEXT("The game is held for everyone. Friends can still join.");
+	}
+	else
+	{
+		Line += Missing.IsEmpty()
+			? TEXT("If a friend crashes, HOLD freezes the game for everyone until you resume. They can still rejoin while it is held.")
+			: TEXT("HOLD freezes the game for everyone until they are back.");
+	}
+	return FText::FromString(Line.TrimEnd());
 }
 
 void UDCCSessionMenuWidget::ChangePassword()
@@ -625,18 +679,66 @@ void UDCCSessionMenuWidget::JoinFromClipboard()
 	}
 }
 
-void UDCCSessionMenuWidget::StartRun()
+void UDCCSessionMenuWidget::GoToFortTiner()
 {
 	UWorld* World = GetWorld();
 	if (!World || IsClient())
 	{
 		return;
 	}
-
-	ADCCTaleFloor::EnterEveryone(World);
-	if (OnCloseRequested)
+	if (DCCHold::IsHeld(World))
 	{
-		OnCloseRequested();
+		Message = TEXT("Resume the game first.");
+		bMessageIsError = true;
+		return;
+	}
+	const double Now = World->GetRealTimeSeconds();
+	if (Now > FortArmedUntil)
+	{
+		FortArmedUntil = Now + 6.0;
+		Message = TEXT("Click Fort Tiner again. Everyone starts a fresh Floor One in the fort, and a saved crawl is replaced.");
+		bMessageIsError = false;
+		return;
+	}
+	FortArmedUntil = 0.0;
+	if (DCCArcade::Travel(World, FName(TEXT("FortTiner"))))
+	{
+		Message = TEXT("Heading to Fort Tiner.");
+		bMessageIsError = false;
+		if (OnCloseRequested)
+		{
+			OnCloseRequested();
+		}
+	}
+	else
+	{
+		Message = TEXT("Could not travel from here.");
+		bMessageIsError = true;
+	}
+}
+
+void UDCCSessionMenuWidget::ToggleHold()
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsHost())
+	{
+		return;
+	}
+	if (DCCHold::IsHeld(World))
+	{
+		DCCHold::Resume(World);
+		Message = TEXT("Resumed.");
+		bMessageIsError = false;
+	}
+	else if (DCCHold::Hold(World))
+	{
+		Message = TEXT("Held. Everyone is frozen until you click Resume.");
+		bMessageIsError = false;
+	}
+	else
+	{
+		Message = TEXT("The game would not hold here.");
+		bMessageIsError = true;
 	}
 }
 

@@ -77,7 +77,7 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FDCCDamageLanded, ADCCCharacterBase* /*De
  * hands are busy, so every slot works straight from its number there. Built fresh each time it is asked for, from
  * what this crawler has right now in this game. Local.
  */
-enum class EDCCBelt : uint8 { Skill, Grapple, Tool, Quick, Spray, Lightstick, Lamp, BodyCam, Throw, Stow, HotMic, Torch };
+enum class EDCCBelt : uint8 { Skill, Grapple, Tool, Quick, Spray, Lightstick, Lamp, BodyCam, Throw, Stow, HotMic, Torch, Fly, Boombox };
 
 struct FDCCBeltEntry
 {
@@ -115,6 +115,14 @@ public:
 	void OnRep_CheatStrikes();
 	/** Server: set the count and redraw the nameplate here. */
 	void NoteCheatStrikes(int32 Count);
+
+	/** A number in a line, over the head (2026-12-07: the cage line on the Mountain). 0 is none. Server writes, all see it. */
+	UPROPERTY(ReplicatedUsing = OnRep_LinePlace)
+	uint8 LinePlace = 0;
+	UFUNCTION()
+	void OnRep_LinePlace();
+	/** Server: set the number and redraw the nameplate here. */
+	void SetLinePlace(int32 Place);
 	/** A guest's game: what its own screen shows, every few seconds (DCCIntegrity::CheckReport). */
 	UFUNCTION(Server, Unreliable)
 	void Server_IntegrityReport(const TArray<int32>& Seen);
@@ -124,7 +132,7 @@ public:
 
 	/** A hit with its dealer, for everyone's damage numbers (colour and damage skin, UI/DCCDamageSkins). Cosmetic. */
 	UFUNCTION(NetMulticast, Unreliable)
-	void Multicast_DamageNumber(int32 Amount, ADCCCharacterBase* Dealer);
+	void Multicast_DamageNumber(int32 Amount, ADCCCharacterBase* Dealer, bool bCrit);
 
 	/** The Hot Mic (UDCCWalletComponent): bFired false is going live (feedback whine), true is the amplified spell going
 	 *  off (the holder's clip, or an air horn). Every machine plays it at this crawler. */
@@ -279,7 +287,7 @@ public:
 	static FDCCDamageLanded OnAnyDamageLanded;
 
 	/** Server only. Call after ApplyDamage with the amount that was passed in. Misses do not call this. */
-	void NoteDamageDealtTo(ADCCCharacterBase* Target, int32 Amount);
+	void NoteDamageDealtTo(ADCCCharacterBase* Target, int32 Amount, bool bCrit = false);
 
 	/**
 	 * Per-character HUD, created only for the local player.
@@ -570,6 +578,14 @@ public:
 	virtual bool ShowsHealthBar() const { return true; }
 	/** A short shake of this player's view (local): eruptions, the boss coming up. */
 	void ShakeView(float Strength, float Seconds);
+	/** Dev (DCC.ClimbSpeed): hold or release the climb button, as the mouse would. Local player only. */
+	void DevSetClimbHeld(bool bHeld);
+	float DevClimbSpeedRule() const;
+	/** Guest climb diagnostics (2026-12-05): what the local climb step moved, and what moved us back between steps. */
+	float ClimbDbgLastZ = 0.0f, ClimbDbgPlanned = 0.0f, ClimbDbgLost = 0.0f, ClimbDbgTime = 0.0f;
+	int32 ClimbDbgFrames = 0;
+	/** GFrameCounter of the last guest climb step: the remembered height is only trusted on the very next frame. */
+	uint64 ClimbStepFrame = 0;
 	float ViewShakeUntil = 0.0f;
 	float ViewShakeStrength = 0.0f;
 	FRotator ViewShakeApplied = FRotator::ZeroRotator;
@@ -1190,8 +1206,15 @@ public:
 	/** Server: this freshly spawned character is a stowed body being dumped back out: dead at once, quietly, carrying
 	 *  Contents instead of a fresh roll (UDCCInventoryComponent::LootAllFromStowed). */
 	void BecomeDumpedBody(const FText& Name, const TArray<FDCCRolledLoot>& Contents);
-	/** True while BecomeDumpedBody runs: no death announcement, no death counted, no new loot roll. */
+	/** True while BecomeDumpedBody runs: no death announcement, no death counted, no new loot roll. Replicated (2026-12-05,
+	 *  Zoe: dumped bodies came out "as their standing up versions"): a body spawned at 0 HP never changes its health on a
+	 *  guest, so nothing there collapsed it. */
+	UPROPERTY(ReplicatedUsing = OnRep_DumpedBody)
 	bool bDumpedBody = false;
+	UFUNCTION()
+	void OnRep_DumpedBody();
+	/** Collapse again once the body's look has been put on (a mesh swap stops the ragdoll). */
+	void SettleDumpedBody();
 
 	/**
 	 * Server only. Called once per encounter, on every crawler in the room,
@@ -1386,6 +1409,13 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "DCC|Loot")
 	void DCCEquipItem(int32 Index);
+
+	/**
+	 * Sets Items[Index] down on the ground in front of this crawler: the bag page's "Drop here" (2026-12-07, Zoe: "make
+	 * sure that players have a 'drop here' option for items"). ItemId is what the menu showed at Index, so a bag that
+	 * changed in between drops the item the player clicked, or nothing.
+	 */
+	void DCCDropItem(int32 Index, FName ItemId);
 
 	/** Takes one worn slot off. The Character tab's UNEQUIP button calls this. Same routing as DCCEquipItem. */
 	UFUNCTION(BlueprintCallable, Category = "DCC|Loot")
@@ -1869,7 +1899,10 @@ public:
 
 	// --- The belt (see FDCCBeltEntry) ---------------------------------------------------------------------------
 	/** What is on this crawler's belt right now, slot 1 first. At most 9 slots (the number keys). */
-	void GetBelt(TArray<FDCCBeltEntry>& Out) const;
+	void GetBelt(TArray<FDCCBeltEntry>& Out, TArray<FDCCBeltEntry>* OutOff = nullptr) const;
+	/** How a belt entry is named in UDCCSkillComponent::BeltPins (2026-12-07, drag and drop): a skill by its id, anything
+	 *  else as "#<kind>" (and ":<item>" for a Fourteener tool). OutOff above gets what was dragged off, and what did not fit. */
+	static FString BeltPinKey(const FDCCBeltEntry& E);
 	/** A number key: arm, use or put away the slot at Index (0-based). */
 	void BeltKey(int32 Index);
 	/** (dev) a left click, for automated checks (DCC.Click). */
@@ -1928,6 +1961,46 @@ public:
 
 	virtual void Landed(const FHitResult& Hit) override;
 
+	// ---- Flight from worn gear (2026-12-05, Zoe: the Supercan "lets you fly"). A belt slot turns it on and off; Space
+	// rises and Ctrl sinks while it is on. The owner's machine flies the body and the host takes its word, the same as
+	// the jetpack and climbing. Turning it off (or losing it: the can comes off, a fall, a wall grabbed, a car) floats
+	// the crawler down with no fall damage. ADCCArcadeArena::AllowsFlight keeps it out of the climbing games. ----
+
+	/** Flying on worn gear right now. Every machine applies the movement mode from this. */
+	UPROPERTY(ReplicatedUsing = OnRep_GearFlying, BlueprintReadOnly, Category = "DCC|Movement")
+	bool bGearFlying = false;
+
+	UFUNCTION()
+	void OnRep_GearFlying();
+
+	UFUNCTION(Server, Reliable)
+	void Server_SetGearFlying(bool bOn);
+
+	/** Wearing something that flies, alive, standing, not on a wall, in a place that allows it. */
+	bool CanGearFly() const;
+	bool IsGearFlying() const { return bGearFlying; }
+
+	/** How fast gear flight goes, cm/s. */
+	UPROPERTY(EditDefaultsOnly, Category = "DCC|Movement")
+	float GearFlySpeed = 900.0f;
+
+	/** The fastest a crawler sinks on the way down after flight ends, cm/s. */
+	UPROPERTY(EditDefaultsOnly, Category = "DCC|Movement")
+	float GearGlideFallSpeed = 450.0f;
+
+protected:
+	void ApplyGearFlying();
+	void TickGearFlight(float DeltaSeconds);
+	/** Floating down after flight: low gravity and no fall damage until the next landing. Not replicated: each machine
+	 *  that moves the body sets it from bGearFlying. */
+	bool bGearGliding = false;
+	float GlideSavedGravity = 1.0f;
+
+	/** A cast is starting on every machine (Multicast_PlayCast). For a body that shows its casting its own way. */
+	virtual void OnCastFx(float HoldSeconds, FName SkillId) {}
+
+public:
+
 	// -------------------------------------------------------------------------
 	// SPRINTING
 	//
@@ -1948,6 +2021,8 @@ public:
 
 	/** Ctrl on the ground. Crouch while held. A sprinting press also slides. Not a new key. */
 	bool bCrouchKeyWasDown = false;
+	/** Seconds the sprint toggle has been on while standing still; past a moment it switches off. */
+	float SprintStillSeconds = 0.0f;
 
 	// ---- The slide (2026-11-30, Zoe: "I have never experienced successfully sliding"). The old one shoved the body forward
 	// and crouched it, and crouching caps speed at 180, so the shove was braked away in a few frames with no pose: it read as
@@ -1959,6 +2034,8 @@ public:
 	float SlideAt = -100.0f;
 	static constexpr float SlideSeconds = 0.85f;
 	bool IsSlidingNow() const;
+	/** False while sliding and for a moment after: a slide cannot restart itself into a speed ramp. */
+	bool CanStartSlide() const;
 	float SlideClock() const;
 	void TickSlide(float DeltaSeconds);
 	bool bSlideTuned = false;
@@ -1966,6 +2043,8 @@ public:
 	float SlideSavedBraking = 2048.0f;
 	float SlideSavedCrouchSpeed = 180.0f;
 	float SlideSeenAt = -100.0f;
+	/** The slide's scuff while it plays, so it stops when the slide does. */
+	TWeakObjectPtr<class UAudioComponent> SlideScuff;
 
 	void TickCrouchAndSlide();
 
@@ -2042,8 +2121,10 @@ protected:
 	void AcceptPrompt() { ConfirmPendingClimb(true); }
 	void DeclinePrompt() { ConfirmPendingClimb(false); }
 
-	void StartSprint() { if (!bIsAiming) { SetSprintInput(true); } }
-	void StopSprint() { SetSprintInput(false); }
+	// Shift TOGGLES sprint (2026-12-06, Zoe: holding Shift and reaching for Ctrl to slide was awkward). Tap to run, tap again
+	// to walk; standing still for a moment also drops back to a walk (TickCrouchAndSlide), so it never stays on by surprise.
+	void StartSprint() { if (!bIsAiming) { SetSprintInput(!bIsSprinting); } }
+	void StopSprint() {}
 
 	/** Arms the Nth known skill. One handler per key; BindKey carries no payload. */
 	void SelectSkillSlot(int32 Index);
@@ -2203,6 +2284,7 @@ public:
 	static int32 TradeSellPrice(int32 Value, float Closeness, int32 Warmth = 0);
 	bool IsTrading() const { return bTradeOpen && InspectedCharacter != nullptr; }
 	void RequestTrade(ADCCCharacterBase* Target, FName ItemId, bool bBuy) { Server_Trade(Target, ItemId, bBuy); }
+	void RequestGift(ADCCCharacterBase* Target, FName ItemId) { Server_Gift(Target, ItemId); }
 	void RequestSteal(ADCCCharacterBase* Target, FName ItemId) { Server_Steal(Target, ItemId); }
 
 protected:
@@ -2270,6 +2352,9 @@ protected:
 	// cannot be overloaded by parameter type the way plain C++ functions can.
 	UFUNCTION(Server, Reliable)
 	void Server_EquipInventoryItem(int32 Index);
+
+	UFUNCTION(Server, Reliable)
+	void Server_DropInventoryItem(int32 Index, FName ItemId);
 
 public:
 	/**
@@ -2548,6 +2633,48 @@ protected:
 	/** Cosmetic only - never gates or resolves anything. Hook animation here. */
 	UFUNCTION(NetMulticast, Unreliable)
 	void Multicast_PlayAttack(ADCCCharacterBase* Target, bool bHit);
+	/** The held-button power attack's swing (the charged slash). */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_PlayPowerAttack(ADCCCharacterBase* Target, bool bHit);
+	/** A blow caught on a raised shield: the clang and the sparks at the shield. */
+	UFUNCTION(NetMulticast, Unreliable)
+	void Multicast_BlockedHit();
+	/** Both swings: the clip trimmed to just around its strike, and the sparks timed to it (2026-12-06). */
+	void PlayAttackVisuals(ADCCCharacterBase* Target, bool bHit, bool bCharged);
+	/** Seconds from the swing starting to the blow landing, for the weapon in hand. Same number on every machine. */
+	float SwingImpactDelay(bool bCharged) const;
+	/** Server: the blow lands, ImpactDelay after PerformAttack rolled it. Damage, block, log, kill credit. */
+	void LandAttack(ADCCCharacterBase* Target, FDCCAttackResult Result, bool bRangedShot, float PowerScale);
+
+public:
+	// ---- power attack and block (2026-12-06, Zoe: "a power attack button by holding the attack button"; "a block would be
+	// really nice") ------------------------------------------------------------------------------------------------------
+	/** Server: the next melee swing is a power attack at this damage scale (1 = a normal swing). */
+	float PendingPowerScale = 1.0f;
+	/** Local: when the attack button went down for a melee swing (-1 when not held). Held past PowerHoldSeconds it charges. */
+	double AttackHeldSince = -1.0;
+	/** Local: the charge ReleaseHeldAttack hands to the next AttemptAttackNearest, which sends it. */
+	float LocalPowerCharge = 0.0f;
+	static constexpr float PowerHoldSeconds = 0.35f;
+	static constexpr float PowerFullSeconds = 1.1f;
+	/** 0..1 while the attack button is held long enough to charge; the HUD draws it. */
+	float GetPowerCharge01() const;
+	UFUNCTION(Server, Reliable)
+	void Server_PowerAttack(float Charge01);
+	void ReleaseHeldAttack();
+
+	/** A raised shield: right mouse held, a shield in the off hand, no gun in the main. Replicated so everyone sees the guard. */
+	UPROPERTY(Replicated)
+	bool bIsBlocking = false;
+	bool IsBlocking() const { return bIsBlocking; }
+	bool CanBlock() const;
+	void SetBlocking(bool bNew);
+	UFUNCTION(Server, Reliable)
+	void Server_SetBlocking(bool bNew);
+	/** Share of a normal blow a raised shield lets through, and what each block costs in stamina. */
+	float BlockDamageTaken = 0.25f;
+	float BlockStaminaCost = 12.0f;
+protected:
 
 	/**
 	 * The casting equivalent, and the reason it exists: ADCCEnemyCharacter plays
@@ -2591,13 +2718,20 @@ protected:
 	UFUNCTION(Server, Reliable)
 	void Server_Trade(ADCCCharacterBase* Target, FName ItemId, bool bBuy);
 
+	/** Give them a piece of your gear for nothing (2026-12-07, Zoe: you can give, even when they have no gold). */
+	UFUNCTION(Server, Reliable)
+	void Server_Gift(ADCCCharacterBase* Target, FName ItemId);
+
 	/** Try to lift a piece of gear they wear or carry without paying. The owner or others may notice (DCCRivalDeeds). */
 	UFUNCTION(Server, Reliable)
 	void Server_Steal(ADCCCharacterBase* Target, FName ItemId);
 
-	/** Pick an NPC's pocket (the E menu): a Dexterity roll; caught, they shout and everyone near them remembers. */
+public:
+	/** Pick an NPC's pocket (the pockets panel): a Dexterity roll for one thing they carry (ItemId, or "Gold" for the purse, or
+	 *  None for whatever comes to hand); caught, they shout and everyone near them remembers. */
 	UFUNCTION(Server, Reliable)
-	void Server_PickPocket(ADCCDialogueNPC* Npc);
+	void Server_PickPocket(ADCCDialogueNPC* Npc, FName ItemId);
+protected:
 
 	/** The raw camera-forward sweep both FindInteractionTargetUnderCursor and FindLootTargetUnderCursor classify. */
 	AActor* SweepForInteractionCandidate() const;
@@ -3109,6 +3243,8 @@ public:
 	/** The body was swapped (UDCCOnboardingComponent::ApplyCrawlerLook): forget which loop was playing so the next
 	 *  tick starts it on the new mesh. Without this the cache still says "idle" and the new body stands in T-pose. */
 	void RestartLoopAnimation() { ActiveLoopAnimation = nullptr; OneShotAnimationUntil = 0.0f; }
+	/** Why the loop clip is or is not playing, for DCC.AnimReport (2026-12-05, guest T-poses). */
+	FString DescribeLoopAnimation();
 
 	/** Set by the gear bench (F3) while it plays animations by hand; locomotion leaves the mesh alone. */
 	bool bBenchPosing = false;
@@ -3197,6 +3333,8 @@ private:
 	float ClimbCamBlend = 0.0f;
 	float BaseArmLength = -1.0f;
 	FVector BaseSocketOffset = FVector::ZeroVector;
+	/** 0..1: how far the camera has risen over the head because a wall is close behind (2026-12-06, Zoe). */
+	float TightCamBlend = 0.0f;
 	bool bBaseCollisionTest = true;
 	bool bBaseCameraLag = false;
 
@@ -3269,6 +3407,22 @@ private:
 
 	/** Server: the highest point of the current fall, for fall damage. */
 	float FallPeakZ = 0.0f;
+	/** Server, a guest's body (2026-12-04, Zoe: "rubber banding especially around using the hook" and "teleporting back to
+	 *  the bottom after climbing"): until LooseUntil the host takes the guest's own position as given (climbing, crawling,
+	 *  jetpack, and a second after). Until HostMovedUntil the host has just put them somewhere itself (the hook's yank, the
+	 *  top of a climb), so it holds its own position while the guest's machine catches up. */
+	double LooseUntil = 0.0;
+	double HostMovedUntil = 0.0;
+	void NoteHostMoved();
+public:
+	/** Server: take this guest's own position as given for a while. For things each machine moves by itself, like the
+	 *  mine cage: the host cannot tell a guest is standing on its own copy of the car, so it used to correct them off it
+	 *  and they fell through (2026-12-05, CJ). */
+	void TrustGuestPosition(double Seconds);
+	/** A teleport is not a fall: the fall-damage peak restarts where it lands (a 57 m "fall" downed a crawler moved into the
+	 *  Center, 2026-12-04). */
+	virtual bool TeleportTo(const FVector& DestLocation, const FRotator& DestRotation, bool bIsATest = false, bool bNoCheck = false) override;
+private:
 
 	/**
 	 * Position-only cosmetic mirror of TickStamina's climbing branch, run on

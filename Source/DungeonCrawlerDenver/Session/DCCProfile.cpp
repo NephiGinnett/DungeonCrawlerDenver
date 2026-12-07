@@ -1,6 +1,10 @@
 #include "Session/DCCProfile.h"
 
 #include "Session/DCCIntegrity.h"
+#include "Characters/DCCCharacterBase.h"
+#include "Stats/DCCStatsComponent.h"
+#include "EngineUtils.h"
+#include "Engine/Engine.h"
 
 #include "Engine/World.h"
 #include "GameFramework/GameStateBase.h"
@@ -239,9 +243,76 @@ namespace DCCProfile
 		return true;
 	}
 
+	// --- Tickets are gold now (2026-12-05) ------------------------------------------------
+	// Zoe: "remove tickets. switch every ticket item to gold values instead." Every game still pays through
+	// AddTickets and every shop still charges through SpendTickets, so those calls now move the crawler's GOLD
+	// (UDCCStatsComponent, saved with the crawler). The profile's old "Arcade.Tickets" balance is kept only as a
+	// holding pot: old tickets, and anything paid while no live crawler can take it (not spawned yet, or held by the
+	// lane duel's loaner self). It pours into gold, one for one, as soon as the crawler can take it.
+
+	namespace
+	{
+		const TCHAR* const PotGame = TEXT("Arcade");
+		const TCHAR* const PotStat = TEXT("Tickets");
+
+		/** The live, loaded crawler whose profile is Key, in any game world on this machine. */
+		ADCCCharacterBase* LiveCrawlerFor(const FString& Key, bool bMustOwnGold)
+		{
+			if (Key.IsEmpty() || !GEngine)
+			{
+				return nullptr;
+			}
+			for (const FWorldContext& Context : GEngine->GetWorldContexts())
+			{
+				UWorld* World = Context.World();
+				if (!World || !World->IsGameWorld())
+				{
+					continue;
+				}
+				for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+				{
+					ADCCCharacterBase* Crawler = *It;
+					if (!Crawler || !Crawler->Stats || !Crawler->IsPlayerControlled() || KeyFor(Crawler->GetPlayerState()) != Key)
+					{
+						continue;
+					}
+					// Moving gold needs the host's own copy, loaded from the save and not a loaner self.
+					if (bMustOwnGold && (!Crawler->HasAuthority() || !Crawler->bSaveLoaded || Crawler->bSaveHeld))
+					{
+						continue;
+					}
+					return Crawler;
+				}
+			}
+			return nullptr;
+		}
+
+		int32 PotOf(const FString& Key)
+		{
+			return FMath::Max(0, FMath::RoundToInt(GetForKey(Key, PotGame, PotStat, 0.0f)));
+		}
+
+		/** Pours the holding pot into the live crawler's gold. Returns how much moved. */
+		int32 DrainPot(const FString& Key)
+		{
+			const int32 Pot = PotOf(Key);
+			ADCCCharacterBase* Crawler = Pot > 0 ? LiveCrawlerFor(Key, true) : nullptr;
+			if (!Crawler)
+			{
+				return 0;
+			}
+			SetForKey(Key, PotGame, PotStat, 0.0f);
+			Crawler->Stats->AddGold(Pot);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Gold] %s: %d old tickets poured into gold"), *Key, Pot);
+			return Pot;
+		}
+	}
+
 	int32 GetTickets(const FString& Key)
 	{
-		return FMath::RoundToInt(GetForKey(Key, TEXT("Arcade"), TEXT("Tickets"), 0.0f));
+		DrainPot(Key);
+		const ADCCCharacterBase* Crawler = LiveCrawlerFor(Key, false);
+		return PotOf(Key) + (Crawler ? Crawler->Stats->Gold : 0);
 	}
 
 	int32 AddTickets(const FString& Key, int32 Delta)
@@ -251,20 +322,34 @@ namespace DCCProfile
 		{
 			return 0;
 		}
-		float& Balance = Profile->Stats.FindOrAdd(StatKey(TEXT("Arcade"), TEXT("Tickets")));
 		// Garnished winnings (DCCIntegrity): what a caught cheater earns goes to the house for a while.
 		if (Delta > 0 && DCCIntegrity::IsGarnished(Key))
 		{
-			UE_LOG(LogTemp, Log, TEXT("[DCC Integrity] %s: %d tickets garnished"), *Key, Delta);
-			return FMath::RoundToInt(Balance);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Integrity] %s: %d gold garnished"), *Key, Delta);
+			return GetTickets(Key);
 		}
-		Balance = FMath::Max(0.0f, Balance + Delta);
 		if (Delta > 0)
 		{
-			Profile->Stats.FindOrAdd(StatKey(TEXT("Arcade"), TEXT("TicketsEarned"))) += Delta;
+			Profile->Stats.FindOrAdd(StatKey(TEXT("Arcade"), TEXT("TicketsEarned"))) += Delta; // lifetime winnings, kept for records
+			Write(Profile);
 		}
-		Write(Profile);
-		return FMath::RoundToInt(Balance);
+		DrainPot(Key);
+		if (ADCCCharacterBase* Crawler = LiveCrawlerFor(Key, true))
+		{
+			if (Delta > 0)
+			{
+				Crawler->Stats->AddGold(Delta);
+			}
+			else if (Delta < 0)
+			{
+				Crawler->Stats->StealGold(-Delta);
+			}
+		}
+		else
+		{
+			SetForKey(Key, PotGame, PotStat, float(FMath::Max(0, PotOf(Key) + Delta)));
+		}
+		return GetTickets(Key);
 	}
 
 	bool SpendTickets(const FString& Key, int32 Price)
@@ -275,6 +360,11 @@ namespace DCCProfile
 		}
 		AddTickets(Key, -Price);
 		return true;
+	}
+
+	int32 ConvertTicketsToGold(const FString& Key)
+	{
+		return DrainPot(Key);
 	}
 
 	TArray<FName> GetCosmetics(const FString& Key)
@@ -435,7 +525,7 @@ namespace DCCProfile
 			{
 				if (*Brought > MaxBroughtTickets)
 				{
-					if (OutSuspicion) { *OutSuspicion = FString::Printf(TEXT("arriving with %d tickets nobody saw them earn"), FMath::RoundToInt(*Brought)); }
+					if (OutSuspicion) { *OutSuspicion = FString::Printf(TEXT("arriving with %d gold nobody saw them earn"), FMath::RoundToInt(*Brought)); }
 					*Brought = MaxBroughtTickets;
 				}
 			}
@@ -477,7 +567,7 @@ namespace DCCProfile
 					// Tickets earned away from this PC: a long solo night is a few hundred, never thousands (DCCIntegrity).
 					if (Name == StatKey(TEXT("Arcade"), TEXT("Tickets")) && Gain > MaxAwayTickets)
 					{
-						if (OutSuspicion) { *OutSuspicion = FString::Printf(TEXT("bringing in %d tickets from their own PC"), FMath::RoundToInt(Gain)); }
+						if (OutSuspicion) { *OutSuspicion = FString::Printf(TEXT("bringing in %d gold from their own PC"), FMath::RoundToInt(Gain)); }
 						Gain = MaxAwayTickets;
 					}
 					Result += Gain;

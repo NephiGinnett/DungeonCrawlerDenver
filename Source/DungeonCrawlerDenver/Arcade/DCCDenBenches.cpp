@@ -7,6 +7,8 @@
 #include "Arcade/DCCClimbItems.h"
 #include "Arcade/DCCCrafting.h"
 #include "Arcade/DCCWalletComponent.h"
+#include "Arcade/DCCTraining.h"
+#include "Arcade/DCCSupercanFight.h"
 #include "Characters/DCCCharacterBase.h"
 #include "EngineUtils.h"
 #include "Engine/TextRenderActor.h"
@@ -56,6 +58,16 @@ bool ADCCArcadeLobby::NearFoodStation(const ADCCCharacterBase* Who) const
 
 bool ADCCArcadeLobby::CanUse(const ADCCCharacterBase* Who) const
 {
+	// The Training Grounds' bell and the pit's difficulty meter (2026-12-07).
+	if (const ADCCTrainingGrounds* Training = ADCCTrainingGrounds::Get(GetWorld()); Training && Training->CanUse(Who))
+	{
+		return true;
+	}
+	// The Supercan's can (2026-12-07).
+	if (const ADCCSupercanFight* Supercan = ADCCSupercanFight::Get(GetWorld()); Supercan && Supercan->CanUse(Who))
+	{
+		return true;
+	}
 	return UsesVotePads() ? false : (BenchNear(Who) >= 0 || NearFoodStation(Who) || NearFeatureSign(Who));
 }
 
@@ -68,6 +80,16 @@ void ADCCArcadeLobby::Use(ADCCCharacterBase* Who)
 {
 	if (!Who || !Who->Wallet)
 	{
+		return;
+	}
+	if (ADCCTrainingGrounds* Training = ADCCTrainingGrounds::Get(GetWorld()); Training && Training->CanUse(Who))
+	{
+		Training->Use(Who);
+		return;
+	}
+	if (ADCCSupercanFight* Supercan = ADCCSupercanFight::Get(GetWorld()); Supercan && Supercan->CanUse(Who))
+	{
+		Supercan->Use(Who);
 		return;
 	}
 	if (NearFeatureSign(Who))

@@ -3,6 +3,8 @@
 
 #include "Arcade/DCCWalletComponent.h"
 #include "Characters/DCCCharacterBase.h"
+#include "Characters/DCCEnemyCharacter.h"
+#include "Characters/DCCRivalLook.h"
 #include "Session/DCCStarterKits.h"
 #include "Skills/DCCSkillComponent.h"
 #include "Stats/DCCStatsComponent.h"
@@ -113,7 +115,22 @@ namespace DCCBasicClasses
 	int32 IndexOf(const ADCCCharacterBase* Crawler)
 	{
 		const int32 Chosen = DCCStarterKits::Chosen(Crawler);
-		return Chosen > 0 ? Chosen - 1 : INDEX_NONE;
+		if (Chosen > 0)
+		{
+			return Chosen - 1;
+		}
+		// A rival crawler has no profile; its class rides in its look code (2026-12-04, Zoe: "make sure the other crawlers
+		// also have classes"), so its perks and lessons work the same as ours.
+		if (const ADCCEnemyCharacter* Rival = Cast<ADCCEnemyCharacter>(Crawler))
+		{
+			if (Rival->RivalLookCode > 0)
+			{
+				int32 Seed = 0, Class = 0;
+				DCCRivalLook::Unpack(Rival->RivalLookCode, Seed, Class);
+				return All().IsValidIndex(Class) ? Class : INDEX_NONE;
+			}
+		}
+		return INDEX_NONE;
 	}
 
 	const FClass* Find(const ADCCCharacterBase* Crawler)
@@ -165,7 +182,7 @@ namespace DCCBasicClasses
 	FString ApplyLearned(ADCCCharacterBase* Crawler, bool bTell)
 	{
 		const FClass* Class = Find(Crawler);
-		if (!Crawler || !Crawler->HasAuthority() || !Crawler->IsPlayerControlled() || !Class || !Crawler->Skills || !Crawler->Stats)
+		if (!Crawler || !Crawler->HasAuthority() || (!Crawler->IsPlayerControlled() && !Crawler->IsRivalCrawler()) || !Class || !Crawler->Skills || !Crawler->Stats)
 		{
 			return FString();
 		}

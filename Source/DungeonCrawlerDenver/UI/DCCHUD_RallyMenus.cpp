@@ -935,7 +935,7 @@ void ADCCHUD::DrawRallyReport(const ADCCArcadeKart* Kart)
 	struct FCol { const TCHAR* Head; float At; };
 	const FCol Cols[] = {
 		{ TEXT("#"), 0.0f }, { TEXT("DRIVER"), 0.05f }, { TEXT("DROPS"), 0.36f }, { TEXT("FASTEST"), 0.46f },
-		{ TEXT("FINES"), 0.57f }, { TEXT("TAB"), 0.66f }, { TEXT("BANKED"), 0.76f }, { TEXT("TICKETS"), 0.88f },
+		{ TEXT("FINES"), 0.57f }, { TEXT("TAB"), 0.66f }, { TEXT("BANKED"), 0.76f }, { TEXT("GOLD"), 0.88f },
 	};
 	const float TX = X + P, TW = W - P * 2.0f;
 	const float HeadY = Y + 104.0f * S;
@@ -972,7 +972,7 @@ void ADCCHUD::DrawRallyReport(const ADCCArcadeKart* Kart)
 			continue;
 		}
 		const TCHAR* Places[] = { TEXT("1st"), TEXT("2nd"), TEXT("3rd"), TEXT("4th"), TEXT("5th") };
-		const FString Line = FString::Printf(TEXT("YOU:  %s of %d   -   %d drop%s   -   +%d tickets"),
+		const FString Line = FString::Printf(TEXT("YOU:  %s of %d   -   %d drop%s   -   +%d gold"),
 			i < 5 ? Places[i] : TEXT("-"), Kart->Crew.Num(), Row.Nabs, Row.Nabs == 1 ? TEXT("") : TEXT("s"), Row.Tickets);
 		float LW = 0.0f, LH = 0.0f;
 		RallyTextSize(Line, LW, LH, Large, 1.6f * S);

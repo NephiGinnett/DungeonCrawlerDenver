@@ -19,11 +19,17 @@ Sourcing rule, in order of preference:
 
 | Character | Model | Skeleton | State |
 |---|---|---|---|
-| CJ | `SK_HockeyWings` | `SK_DCCCrawler_Skeleton` | ✅ |
-| Scott | `SK_OfficeAirplane_Shared` | shared | ✅ |
-| Kyle | `SK_ArmsOut_Shared` | shared | ✅ |
-| Marcel | `SK_DiceWinged_Shared` | shared | ✅ |
-| Vaughn | `SK_Vaughn_Shared` | shared | ✅ fixed 2026-08-31 — the class had pointed at a path that was never created |
+Since 2026-12-05 the party wears new Meshy bodies, `/Game/DCC/Characters/New/<Name>/SK_<Name>_New` (set in
+`DCCOnboardingComponent.cpp`). The older bodies in the last column now dress rivals and the crowd only.
+
+| Character | Model (party) | Skeleton | Older body (rivals, crowd) |
+|---|---|---|---|
+| CJ | `SK_CJ_New` | `SK_DCCCrawler_Skeleton` | `SK_HockeyWings` |
+| Scott | `SK_Scott_New` | shared | `SK_OfficeAirplane_Rebound` |
+| Kyle | `SK_Kyle_New` | shared | `SK_ArmsOut_Rebound` |
+| Marcel | `SK_Marcel_New` | shared | `SK_DiceWinged_Rebound` |
+| Vaughn | `SK_Vaughn_New` | shared | `SK_Vaughn_Rebound` |
+| Zoe | `SK_Zoe_Rebound` (kept: the new `SK_Zoe_New` exists but its hair came out as flat chunks; Zoe called it a downgrade) | shared | `SK_Zoe_Rebound` |
 
 ## Bosses and named enemies
 

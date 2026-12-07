@@ -15,6 +15,7 @@ class ADCCIntroDirector;
 class UDCCStatsComponent;
 class UDCCChatInputWidget;
 class UDCCSessionMenuWidget;
+class UDCCPauseMenuWidget;
 class UDCCCharacterSelectWidget;
 class UDCCCosmeticShopWidget;
 class UDCCCharacterSheetWidget;
@@ -83,6 +84,12 @@ enum class EDCCMenuTab : uint8
 
 	/** Who you have met: the party's own pages, and every crawler you have run into (2026-11-30). */
 	Crawlers,
+
+	/** Skins you have earned (2026-12-07): a turning picture of each, what it does, and wear / take off. */
+	Skins,
+
+	/** Every goal the arcade keeps, in one list (2026-12-07): this game's, Hiss's Fame quest, bounties, skins to earn. */
+	Quests,
 
 	MAX
 };
@@ -298,6 +305,11 @@ public:
 	void OpenCosmeticShop(int32 Tab = 0);
 	/** The Safe Room's suggestion box (Arcade/DCCFeatureVote.h): opens on stepping onto its pad. */
 	void OpenFeatureVote() { bFeatureVoteOpen = true; }
+	/** An NPC's pockets, laid out like a crawler's trade panel with a STEAL button per item (2026-12-04). Walking off closes it. */
+	void OpenPockets(class ADCCDialogueNPC* Npc);
+	TWeakObjectPtr<class ADCCDialogueNPC> PocketsNpc;
+	void DrawPocketsPanel(class ADCCCharacterBase* Crawler);
+	void DrawPartyFrame(class ADCCCharacterBase* Me);
 	bool bFeatureVoteOpen = false;
 	void DrawFeatureVote(class ADCCCharacterBase* Crawler);
 
@@ -350,6 +362,11 @@ public:
 	/** The party menu (F2): host, invite, join, who's here, start the run. */
 	void ToggleSessionMenu();
 	bool IsSessionMenuOpen() const;
+	/** The Esc menu (2026-12-06): RESUME, CHARACTER SHEET, SETTINGS, PATCH NOTES, LEAVE, CLOSE GAME. */
+	void TogglePauseMenu();
+	bool IsPauseMenuOpen() const;
+	/** Is any panel that wants the mouse open (so Esc should close it, not open the Esc menu)? */
+	bool IsAnyPanelOpen() const { return WantsCursorNow(); }
 
 	// --- Loot box screen (O) - UI/DCCHUD_LootBoxScreen.cpp -----------------
 	// Every sealed box in a row. Hold Space (or hold the mouse on a box) to
@@ -556,6 +573,10 @@ protected:
 	 * bounded to what is actually near the player.
 	 */
 	void DrawNearbyHealthBars(ADCCCharacterBase* Crawler);
+	/** A small glint over things worth walking to (herbs, gear on the ground, chests and bodies with loot). */
+	void DrawTwinkles(ADCCCharacterBase* Crawler);
+	TArray<FVector> TwinkleSpots;
+	double TwinkleListAt = 0.0;
 
 	/**
 	 * A reticle for whatever skill is currently armed, plus a bracket around
@@ -755,10 +776,31 @@ protected:
 	/** The CRAWLERS page (UI/DCCHUD_Crawlers.cpp). */
 	float DrawCrawlers(float X, float Y, ADCCCharacterBase* Crawler);
 	void HandleCrawlersClick(const FString& Id);
+	/** The SKINS page (UI/DCCHUD_Skins.inl). */
+	float DrawSkins(float X, float Y, ADCCCharacterBase* Crawler);
+	void HandleSkinsClick(const FString& Id);
+	/** The QUESTS page (UI/DCCHUD_Quests.inl). */
+	float DrawQuests(float X, float Y, ADCCCharacterBase* Crawler);
+	void HandleQuestsClick(const FString& Id);
+public:
+	/** Bounties finished and not yet claimed (the QUESTS tab's red dot; the sheet widget reads it too). */
+	static int32 UnclaimedBounties(const ADCCCharacterBase* Crawler);
+protected:
 	/** The trade screen's rows (Buy/Sell buttons), drawn inside DrawInspectedGear. */
 	void DrawTradePanel(ADCCCharacterBase* Crawler, ADCCCharacterBase* Subject, float X, float Y);
 	/** The "allies in range, cast anyway?" panel (friendly-fire check). */
 	void DrawFriendlyFirePrompt(ADCCCharacterBase* Crawler);
+	/** Player-to-player trade: the invite popup and the two-sided window (UI/DCCHUD_PlayerTrade.cpp). */
+	void DrawPlayerTrade(ADCCCharacterBase* Crawler);
+	bool HandlePlayerTradeClick(const FString& Click);
+	bool WantsPlayerTradeCursor() const;
+
+	/** Games against another player: the challenge popup, the duel and Look Away (UI/DCCHUD_Challenge.cpp). */
+	void DrawChallenge(ADCCCharacterBase* Crawler);
+	/** A red cross over every knocked teammate, through walls, or an arrow on the screen's edge (UI/DCCHUD_Knocked.cpp). */
+	void DrawKnockedTeammates(ADCCCharacterBase* Crawler);
+	bool HandleChallengeClick(const FString& Click);
+	bool WantsChallengeCursor() const;
 	/** The polished panel frame (the System window's look). Every Canvas panel uses it; see DCCHUD.cpp. */
 	void DrawPolishedPanel(float X, float Y, float W, float H, const FLinearColor& Accent = FLinearColor(1.0f, 0.78f, 0.22f));
 	/** A button in that style; register its hit box with AddUiHitBox on the same rectangle. */
@@ -871,6 +913,9 @@ private:
 
 	/** Real time until which a second SAFE ROOM click leaves the game. 0 means it is not armed. */
 	double BailArmedUntil = 0.0;
+	/** QUIT GAME and MAIN MENU on the menu's button row: the first click arms, the second goes (2026-12-04). */
+	double QuitArmedUntil = 0.0;
+	double MainMenuArmedUntil = 0.0;
 
 	struct FAchieveToast
 	{
@@ -932,6 +977,10 @@ private:
 	/** Created on first open, kept for the life of the HUD. See UI/DCCSessionMenuWidget.h. */
 	UPROPERTY(Transient)
 	TObjectPtr<UDCCSessionMenuWidget> SessionMenu;
+
+	/** The Esc menu, created on first open. See UI/DCCPauseMenuWidget.h. */
+	UPROPERTY(Transient)
+	TObjectPtr<UDCCPauseMenuWidget> PauseMenu;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UDCCCosmeticShopWidget> CosmeticShop;
@@ -1028,6 +1077,8 @@ private:
 	FString PortraitShownKey;
 	/** Which row of the Crawlers page is open: P<name> for the party, M<look code> for someone met. */
 	FString CrawlerPick;
+	/** Which skin the SKINS page shows. */
+	FName SkinPick;
 	/** The Crawlers tab's WITH YOU NOW rows that take orders, as drawn this frame (2026-12-03, the party). */
 	TArray<TWeakObjectPtr<class ADCCEnemyCharacter>> PartyRows;
 	TArray<TWeakObjectPtr<class UTexture>> RevealPictures;
@@ -1102,7 +1153,7 @@ private:
 	int32 XpStripGain = 0;
 	double XpStripGainAt = -100.0;
 	/** The gold QUEST line. Same banner in every game, including the dungeon. */
-	void DrawSeriesQuestBanner(FName GameId);
+	void DrawSeriesQuestBanner(FName GameId, float MinY = 0.0f); // MinY: below the alert strips, so a warning never lands on it
 
 	/** Dead Air's body-cam overlay while the local crawler is recording (Arcade/DCCArcadeHaunt). */
 	void DrawBodyCam();

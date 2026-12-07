@@ -232,7 +232,9 @@ void ADCCArcadeGate::DrawPortal(const FVector& At, float Height, const FLinearCo
 	{
 		return;
 	}
-	Prop(TEXT("/Game/Alien_Portal/Meshes/SM_portal_FX"), At, Yaw, FVector(0, 0, Height));
+	// The pack's surface mesh ships with no material of its own (its Blueprint sets one), so it drew as the engine's grey
+	// test grid inside the ring (2026-12-05).
+	Paint(Prop(TEXT("/Game/Alien_Portal/Meshes/SM_portal_FX"), At, Yaw, FVector(0, 0, Height)), TEXT("/Game/Alien_Portal/Material/MI_portal"));
 	// The shine: a ring of light, and the pack's sparks rising through it.
 	Light(At + FVector(0, 0, Height * 0.5f), Colour, 60000.0f, Height * 2.5f);
 	Light(At + FVector(0, 0, Height * 0.15f), Colour, 20000.0f, Height * 1.2f);
@@ -1920,7 +1922,7 @@ void ADCCArcadeGate::Wrap(bool bCleared)
 	StatusLines.Add(bCleared
 		? FString::Printf(TEXT("Rank %s gate cleared. Score %d (time bonus %d)."), RankName(RankIndex), Score, TimeBonus)
 		: FString::Printf(TEXT("The gate collapsed. Score %d for what you cleared."), Score));
-	StatusLines.Add(FString::Printf(TEXT("%d tickets each for the finish, on top of what the rooms and kills paid."), Tickets));
+	StatusLines.Add(FString::Printf(TEXT("%d gold each for the finish, on top of what the rooms and kills paid."), Tickets));
 	ReturnToLobbyIn(20.0f);
 }
 

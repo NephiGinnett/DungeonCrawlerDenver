@@ -45,6 +45,6 @@ namespace DCCClimbItems
 
 	// Ids the arena checks for.
 	extern const FName GrapplingHook, Piton, TrailMix, ChalkBag, Crampons, WindCloak, HardHat, SafetyLine;
-	extern const FName GranolaBar, GreenChileBurrito, Jerky, Apple;
+	extern const FName GranolaBar, GreenChileBurrito, Jerky, Apple, WildSage;
 	extern const FName CeremonialKnife, PlatinumOre, AssayLedger, ClaimLantern;
 }

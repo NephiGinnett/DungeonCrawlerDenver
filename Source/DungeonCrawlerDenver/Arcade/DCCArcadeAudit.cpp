@@ -349,7 +349,7 @@ void ADCCArcadeAudit::Wrap()
 	{
 		StatusLines.Add(Line);
 	}
-	StatusLines.Add(FString::Printf(TEXT("%d tickets for the rating, plus a little for what you landed."), BaseTickets));
+	StatusLines.Add(FString::Printf(TEXT("%d gold for the rating, plus a little for what you landed."), BaseTickets));
 	ReturnToLobbyIn(20.0f);
 }
 

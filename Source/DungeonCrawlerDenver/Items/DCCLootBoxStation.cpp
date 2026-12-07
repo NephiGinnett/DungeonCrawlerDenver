@@ -2,6 +2,9 @@
 
 #include "Characters/DCCCharacterBase.h"
 #include "Items/DCCInventoryComponent.h"
+#include "Progression/DCCAchievementComponent.h"
+#include "UI/DCCHUD.h"
+#include "GameFramework/PlayerController.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -40,26 +43,26 @@ void ADCCLootBoxStation::TryPlayerInteract(ADCCCharacterBase* Interactor)
 		return;
 	}
 
-	// The claim-everything terminal - see the header comment on Tier. Claims
-	// every pending achievement and opens every owned box across every tier
-	// in one press; ClaimAndOpenAllLootBoxes does the actual Safe Room
-	// re-check and feedback, so there is nothing further to gate here.
-	if (Tier == EDCCLootBoxTier::None)
+	// One way to open boxes (2026-12-05): every station, whatever its tier, opens the loot box screen
+	// (UI/DCCHUD_LootBoxScreen.cpp), the same one the Tab menu's LOOT BOXES button opens. A station used to open one box
+	// of its tier in the world, or (Tier None) run the old reveal that lined boxes up on the floor. Pending achievement
+	// rewards are claimed first, so the boxes they pay are on the screen when it opens. This runs on the machine of the
+	// player who pressed E; the claims and the opening are still decided by the host.
+	if (Interactor->Achievements)
 	{
-		Interactor->ClaimAndOpenAllLootBoxes();
-		return;
+		TArray<FName> Waiting;
+		Interactor->Achievements->GetPendingRewardIds(Waiting);
+		for (const FName& Id : Waiting)
+		{
+			Interactor->Achievements->RequestClaimReward(Id);
+		}
 	}
-
-	if (Interactor->Inventory->GetLootBoxCount(Tier) <= 0)
+	const APlayerController* PC = Cast<APlayerController>(Interactor->GetController());
+	if (ADCCHUD* Hud = PC ? Cast<ADCCHUD>(PC->GetHUD()) : nullptr)
 	{
-		Interactor->ShowLocalNotice(FText::Format(
-			NSLOCTEXT("DCC", "LootBoxStationEmpty", "No {0} Boxes to open."),
-			UEnum::GetDisplayValueAsText(Tier)));
-		return;
+		if (!Hud->IsLootBoxScreenOpen())
+		{
+			Hud->ToggleLootBoxScreen();
+		}
 	}
-
-	// The actual roll, spawn, and Safe Room re-check all happen server-side
-	// inside this call - see ADCCCharacterBase::Server_OpenLootBox_Implementation.
-	// This station is a place to stand and a prompt, nothing more.
-	Interactor->OpenLootBox(Tier);
 }

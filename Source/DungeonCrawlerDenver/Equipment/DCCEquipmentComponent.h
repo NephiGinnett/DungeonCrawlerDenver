@@ -8,6 +8,7 @@
 class UDataTable;
 class UStaticMeshComponent;
 class UPointLightComponent;
+class USceneComponent;
 class ADCCCharacterBase;
 class ADCCPickup;
 
@@ -67,6 +68,8 @@ public:
 
 	/** Looks up a row. False when the table is missing or the id is unknown. */
 	bool FindItem(FName ItemId, FDCCEquipmentDef& OutItem) const;
+	/** A row with no worn mesh gets its built placeholder (Placeholders/SM_<ItemId>), if there is one. */
+	static void FillPlaceholderMesh(FDCCEquipmentDef& Item);
 
 	/** First equipped item with bIsCursed && bForcesActionOnCombatStart, if any - see ADCCCharacterBase::NotifyCombatStarted. */
 	bool FindCursedCombatStartEffect(FDCCEquipmentDef& OutItem) const;
@@ -101,6 +104,9 @@ public:
 	 *  entry per item - UDCCStatsComponent::RecalculateDamageResistances
 	 *  merges this with UDCCClassComponent's own list. */
 	void AccumulateDamageResistances(TArray<FDCCResistanceSource>& OutSources) const;
+
+	/** Something worn lets this crawler fly (FDCCEquipmentDef::bGrantsFlight). */
+	bool GrantsFlight() const;
 
 	/** Highest damage die among equipped items (rarity bonus included), or 0 if nothing overrides it. */
 	UFUNCTION(BlueprintPure, Category = "Equipment")
@@ -208,4 +214,8 @@ protected:
 	/** Same idea, for the light a torch-like item attaches alongside its mesh. */
 	UPROPERTY(Transient)
 	TMap<EDCCEquipmentSlot, TObjectPtr<UPointLightComponent>> SlotLights;
+
+	/** Anything else an item draws (the torch's flame). Torn down with the rest in RebuildVisuals. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USceneComponent>> SlotExtras;
 };

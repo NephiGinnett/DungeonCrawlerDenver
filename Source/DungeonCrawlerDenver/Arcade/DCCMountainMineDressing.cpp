@@ -36,6 +36,44 @@ namespace DCCMineDress
 	const FLinearColor Iron(0.22f, 0.22f, 0.24f);
 	const FLinearColor Rock(0.32f, 0.29f, 0.26f);
 
+	// Stands a long tool against the nearest wall instead of balancing it on its end (2026-12-06, Zoe: "lean it against the
+	// wall"). Looks round for a wall at shoulder height, slides the foot out to the right distance and tips the top onto it.
+	// Nothing near: it stays where it was, upright.
+	void LeanOnWall(UWorld* World, AActor* Thing, const FVector& Foot, float Height)
+	{
+		if (!World || !Thing)
+		{
+			return;
+		}
+		constexpr float Tilt = 18.0f;
+		const FVector Probe = Foot + FVector(0, 0, Height * 0.85f);
+		FCollisionQueryParams Params(TEXT("DCCLean"), false, Thing);
+		float BestDist = 260.0f;
+		FVector ToWall = FVector::ZeroVector;
+		for (int32 i = 0; i < 16; ++i)
+		{
+			const float A = i * 2.0f * PI / 16.0f;
+			const FVector Dir(FMath::Cos(A), FMath::Sin(A), 0.0f);
+			FHitResult Hit;
+			if (World->LineTraceSingleByChannel(Hit, Probe, Probe + Dir * 260.0f, ECC_Visibility, Params) && Hit.Distance < BestDist
+				&& FMath::Abs(Hit.ImpactNormal.Z) < 0.4f)
+			{
+				BestDist = Hit.Distance;
+				ToWall = -FVector(Hit.ImpactNormal.X, Hit.ImpactNormal.Y, 0.0f).GetSafeNormal();
+			}
+		}
+		if (ToWall.IsNearlyZero())
+		{
+			return;
+		}
+		// The top lands on the wall when the foot stands Height * sin(Tilt) out from it.
+		const float Out = Height * 0.85f * FMath::Sin(FMath::DegreesToRadians(Tilt)) + 4.0f;
+		const FVector NewFoot = Foot + ToWall * FMath::Max(0.0f, BestDist - Out);
+		const FQuat Q(FVector::CrossProduct(FVector::UpVector, ToWall).GetSafeNormal(), FMath::DegreesToRadians(Tilt));
+		const FVector Offset = Thing->GetActorLocation() - Foot;
+		Thing->SetActorLocationAndRotation(NewFoot + Q.RotateVector(Offset), Q * Thing->GetActorQuat());
+	}
+
 	// Real cave litter (2026-12-03, Zoe: "filled with different types of cave litter"). Prop() returns null if a pack is
 	// missing, and every use falls back to the old painted blocks.
 	const TCHAR* LanternMesh = TEXT("/Game/Forest_village/Meshes/Lantern/SM_lantern.SM_lantern");
@@ -144,6 +182,27 @@ void ADCCArcadeClimb::UseSafeDoor(ADCCCharacterBase* Who, int32 DoorIndex)
 
 // ---- Local dressing -----------------------------------------------------------------------------------------------------
 
+void ADCCArcadeClimb::TimberSet(const FVector& Base, const FVector& Across, float HalfSpan, float Height, float Thick)
+{
+	using namespace DCCMineDress;
+	static const FString Post = MineMesh(TEXT("His_Med_Beam_Wood_Worn_02"), TEXT("SM_His_Med_Beam_Wood_Worn_02"));
+	static const FString Cap = MineMesh(TEXT("Ind_Min_Beam_Square_Wood_Worn_04"), TEXT("SM_Ind_Min_Beam_Square_Wood_Worn_04"));
+	const FVector A = Across.GetSafeNormal2D();
+	const float Yaw = A.Rotation().Yaw;
+	for (float S : { -1.0f, 1.0f })
+	{
+		const FVector Foot = Base + A * S * (HalfSpan - Thick * 0.5f);
+		if (!Prop(*Post, Foot, Yaw + S * 90.0f, FVector(Thick, Thick, Height - Thick), false, true))
+		{
+			Paint(Block(Foot + FVector(0, 0, Height * 0.5f), FVector(Thick, Thick, Height), Timber, Yaw, false), Wood);
+		}
+	}
+	if (!Prop(*Cap, Base + FVector(0, 0, Height - Thick), Yaw, FVector(HalfSpan * 2.0f + 30.0f, Thick + 6.0f, Thick), false, true))
+	{
+		Paint(Block(Base + FVector(0, 0, Height - Thick * 0.5f), FVector(HalfSpan * 2.0f + 30.0f, Thick, Thick), Timber, Yaw, false), Wood);
+	}
+}
+
 void ADCCArcadeClimb::BuildMineDressing()
 {
 	using namespace DCCMineDress;
@@ -244,8 +303,11 @@ void ADCCArcadeClimb::BuildMineDressing()
 		bool bAny = false;
 		for (int32 i = 0; i < N; ++i)
 		{
+			// Fitted on every side (2026-12-05, Zoe: hallways "definitely filled with rocks"). It was fitted on width alone, and
+			// the cave pack's rocks are tall spires: one 110 cm wide stood 4 m high and plugged the tunnel.
+			const float Big = R.FRandRange(50.0f, 110.0f);
 			bAny |= Prop(RockMeshes[R.RandRange(0, UE_ARRAY_COUNT(RockMeshes) - 1)], At + FVector(R.FRandRange(-60.0f, 60.0f), R.FRandRange(-40.0f, 40.0f), -5.0f),
-				R.FRandRange(0.0f, 360.0f), FVector(R.FRandRange(50.0f, 110.0f), 0, 0)) != nullptr;
+				R.FRandRange(0.0f, 360.0f), FVector(Big, Big, Big * 0.8f)) != nullptr;
 		}
 		if (!bAny)
 		{
@@ -262,7 +324,8 @@ void ADCCArcadeClimb::BuildMineDressing()
 	// Tools left where a shift ended: a pickaxe against the wall, a shovel, a hard hat.
 	auto Tools = [&](const FVector& At, float Yaw, FRandomStream& R)
 	{
-		Prop(*MineMesh(TEXT("His_Med_Tools_Pickaxe_Metal_Old_03"), TEXT("SM_His_Med_Tools_Pickaxe_Metal_Old_03")), At, Yaw + R.FRandRange(-20.0f, 20.0f), FVector(0, 0, 90.0f));
+		LeanOnWall(GetWorld(), Prop(*MineMesh(TEXT("His_Med_Tools_Pickaxe_Metal_Old_03"), TEXT("SM_His_Med_Tools_Pickaxe_Metal_Old_03")), At,
+			Yaw + R.FRandRange(-20.0f, 20.0f), FVector(0, 0, 90.0f)), At, 90.0f);
 		Prop(*MineMesh(TEXT("Ind_Min_Tool_Shovel_Old_01"), TEXT("SM_Ind_Min_Tool_Shovel_Old_01")), At + FVector(R.FRandRange(-60.0f, 60.0f), R.FRandRange(-30.0f, 30.0f), 0.0f),
 			Yaw + R.FRandRange(-60.0f, 60.0f), FVector(110.0f, 0, 0));
 		if (R.FRand() < 0.6f)
@@ -279,7 +342,7 @@ void ADCCArcadeClimb::BuildMineDressing()
 			const FVector At = Ceiling + FVector(R.FRandRange(-150.0f, 150.0f), R.FRandRange(-120.0f, 120.0f), 0.0f);
 			const float Len = R.FRandRange(60.0f, 140.0f);
 			// Hung point down: the model stands point up, so it is flipped and its base is its top.
-			if (AActor* S = Prop(StalactiteMeshes[R.RandRange(0, UE_ARRAY_COUNT(StalactiteMeshes) - 1)], At - FVector(0, 0, Len), R.FRandRange(0.0f, 360.0f), FVector(0, 0, Len)))
+			if (AActor* S = Prop(StalactiteMeshes[R.RandRange(0, UE_ARRAY_COUNT(StalactiteMeshes) - 1)], At - FVector(0, 0, Len), R.FRandRange(0.0f, 360.0f), FVector(Len * 1.4f, Len * 1.4f, Len)))
 			{
 				S->SetActorRotation(FRotator(180.0f, R.FRandRange(0.0f, 360.0f), 0.0f));
 				S->SetActorLocation(At);
@@ -329,12 +392,26 @@ void ADCCArcadeClimb::BuildMineDressing()
 				default: if (n % 3 == 0) { Lantern(At); } else { RubbleReal(At, R); } break;
 				}
 			}
-			// Rails down the middle of the longer runs, flat and not in the way.
+			// Rails down the middle of the longer runs, flat and not in the way. Graphics pass (2026-12-05): real track, ties
+			// and all, in 2.5 m lengths; it was two painted iron bars.
 			if (Len > 1500.0f)
 			{
-				for (float Y : { -45.0f, 45.0f })
+				static const FString Track[] = {
+					MineMesh(TEXT("Ind_Min_Rail_Tracks_Wood_Modular_01"), TEXT("SM_Ind_Min_Rail_Tracks_Wood_Modular_01_B")),
+					MineMesh(TEXT("Ind_Min_Rail_Tracks_Wood_Modular_01"), TEXT("SM_Ind_Min_Rail_Tracks_Wood_Modular_01_C")) };
+				const int32 Pieces = FMath::FloorToInt32((Len - 500.0f) / 250.0f);
+				bool bReal = Pieces > 0;
+				for (int32 p = 0; p < Pieces && bReal; ++p)
 				{
-					Paint(Block(O + FVector(A.X, A.Y, A.Z + 4.0f) + Along * (Len * 0.5f) + Side * Y, FVector(Len - 500.0f, 6.0f, 6.0f), Iron, Yaw, false), Metal);
+					const FVector Mid = O + FVector(A.X, A.Y, A.Z + 1.0f) + Along * (250.0f + 125.0f + p * 250.0f);
+					bReal = Prop(*Track[p % 2], Mid, Yaw, FVector(251.0f, 130.0f, 14.0f), false, true) != nullptr;
+				}
+				if (!bReal)
+				{
+					for (float Y : { -45.0f, 45.0f })
+					{
+						Paint(Block(O + FVector(A.X, A.Y, A.Z + 4.0f) + Along * (Len * 0.5f) + Side * Y, FVector(Len - 500.0f, 6.0f, 6.0f), Iron, Yaw, false), Metal);
+					}
 				}
 			}
 		}
@@ -356,13 +433,17 @@ void ADCCArcadeClimb::BuildMineDressing()
 			for (int32 k = 0; k < 7; ++k)
 			{
 				const float A = k * 2.0f * PI / 7.0f;
-				if (!Prop(RockMeshes[3], Fire + FVector(FMath::Cos(A) * 45.0f, FMath::Sin(A) * 45.0f, -3.0f), k * 50.0f, FVector(28.0f, 0, 0)))
+				if (!Prop(RockMeshes[3], Fire + FVector(FMath::Cos(A) * 45.0f, FMath::Sin(A) * 45.0f, -3.0f), k * 50.0f, FVector(28.0f, 28.0f, 24.0f)))
 				{
 					Shape(TEXT("Sphere"), Fire + FVector(FMath::Cos(A) * 45.0f, FMath::Sin(A) * 45.0f, 8.0f), FVector(26.0f, 22.0f, 18.0f), Rock, FRotator::ZeroRotator, false);
 				}
 			}
-			Shape(TEXT("Cylinder"), Fire + FVector(0, 0, 3.0f), FVector(60.0f, 60.0f, 6.0f), FLinearColor(0.9f, 0.25f, 0.05f), FRotator::ZeroRotator, false);
-			Light(Fire + FVector(0, 0, 40.0f), FLinearColor(1.0f, 0.4f, 0.12f), 500.0f, 520.0f);
+			// Still burning low (graphics pass, 2026-12-05: it was a flat orange disc).
+			if (!Flame(TEXT("/Game/ElderboomVillage/Particles/NS_Fire_Small_Simple"), Fire, 0.6f))
+			{
+				Shape(TEXT("Cylinder"), Fire + FVector(0, 0, 3.0f), FVector(60.0f, 60.0f, 6.0f), FLinearColor(0.9f, 0.25f, 0.05f), FRotator::ZeroRotator, false);
+			}
+			Light(Fire + FVector(0, 0, 40.0f), FLinearColor(1.0f, 0.4f, 0.12f), 700.0f, 620.0f);
 			// The bedroll and the camper's things.
 			Prop(TEXT("/Game/Cave_Camp/Meshes/SM_bed.SM_bed"), At - In * 90.0f - Across * 90.0f, Yaw + 90.0f, FVector(200.0f, 0, 0));
 			Prop(TEXT("/Game/Cave_Camp/Meshes/Props_02/SM_bag.SM_bag"), At - In * 40.0f - Across * 170.0f, Yaw + R.FRandRange(0.0f, 360.0f), FVector(0, 0, 55.0f));
@@ -379,12 +460,7 @@ void ADCCArcadeClimb::BuildMineDressing()
 			// The drift in: two timber sets, so it reads as a working and not a crack.
 			for (float D : { 330.0f, 560.0f })
 			{
-				const FVector Set = At + In * -D;
-				for (float S : { -1.0f, 1.0f })
-				{
-					Paint(Block(Set + Across * S * 182.0f + FVector(0, 0, TunnelHt * 0.5f), FVector(30, 30, TunnelHt), Timber, Yaw, false), Wood);
-				}
-				Paint(Block(Set + FVector(0, 0, TunnelHt - 22.0f), FVector(FMath::Abs(Across.X) * 400.0f + 30.0f, FMath::Abs(Across.Y) * 400.0f + 30.0f, 36.0f), Timber, 0.0f, false), Wood);
+				TimberSet(At + In * -D, Across, 197.0f, TunnelHt, 30.0f);
 			}
 		}
 	}
@@ -397,11 +473,7 @@ void ADCCArcadeClimb::BuildMineDressing()
 		const FVector Out = Rot.Vector();
 		const FVector Side(-Out.Y, Out.X, 0.0f);
 		// Frame, a steel door, a green lamp over it, and what it is.
-		for (float S : { -1.0f, 1.0f })
-		{
-			Paint(Block(At + Out * 14.0f + Side * S * 95.0f + FVector(0, 0, 110.0f), FVector(26.0f, 26.0f, 230.0f), Timber, D.Yaw, false), Wood);
-		}
-		Paint(Block(At + Out * 14.0f + FVector(0, 0, 238.0f), FVector(26.0f, 230.0f, 26.0f), Timber, D.Yaw, false), Wood);
+		TimberSet(At + Out * 14.0f, Side, 108.0f, 251.0f, 26.0f);
 		Paint(Block(At + Out * 6.0f + FVector(0, 0, 105.0f), FVector(12.0f, 166.0f, 210.0f), Iron, D.Yaw, false), Metal);
 		Shape(TEXT("Sphere"), At + Out * 24.0f + FVector(0, 0, 270.0f), FVector(20.0f, 20.0f, 20.0f), FLinearColor(0.2f, 1.0f, 0.4f), FRotator::ZeroRotator, false);
 		Light(At + Out * 60.0f + FVector(0, 0, 270.0f), FLinearColor(0.3f, 1.0f, 0.5f), 1500.0f, 600.0f);

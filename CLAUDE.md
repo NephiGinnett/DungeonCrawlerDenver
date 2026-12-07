@@ -68,6 +68,24 @@ never screenshot the whole desktop, which captured Zoe's private windows once), 
 normal close; the editor asks about unsaved work itself and the script reports it), `kill` (only when asked).
 Zoe asked for this so builds do not wait on her. Prefer `close --nosave` unless she said to save.
 
+### Full editor Python: `Tools/py_bridge.py` + `Tools/py_run.py` (2026-12-06)
+MCP's ProgrammaticToolset is a sandbox with no `unreal` module. For real editor Python, start the editor with
+`"-ExecCmds=ModelContextProtocol.StartServer, py D:/Tools/dcd_py_bridge.py"` (a shim that execs `Tools/py_bridge.py`;
+`py` cannot take a path with spaces), then `python Tools/py_run.py script.py` or `-c "<code>"`; put return data in the
+dict `result`. **Never use `-ExecutePythonScript`: the editor quits when the script ends.**
+
+### The Playground (`/Game/DCC/Playground/Lvl_Playground`, 2026-12-06)
+Zoe's editor level for looking and building: the Build Pad (origin), the Gallery to the east (every mesh in
+`SourceArt/Kits/*.json`, labelled, one Outliner folder per pack; `Tools/build_playground.py`), and Places to the west
+(code-built places baked into real actors by `Tools/bake_place.py`: `grab()` while playing there, `place()` after).
+A baked actor's label ends with its game-world location, so her notes map back to the code that builds it.
+
+### The Training Grounds (`Arcade/DCCTraining`, 2026-12-06)
+A hall through the Safe Room's south door: obstacle run, climbing wall, dummy line, sparring pit, and a HIGH SCORES board. Damage is on only
+in the dummy line and the pit (`ADCCArcadeLobby::IsHarmlessAt`). Training XP goes through `ADCCTrainingGrounds::GiveTrainingXp` and stops at
+`LevelCap` (8); anything the grounds spawn carries `TrainingTag`. **The party's real saves are in the itch install,
+`D:\Itch Games\dungeon-crawler-denver\DungeonCrawlerDenver\Saved\SaveGames`**, not the project's `Saved/`, which only the editor and test runs use. A new station needs a row in `Stations`, a sign, and its run logic in `ServerTickRuns`.
+
 ## UE5 MCP
 
 The editor hosts the MCP server via the built-in `ModelContextProtocol` plugin at
@@ -1144,10 +1162,13 @@ kit: tunnels, large rooms, arches, stairs), `Megastructure_Scifi_World` (grand h
 crates and two point lights. Room 01 is committed to a cave look; sci-fi went into Room 02 rather
 than re-theming over it.
 
-VFX inventory is thin: the only fire is `Legendary_Forge/Fx/Fire/NS_fire`, plus `NS_sparks` there
-and `Variant_Combat/VFX/NS_Damage`. Everything else is smoke, snow, leaves and waterfalls. **There
-is no purpose-built spell VFX in any pack** — a spell-effects pack is the one asset purchase that
-would actually pay for itself.
+**VFX (recounted 2026-12-05; the old "VFX is thin, no spell VFX" note here was from August and wrong
+by now):** `Free_Spells` (18 Niagara: auras, buffs, circle, explosion, level-up, shockwave),
+`Free_Magic` (17: projectiles, hits, slashes, areas), `Basic_VFX` (15), `NiagaraExamples` (~50:
+weapons, explosions, pickups, footsteps), `AbsorbtionFX`, `_SplineVFX`, `Vefects/Tentacles_VFX`, and the
+Paragon heroes' libraries (`ParagonMinions/Serath/Zinx/Muriel/Wraith/Sevarog/Props` `/FX`, ~550, mostly
+Cascade `P_` systems). Only a handful are used in code; the Paragon ones and `Basic_VFX` hardly at all.
+Count again with `find Content -iname "NS_*.uasset"` before saying an effect does not exist.
 
 Note: Claude cannot browse Zoe's Fab *library* — that is account-side behind Epic auth. Only
 packs already downloaded into `Content/` are visible. Ask her to download; don't attempt to fetch.
@@ -1311,3 +1332,19 @@ A rival is a seed; so is their history. `Characters/DCCCrawlerDossier` makes nam
 
 ### Floor One's intro and Hiss's timed lines (2026-11-30)
 `Arcade/DCCMountainIntro.cpp`: a fresh Mountain run opens with Hiss's five-shot intro; each shot is as long as its WAV (`MC_Intro_01..05`), so a new take re-times it with no rebuild. Test runs on the Mountain: add `?NoIntro` to `DCC_TEST_URL` or wait ~46 s. Aiming (sights, settle, Perception practice) is `ADCCCharacterBase::TickAim`.
+
+### Multiplayer pitfalls (2026-12-05)
+Read `Docs/multiplayer-pitfalls.md` before writing anything guests will see or touch. Tonight's bugs all worked for the host and broke for guests or during level changes: one-time spawn state that never replicates, raw actor pointers, "missing = won" checks, limits checked only on entry, votes that wait on crashed players, and two machines moving one body. Join refusals belong in `PreLogin`, not `InitNewPlayer`.
+
+### Polish pass tools and lessons (2026-12-05, late)
+- **Flicker = two things built in one place.** `DCC.ZFight [radius m] [delay]` (dev) lists boxes whose same-facing sides share a plane, and signs buried in another mesh. Ignore `Z-` hits at floor height (hidden undersides). When one room is built against another, start its walls, floor and ceiling where the other's end; never overlap "so there is no gap".
+- **A pack mesh can ship with no material** (its Blueprint sets one). It then draws as the engine's grey grid: `SM_portal_FX` did, in Gate Run's gate. Paint it.
+- **Before a friend build: `python Tools/check_cook_paths.py`.** An asset loaded from a `"/Game/..."` string is not packaged unless its folder is in `DirectoriesToAlwaysCook`; `--fix` adds the leaf folders. Set maps (DCCSets) are added by hand, one `MapsToCook` line, because a map brings its whole pack.
+- **One DataTable row, editor closed:** copy `Tools/patch_torch_row.py` (export to JSON, change the row, fill back, save only if every other row came back unchanged). Check that the `.uasset`'s date changed: a stuck `-game` copy holds tables open and the save fails with only a log line.
+- **New crawler bodies** (unrigged T-pose Meshy `.glb`): `Tools/newbody_view.sh` -> `newbody_chain.sh` -> `newbody_import.sh`, then `DCC.BodyCompare` on the Mountain. The party wears them since 2026-12-05 (`CrawlerMeshes`), except Zoe, who kept her old body by choice; rivals and the crowd keep the old bodies on purpose. A dress needs `SKIRT=` and wide trousers `LEGS_Z=` in the chain, or the clips pull flat sheets between the legs: always read the preview sheet before importing. The game plays `Shared/AnimsFixed/`; `Shared/Anims/` are the un-fixed clips and make any body look like the BuffMinion bug. Keep hip joints about 4.5 cm from the middle (knees about 11 cm): hips at the middle of each leg give a wide squat. Details: ROADMAP, same date.
+- **A light held in the hand** gets a soft source and little specular (`UDCCEquipmentComponent`), or glossy walls show a hard white spot that follows the hand.
+
+### Skins, QUESTS, belt pins, the molten pose (2026-12-07)
+- Skins are earned, never sold: a new one is a row in `DCCCosmetics::Skins()` (and `GrantSkin` where it is earned). The SKINS and QUESTS Tab pages are canvas `.inl`s at the end of `DCCHUD.cpp`; a new goal is a section in `DCCHUD_Quests.inl`, not a save field.
+- Belt pins are `Key|Slot` strings (`ADCCCharacterBase::BeltPinKey`); a new belt kind needs its name in `BeltPinKey`'s table.
+- **Molten Resinator poses:** his face sits in his chest, so never bend his spine or throw his head back far; rear and twist from `Hips` and turn the `UpLeg`s back (see `PoseBeast`). Film poses with `DCC.Film`, `r.BloomQuality 0`, `DCC.Slomo`, `DCC.LookAt`.

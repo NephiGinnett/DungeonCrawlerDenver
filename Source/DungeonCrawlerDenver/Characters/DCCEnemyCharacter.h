@@ -179,6 +179,15 @@ public:
 	 */
 	bool bSiegeMarch = false;
 	bool bSiegeFight = false;
+	/** Server, not reflected (2026-12-04, Zoe: rivals in the boss chamber "don't move out of the lava or the resinator"):
+	 *  run to Where for Seconds, ahead of everything else the AI wants. Arenas call it again while the danger lasts. */
+	void FleeToward(const FVector& Where, float Seconds)
+	{
+		FleeTo = Where;
+		FleeUntil = GetWorld() ? GetWorld()->GetTimeSeconds() + Seconds : 0.0;
+	}
+	FVector FleeTo = FVector::ZeroVector;
+	double FleeUntil = 0.0;
 	bool bSiegeCamp = false;
 	bool bSiegePaid = false;
 	int32 SiegeMarchIndex = 0;

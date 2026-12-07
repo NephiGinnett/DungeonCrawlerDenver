@@ -38,7 +38,9 @@
 #include "Components/PointLightComponent.h"
 #include "Engine/PointLight.h"
 #include "Arcade/DCCWalletComponent.h"
+#include "Arcade/DCCCosmetics.h"
 #include "Arcade/DCCChopShop.h"
+#include "Arcade/DCCTraining.h"
 #include "Arcade/DCCFeatureVote.h"
 #include "Arcade/DCCTalkShowHost.h"
 #include "Arcade/DCCShopkeeperNPC.h"
@@ -62,6 +64,9 @@
 #include "Arcade/DCCClimbAmbience.h"
 #include "Arcade/DCCDenDecor.h"
 #include "Arcade/DCCCasino.h"
+#include "Arcade/DCCUnboxingStage.h"
+#include "Arcade/DCCSupercanFight.h"
+#include "Arcade/DCCBossPanel.h"
 #include "Arcade/DCCChopShop.h"
 #include "Arcade/DCCRallyAmbience.h"
 #include "Stats/DCCStatsComponent.h"
@@ -117,43 +122,51 @@ void ADCCArcadeLobby::BuildLocal()
 	Block(O + FVector(0, 0, -20), FVector(L * 2, W * 2, 40), FLinearColor(0.06f, 0.04f, 0.10f));
 	// Carpet, the ceiling, and the east door into Casino Cascade are Dress(), at the end of this function.
 	if (AActor* North = Block(O + FVector(0, W + 20, H * 0.5f), FVector(L * 2 + 80, 40, H), FLinearColor(0.08f, 0.06f, 0.12f))) { Paint(North, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall")); }
-	// South wall, with a real opening. The first doorway sat in front of a solid wall, inside the FIAT tubes.
-	// This one is east of the prize counter. OtherRoomDoorCenter() is the same spot.
+	// South wall, solid (2026-12-05). It had a doorway to the other room, and players walked through it and fell out of the
+	// world. The door back to the Safe Room is now a frame against this wall, with its pad inside the room
+	// (BuildOtherRoomDoor, the old Den only).
+	// The Safe Room's south wall has one doorway (2026-12-06), where the Chop Shop stood: into the Training Grounds, a closed
+	// hall built against this wall (ADCCTrainingGrounds), so there is floor and a room on the other side of it.
+	if (UsesVotePads())
 	{
-		constexpr float DoorX = 3600.0f;
-		constexpr float DoorGap = 760.0f;
-		const float WallY = -W - 20.0f;
-		const float WallLeft = -(L + 40.0f);
-		const float WallRight = L + 40.0f;
-		const float GapL = DoorX - DoorGap * 0.5f;
-		const float GapR = DoorX + DoorGap * 0.5f;
-		const FLinearColor SouthColour(0.08f, 0.06f, 0.12f);
-		auto SouthPiece = [&](float X0, float X1)
+		if (AActor* South = Block(O + FVector(0, -W - 20.0f, H * 0.5f), FVector(L * 2 + 80, 40.0f, H), FLinearColor(0.08f, 0.06f, 0.12f)))
 		{
-			const float Width = X1 - X0;
-			if (Width < 20.0f)
-			{
-				return;
-			}
-			if (AActor* South = Block(O + FVector((X0 + X1) * 0.5f, WallY, H * 0.5f), FVector(Width, 40.0f, H), SouthColour))
+			Paint(South, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall1"));
+		}
+	}
+	else
+	{
+		const float DoorW = ADCCTrainingGrounds::DoorX - ADCCTrainingGrounds::DoorHalfWidth, DoorE = ADCCTrainingGrounds::DoorX + ADCCTrainingGrounds::DoorHalfWidth;
+		const float WestEnd = -L - 40.0f, EastEnd = L + 40.0f;
+		const float LintelH = H - ADCCTrainingGrounds::DoorHeight;
+		for (const FVector& Piece : { FVector((WestEnd + DoorW) * 0.5f, DoorW - WestEnd, H), FVector((DoorE + EastEnd) * 0.5f, EastEnd - DoorE, H) })
+		{
+			if (AActor* South = Block(O + FVector(Piece.X, -W - 20.0f, Piece.Z * 0.5f), FVector(Piece.Y, 40.0f, Piece.Z), FLinearColor(0.08f, 0.06f, 0.12f)))
 			{
 				Paint(South, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall1"));
 			}
-		};
-		SouthPiece(WallLeft, GapL);
-		SouthPiece(GapR, WallRight);
-		if (AActor* Lintel = Block(O + FVector(DoorX, WallY, 770.0f), FVector(DoorGap, 40.0f, 260.0f), SouthColour))
+		}
+		if (AActor* Lintel = Block(O + FVector(ADCCTrainingGrounds::DoorX, -W - 20.0f, H - LintelH * 0.5f), FVector(DoorE - DoorW, 40.0f, LintelH), FLinearColor(0.08f, 0.06f, 0.12f)))
 		{
 			Paint(Lintel, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall1"));
 		}
+		// A frame round the opening, so it reads as a door and not a hole.
+		const FLinearColor Frame(0.35f, 1.0f, 0.5f);
+		for (const float Side : { DoorW - 15.0f, DoorE + 15.0f })
+		{
+			Block(O + FVector(Side, -W + 8.0f, ADCCTrainingGrounds::DoorHeight * 0.5f), FVector(30.0f, 16.0f, ADCCTrainingGrounds::DoorHeight + 30.0f), Frame * 0.5f, 0.0f, false);
+		}
+		Block(O + FVector(ADCCTrainingGrounds::DoorX, -W + 8.0f, ADCCTrainingGrounds::DoorHeight + 15.0f), FVector(DoorE - DoorW + 60.0f, 16.0f, 30.0f), Frame * 0.5f, 0.0f, false);
 	}
 	if (AActor* West = Block(O + FVector(-L - 20, 0, H * 0.5f), FVector(40, W * 2, H), FLinearColor(0.08f, 0.06f, 0.12f))) { Paint(West, TEXT("/Game/Synthwave_city/Material/MI_synthwave_wall3")); }
 
 	// Text faces +X at yaw 0; the north wall's signs turn to face the room (-Y).
 	Sign(O + FVector(0, W - 40, 780), -90.0f, TEXT("THE SAFE ROOM"), FColor(255, 120, 230), 90.0f);
-	Sign(O + FVector(0, W - 40, 680), -90.0f,
-		UsesVotePads() ? TEXT("Stand on a game to vote. Majority wins. Everyone goes together.") : TEXT("ENTER THE WORLD DUNGEON"),
-		FColor(200, 190, 220), UsesVotePads() ? 30.0f : 48.0f);
+	// The Safe Room has no line under its name (2026-12-06, Zoe: too many signs): the gate below carries its own name.
+	if (UsesVotePads())
+	{
+		Sign(O + FVector(0, W - 40, 680), -90.0f, TEXT("Stand on a game to vote. Majority wins. Everyone goes together."), FColor(200, 190, 220), 30.0f);
+	}
 
 	if (UsesVotePads())
 	{
@@ -177,11 +190,36 @@ void ADCCArcadeLobby::BuildLocal()
 	}
 	else
 	{
+		// A door is a real gate now (graphics pass, 2026-12-05): Gate Run's ring with its lit surface, standing behind the
+		// pad, its name over it. It was a plain coloured block. The block stays as the fallback if the pack is missing.
+		auto Door = [this](const FVector& DoorPad, const FLinearColor& Colour, const TCHAR* Name, const FColor& NameColour, const TCHAR* Under)
+		{
+			const FVector At = DoorPad + FVector(0, 540, 0);
+			constexpr float Tall = 500.0f;
+			if (Prop(TEXT("/Game/Alien_Portal/Meshes/Portal/SM_portal"), At, 0.0f, FVector(0, 0, Tall), true))
+			{
+				Paint(Prop(TEXT("/Game/Alien_Portal/Meshes/SM_portal_FX"), At, 0.0f, FVector(0, 0, Tall)), TEXT("/Game/Alien_Portal/Material/MI_portal"));
+				Light(At + FVector(0, -140, Tall * 0.5f), Colour, 7000.0f, 700.0f);
+				Sign(At + FVector(0, -130, Tall + 78.0f), -90.0f, Name, NameColour, 32.0f);
+				if (Under)
+				{
+					Sign(At + FVector(0, -130, Tall + 36.0f), -90.0f, Under, FColor(200, 230, 225), 18.0f);
+				}
+				return;
+			}
+			Block(DoorPad + FVector(0, 520, 220), FVector(640, 180, 440), Colour * 0.35f);
+			Sign(DoorPad + FVector(0, 420, 540), -90.0f, Name, NameColour, 32.0f);
+			if (Under)
+			{
+				Sign(DoorPad + FVector(0, 420, 470), -90.0f, Under, FColor(200, 230, 225), 18.0f);
+			}
+		};
 		const FVector Pad = DungeonDoorCenter();
 		const FLinearColor Gold(1.0f, 0.75f, 0.3f);
 		PadTops.Add(Block(Pad + FVector(0, 0, 7), FVector(900, 900, 14), Gold * 0.7f, 0.0f, false));
-		Block(Pad + FVector(0, 520, 220), FVector(640, 180, 440), Gold * 0.35f);
-		Sign(Pad + FVector(0, 420, 540), -90.0f, TEXT("ENTER THE WORLD DUNGEON"), FColor(255, 214, 120), 32.0f);
+		// One short line; standing on the pad says who has not trained and where the grounds are (DoorWarning).
+		const FString Suggested = FString::Printf(TEXT("Level %d suggested"), ADCCTrainingGrounds::LevelCap);
+		Door(Pad, Gold, TEXT("ENTER THE WORLD DUNGEON"), FColor(255, 214, 120), *Suggested);
 		Light(Pad + FVector(0, 0, 400), Gold, 9000.0f, 1100.0f);
 		BuildFoodStation();
 		BuildFeatureBooth();
@@ -189,9 +227,7 @@ void ADCCArcadeLobby::BuildLocal()
 		const FVector Back = ContinueDoorCenter();
 		const FLinearColor Teal(0.3f, 0.9f, 0.8f);
 		PadTops.Add(Block(Back + FVector(0, 0, 7), FVector(900, 900, 14), Teal * 0.7f, 0.0f, false));
-		Block(Back + FVector(0, 520, 220), FVector(640, 180, 440), Teal * 0.35f);
-		Sign(Back + FVector(0, 420, 540), -90.0f, TEXT("CONTINUE THE CRAWL"), FColor(140, 255, 235), 32.0f);
-		Sign(Back + FVector(0, 420, 470), -90.0f, TEXT("Back out wherever you came from."), FColor(200, 230, 225), 18.0f);
+		Door(Back, Teal, TEXT("CONTINUE THE CRAWL"), FColor(140, 255, 235), TEXT("Back out wherever you came from."));
 		Light(Back + FVector(0, 0, 400), Teal, 9000.0f, 1100.0f);
 	}
 	BuildOtherRoomDoor();
@@ -211,8 +247,10 @@ void ADCCArcadeLobby::BuildLocal()
 	Block(Shop + FVector(0, -540, 60), FVector(820, 140, 120), Plum);
 	Block(Shop + FVector(0, -540, 126), FVector(850, 170, 12), Prize);
 	if (AActor* Kick = Block(Shop + FVector(0, -468, 12), FVector(820, 6, 14), Rose, 0.0f, false)) { Paint(Kick, TEXT("/Game/Synthwave_city/Material/MI_neon_1")); }
-	// Back wall, side posts and three shelves.
-	Block(Shop + FVector(0, -680, 360), FVector(860, 20, 600), FLinearColor(0.10f, 0.05f, 0.13f));
+	// Back wall, side posts and three shelves. The back wall stands against the room's south wall (its inside face is
+	// 650 cm south of the pad). It used to be 30 cm further back, inside that wall and never seen, with the shelves and
+	// prizes half buried in it (2026-12-05).
+	Block(Shop + FVector(0, -642, 360), FVector(860, 20, 600), FLinearColor(0.10f, 0.05f, 0.13f));
 	for (int32 Side = -1; Side <= 1; Side += 2)
 	{
 		Block(Shop + FVector(Side * 430.0f, -600, 360), FVector(24, 180, 600), Plum);
@@ -220,14 +258,14 @@ void ADCCArcadeLobby::BuildLocal()
 	for (int32 Row = 0; Row < 3; ++Row)
 	{
 		const float Z = 210.0f + Row * 130.0f;
-		Block(Shop + FVector(0, -650, Z), FVector(820, 70, 8), Prize * 0.8f, 0.0f, false);
+		Block(Shop + FVector(0, -600, Z), FVector(820, 70, 8), Prize * 0.8f, 0.0f, false);
 		for (int32 k = -3; k <= 3; ++k)
 		{
 			// Prizes: the shop's own shapes, a different mix on each shelf.
 			const int32 Pick = (k + 3 + Row * 2) % 4;
 			const FLinearColor C = Pick == 0 ? Rose : Pick == 1 ? Aqua : Pick == 2 ? Prize : FLinearColor(0.5f, 1.0f, 0.4f);
 			const TCHAR* ShapeName = Pick == 0 ? TEXT("Cone") : Pick == 1 ? TEXT("Sphere") : Pick == 2 ? TEXT("Cylinder") : TEXT("Cube");
-			Shape(ShapeName, Shop + FVector(k * 112.0f, -650, Z + 40.0f), FVector(46, 46, 62), C, FRotator(0, k * 20.0f, 0), false);
+			Shape(ShapeName, Shop + FVector(k * 112.0f, -598, Z + 40.0f), FVector(46, 46, 62), C, FRotator(0, k * 20.0f, 0), false);
 		}
 		Light(Shop + FVector(0, -560, Z + 70.0f), Row % 2 ? Aqua : Rose, 1500.0f, 500.0f);
 	}
@@ -250,11 +288,14 @@ void ADCCArcadeLobby::BuildLocal()
 	// Text faces +X at yaw 0; the south wall's signs turn to face the room (+Y).
 	Sign(Shop + FVector(0, -340, 720), 90.0f, TEXT("PRIZE COUNTER"), FColor(255, 200, 90), 74.0f);
 	Sign(Shop + FVector(0, -465, 90), 90.0f, TEXT("STAND ON THE GOLD PAD"), FColor(255, 225, 150), 26.0f);
-	Sign(Shop + FVector(0, -465, 56), 90.0f, TEXT("tickets from every game buy looks"), FColor(220, 210, 230), 16.0f);
+	Sign(Shop + FVector(0, -465, 56), 90.0f, TEXT("gold from every game buy looks"), FColor(220, 210, 230), 16.0f);
 	Light(Shop + FVector(0, -200, 520), Prize, 9000.0f, 1300.0f);
 
 	// The Chop Shop (2026-11-14): the same counter screen on its upgrades tab. A cyan pad in front of a garage
 	// bay: a roll-up door frame, a tyre stack, an engine on a stand, a pegboard of tools.
+	// Closed for now (DCCChopShop::bShopOpen): nothing is built, and its pad opens nothing.
+	if (DCCChopShop::bShopOpen)
+	{
 	const FVector Chop = ChopPadCenter();
 	const FLinearColor Steel(0.2f, 0.22f, 0.26f), Rubber(0.03f, 0.03f, 0.035f), Hazard(1.0f, 0.75f, 0.1f);
 	Block(Chop + FVector(0, 0, 3), FVector(600, 600, 6), Aqua * 0.6f, 0.0f, false);
@@ -264,7 +305,7 @@ void ADCCArcadeLobby::BuildLocal()
 		// hazard chevrons across the pad
 		Shape(TEXT("Cube"), Chop + FVector(k * 100.0f, 0, 8), FVector(40, 420, 3), k % 2 ? Hazard : Rubber, FRotator(0, 35.0f, 0), false);
 	}
-	Block(Chop + FVector(0, -680, 360), FVector(860, 20, 600), FLinearColor(0.06f, 0.08f, 0.1f));
+	Block(Chop + FVector(0, -642, 360), FVector(860, 20, 600), FLinearColor(0.06f, 0.08f, 0.1f)); // against the wall, not in it
 	for (int32 Side = -1; Side <= 1; Side += 2)
 	{
 		Block(Chop + FVector(Side * 430.0f, -600, 360), FVector(30, 180, 600), Steel);
@@ -290,16 +331,18 @@ void ADCCArcadeLobby::BuildLocal()
 		Shape(TEXT("Cylinder"), Chop + FVector(-300 + k * 50.0f, -360, 230), FVector(30, 30, 50), Steel * 1.6f, FRotator::ZeroRotator, false);
 	}
 	// Pegboard: wrenches as bars and a few sockets.
-	Block(Chop + FVector(0, -668, 330), FVector(560, 6, 260), FLinearColor(0.16f, 0.12f, 0.08f), 0.0f, false);
+	Block(Chop + FVector(0, -630, 330), FVector(560, 6, 260), FLinearColor(0.16f, 0.12f, 0.08f), 0.0f, false);
 	for (int32 k = -3; k <= 3; ++k)
 	{
-		Shape(TEXT("Cube"), Chop + FVector(k * 70.0f, -660, 340.0f + (k % 2) * 30.0f), FVector(14, 6, 130.0f - FMath::Abs(k) * 12.0f), Steel * 2.0f, FRotator(0, 0, k * 6.0f), false);
+		// Tilted in the board's own plane (pitch). They were rolled, which leaned them out of the board.
+		Shape(TEXT("Cube"), Chop + FVector(k * 70.0f, -623, 340.0f + (k % 2) * 30.0f), FVector(14, 6, 130.0f - FMath::Abs(k) * 12.0f), Steel * 2.0f, FRotator(k * 6.0f, 0, 0), false);
 	}
 	Sign(Chop + FVector(0, -505, 700), 90.0f, TEXT("THE CHOP SHOP"), FColor(90, 230, 255), 74.0f);
 	Sign(Chop + FVector(0, -465, 90), 90.0f, TEXT("STAND ON THE CYAN PAD"), FColor(170, 240, 255), 26.0f);
 	Sign(Chop + FVector(0, -465, 56), 90.0f, TEXT("scrap from the driving games buys truck upgrades"), FColor(220, 225, 235), 16.0f);
 	Light(Chop + FVector(0, -200, 520), Aqua, 9000.0f, 1300.0f);
 	Light(Chop + FVector(-300, -360, 320), FLinearColor(1.0f, 0.5f, 0.2f), 2500.0f, 500.0f);
+	}
 
 	if (UWorld* World = GetWorld())
 	{
@@ -332,6 +375,52 @@ void ADCCArcadeLobby::ServerBegin()
 	World->SpawnActor<ADCCTalkShowHost>(TalkShowCenter() + FVector(-250.0f, -230.0f, 120.0f), FRotator::ZeroRotator, Params);
 	// Cillinan, behind the prize counter, facing the gold pad (2026-11-23).
 	World->SpawnActor<ADCCShopkeeperNPC>(ShopPadCenter() + FVector(160.0f, -615.0f, 122.0f) /* on a step behind the counter */, FRotator(0.0f, 90.0f, 0.0f), Params);
+	// The Training Grounds (2026-12-06), through the south door. It builds its own hall on every machine.
+	if (!UsesVotePads())
+	{
+		World->SpawnActor<ADCCTrainingGrounds>(GetActorLocation(), FRotator::ZeroRotator, Params);
+		// The unboxing stage (2026-12-07), in the south-west corner.
+		World->SpawnActor<ADCCUnboxingStage>(GetActorLocation(), FRotator::ZeroRotator, Params);
+		// The Supercan's can (2026-12-07), in the north-east of the hall, for parties that earned it.
+		World->SpawnActor<ADCCSupercanFight>(GetActorLocation(), FRotator::ZeroRotator, Params);
+	}
+}
+
+bool ADCCArcadeLobby::IsHarmlessAt(const FVector& World) const
+{
+	if (UsesVotePads())
+	{
+		return true;
+	}
+	if (const ADCCSupercanFight* Supercan = ADCCSupercanFight::Get(GetWorld()); Supercan && Supercan->IsDamageOnAt(World))
+	{
+		return false;
+	}
+	return !ADCCTrainingGrounds::IsCombatZone(GetActorLocation(), World);
+}
+
+bool ADCCArcadeLobby::ShowsHealth() const
+{
+	const UWorld* World = GetWorld();
+	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+	const APawn* Pawn = PC && PC->IsLocalController() ? PC->GetPawn() : nullptr;
+	if (Pawn && !UsesVotePads())
+	{
+		if (const ADCCSupercanFight* Supercan = ADCCSupercanFight::Get(World); Supercan && Supercan->IsDamageOnAt(Pawn->GetActorLocation()))
+		{
+			return true;
+		}
+	}
+	return Pawn && !UsesVotePads() && ADCCTrainingGrounds::InHall(GetActorLocation(), Pawn->GetActorLocation());
+}
+
+bool ADCCArcadeLobby::GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const
+{
+	if (const ADCCSupercanFight* Supercan = ADCCSupercanFight::Get(GetWorld()); Supercan && Supercan->FillBossPanel(Out))
+	{
+		return true;
+	}
+	return Super::GetBossPanel(Viewer, Out);
 }
 
 void ADCCArcadeLobby::TickPads(float DeltaSeconds)
@@ -500,17 +589,19 @@ void ADCCArcadeLobby::BuildTubes()
 		Glow->RegisterComponent();
 		TubeLights.Add(Glow);
 
-		// The podium: a post with a slanted top and a lit screen.
+		// The podium: a post with a slanted top and a lit screen. Both face the room (+Y), where the player walks up from;
+		// they faced the tube until 2026-12-04 (Zoe: "the fiat pedestals are also backwards").
 		const FVector P = PodiumCenter(i);
 		Shape(TEXT("Cylinder"), P + FVector(0, 0, 55), FVector(70, 70, 110), Plum, FRotator::ZeroRotator, true);
 		Block(P + FVector(0, 0, 118), FVector(130, 90, 14), Gold, 0.0f, false);
-		if (AActor* Screen = Shape(TEXT("Cube"), P + FVector(0, -6, 130), FVector(100, 60, 4), Violet, FRotator(0, 0, -22.0f), false))
+		if (AActor* Screen = Shape(TEXT("Cube"), P + FVector(0, 6, 130), FVector(100, 60, 4), Violet, FRotator(0, 0, 22.0f), false))
 		{
 			Paint(Screen, TEXT("/Game/Synthwave_city/Material/MI_neon_1"));
 		}
-		Sign(P + FVector(0, -48, 72), 90.0f, TEXT("PRESS E"), FColor(255, 220, 150), 14.0f, false);
+		Sign(P + FVector(0, 48, 72), 90.0f, TEXT("PRESS E"), FColor(255, 220, 150), 14.0f, false);
 	}
-	Sign(Mid + FVector(0, 262, 905), 90.0f, FString::Printf(TEXT("FRIEND IN A TUBE   -   %d tickets: a friend comes down to fight beside you"), DCCSummons::Price), FColor(225, 215, 240), 20.0f);
+	// Hangs under the canopy's front edge, not on top of it: at 905 it sat in the Den's ceiling (2026-12-05, Zoe).
+	Sign(Mid + FVector(0, 280, 770), 90.0f, FString::Printf(TEXT("FRIEND IN A TUBE   -   %d gold: a friend comes down to fight beside you"), DCCSummons::Price), FColor(225, 215, 240), 20.0f);
 }
 
 int32 ADCCArcadeLobby::PodiumNear(const FVector& Location) const
@@ -689,14 +780,11 @@ void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 			}
 			if (Now >= NextDenSong && (!DenSong.IsValid() || !DenSong->IsPlaying()))
 			{
-				// Calm and chill only (Zoe, 2026-12-03): Meet the Whoops and Repo Rally are off, and Swept Away stays the
-				// Fourteener's. Chill tracks imported as /Game/Songs/Lobby/MUS_Lobby_1..8 (Tools/import_music.py) join it.
+				// Just Chizz's "Freaks" (Zoe, 2026-12-05: "my friends are tired of the other song in the lobby ... just play the
+				// chizz song instead"). Platinum Dust Mine was the only track here that was ever imported; the MUS_Lobby_1..8
+				// slots it shared the list with never were. Freaks is the rover radio's song too.
 				static const TCHAR* Playlist[] = {
-					TEXT("/Game/Songs/Platinum_Dust_Mine.Platinum_Dust_Mine"),
-					TEXT("/Game/Songs/Lobby/MUS_Lobby_1.MUS_Lobby_1"), TEXT("/Game/Songs/Lobby/MUS_Lobby_2.MUS_Lobby_2"),
-					TEXT("/Game/Songs/Lobby/MUS_Lobby_3.MUS_Lobby_3"), TEXT("/Game/Songs/Lobby/MUS_Lobby_4.MUS_Lobby_4"),
-					TEXT("/Game/Songs/Lobby/MUS_Lobby_5.MUS_Lobby_5"), TEXT("/Game/Songs/Lobby/MUS_Lobby_6.MUS_Lobby_6"),
-					TEXT("/Game/Songs/Lobby/MUS_Lobby_7.MUS_Lobby_7"), TEXT("/Game/Songs/Lobby/MUS_Lobby_8.MUS_Lobby_8"),
+					TEXT("/Game/DCC/Audio/Freaks.Freaks"),
 				};
 				if (DenSongIndex < 0)
 				{
@@ -732,7 +820,7 @@ void ADCCArcadeLobby::ClientTick(float DeltaSeconds)
 		return FMath::Abs(D.X) <= 300.0f && FMath::Abs(D.Y) <= 300.0f && FMath::Abs(D.Z) < 400.0f;
 	};
 	const bool bOnPad = OnPad(ShopPadCenter());
-	const bool bOnChop = OnPad(ChopPadCenter());
+	const bool bOnChop = DCCChopShop::bShopOpen && OnPad(ChopPadCenter());
 	if ((bOnPad && !bWasOnShopPad) || (bOnChop && !bWasOnChopPad))
 	{
 		if (ADCCHUD* Hud = Cast<ADCCHUD>(PC->GetHUD()))
@@ -766,7 +854,7 @@ void ADCCArcadeLobby::BuildFeatureBooth()
 	Block(At + FVector(0, 620, 380), FVector(900, 20, 520), Ink * 1.4f);
 	Sign(At + FVector(0, 600, 590), -90.0f, TEXT("SUGGESTION BOX"), FColor(205, 160, 255), 56.0f);
 	Sign(At + FVector(0, 600, 525), -90.0f, TEXT("One vote per account, forever. The System pays for your opinion."), FColor(225, 215, 240), 26.0f);
-	Sign(At + FVector(0, 600, 465), -90.0f, FString::Printf(TEXT("PRESS E AT THE BOARD   -   a Silver loot box + %d tickets"), DCCFeatureVote::RewardTickets),
+	Sign(At + FVector(0, 600, 465), -90.0f, FString::Printf(TEXT("PRESS E AT THE BOARD   -   a Silver loot box + %d gold"), DCCFeatureVote::RewardTickets),
 		FColor(255, 225, 150), 26.0f);
 	TallySign = Sign(At + FVector(0, 600, 390), -90.0f, TEXT(" "), FColor(255, 200, 240), 34.0f, false);
 	Light(At + FVector(0, 0, 420), Violet, 9000.0f, 1100.0f);
@@ -775,15 +863,21 @@ void ADCCArcadeLobby::BuildFeatureBooth()
 
 void ADCCArcadeLobby::BuildOtherRoomDoor()
 {
+	// The old Den's way back to the Safe Room. The Safe Room itself has no door here any more: its pad to the old lobby
+	// did nothing (the Tab menu's OLD LOBBY button is the way), and the opening let players fall out of the room.
+	if (!UsesVotePads())
+	{
+		return;
+	}
 	const FVector Pad = OtherRoomDoorCenter();
-	const bool bToOldLobby = !UsesVotePads();
-	const FLinearColor Colour = bToOldLobby ? FLinearColor(0.55f, 0.35f, 0.95f) : FLinearColor(1.0f, 0.45f, 0.75f);
+	const FLinearColor Colour(1.0f, 0.45f, 0.75f);
 	Block(Pad + FVector(0, 0, 7), FVector(560, 560, 14), Colour * 0.75f, 0.0f, false);
-	Block(Pad + FVector(-300, -80, 220), FVector(36, 36, 440), Colour * 0.45f);
-	Block(Pad + FVector(300, -80, 220), FVector(36, 36, 440), Colour * 0.45f);
-	Block(Pad + FVector(0, -80, 450), FVector(640, 36, 36), Colour * 0.55f);
-	// The sign sits on the south side of the frame and faces back into the room.
-	Sign(Pad + FVector(0, -70, 530), 90.0f, bToOldLobby ? TEXT("THE OLD LOBBY") : TEXT("THE SAFE ROOM"), FColor(235, 220, 255), 28.0f);
+	// A frame flat against the south wall (its inside face is 320 cm south of the pad), with a dark door in it.
+	Block(Pad + FVector(-300, -300, 220), FVector(36, 36, 440), Colour * 0.45f);
+	Block(Pad + FVector(300, -300, 220), FVector(36, 36, 440), Colour * 0.45f);
+	Block(Pad + FVector(0, -300, 456), FVector(636, 36, 36), Colour * 0.55f);
+	Block(Pad + FVector(0, -310, 219), FVector(564, 12, 438), FLinearColor(0.02f, 0.015f, 0.04f));
+	Sign(Pad + FVector(0, -270, 530), 90.0f, TEXT("THE SAFE ROOM"), FColor(235, 220, 255), 28.0f);
 	Light(Pad + FVector(0, 0, 340), Colour, 5000.0f, 700.0f);
 }
 
@@ -829,13 +923,38 @@ void ADCCArcadeLobby::TickDoorChoice(int32 Choice, int32 Standing, int32 Present
 	}
 }
 
+void ADCCArcadeLobby::PortalJump(ACharacter* Body, APlayerState* PS)
+{
+	if (!Body || !PS || PortalJumped.Contains(PS))
+	{
+		return;
+	}
+	PortalJumped.Add(PS, ServerTime());
+	// Gone into the light: hidden on every machine, held still, and out of everyone's way until the party travels.
+	Body->SetActorHiddenInGame(true);
+	Body->SetActorEnableCollision(false);
+	if (UCharacterMovementComponent* Move = Body->GetCharacterMovement())
+	{
+		Move->StopMovementImmediately();
+		Move->DisableMovement();
+	}
+	if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Body))
+	{
+		if (Crawler->Wallet)
+		{
+			Crawler->Wallet->Tell(TEXT("You're through. The rest of the party has to jump too."));
+		}
+		DCCAudience::Moment(this, Crawler, DCCAudience::EMoment::Trick);
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Lobby] %s jumped into the World Dungeon's portal"), *PS->GetPlayerName());
+}
+
 void ADCCArcadeLobby::TickDungeonDoor()
 {
 	TArray<APlayerController*> Players;
 	GetPlayers(Players);
 	int32 Present = 0;
 	int32 OnDoor = 0;
-	int32 OnOldLobby = 0;
 	int32 OnContinue = 0;
 	for (APlayerController* PC : Players)
 	{
@@ -854,19 +973,23 @@ void ADCCArcadeLobby::TickDungeonDoor()
 		++Present;
 		const FVector At = Pawn->GetActorLocation();
 		const FVector Dungeon = At - DungeonDoorCenter();
-		const FVector OldLobby = At - OtherRoomDoorCenter();
 		const FVector Continue = At - ContinueDoorCenter();
-		if (FMath::Abs(Dungeon.X) <= 400.0f && FMath::Abs(Dungeon.Y) <= 400.0f)
+		// The pad, and the ring behind it (2026-12-06): the gate stands 540 past the pad's middle, and a crawler who walks
+		// INTO the glowing ring (found by the real-keys gate test) was past the pad and nothing happened.
+		auto OnIt = [](const FVector& D) { return FMath::Abs(D.X) <= 400.0f && D.Y >= -400.0f && D.Y <= 760.0f; };
+		// Into the ring itself: you jump in, vanish, and wait inside for the party (2026-12-06, Zoe).
+		const bool bJumped = PortalJumped.Contains(PC->PlayerState);
+		if (!bJumped && FMath::Abs(Dungeon.X) <= 260.0f && Dungeon.Y >= 470.0f && Dungeon.Y <= 720.0f)
+		{
+			PortalJump(Cast<ACharacter>(PC->GetPawn()), PC->PlayerState);
+		}
+		if (bJumped || OnIt(Dungeon))
 		{
 			++OnDoor;
 		}
-		else if (FMath::Abs(Continue.X) <= 400.0f && FMath::Abs(Continue.Y) <= 400.0f)
+		else if (OnIt(Continue))
 		{
 			++OnContinue;
-		}
-		else if (FMath::Abs(OldLobby.X) <= 450.0f && FMath::Abs(OldLobby.Y) <= 450.0f)
-		{
-			++OnOldLobby;
 		}
 	}
 
@@ -876,15 +999,47 @@ void ADCCArcadeLobby::TickDungeonDoor()
 	CountdownLine.Reset();
 	PadVotes.Reset();
 	LeadingPad = -1;
-	if (OnOldLobby > OnDoor && OnOldLobby > 0)
-	{
-		// The 20 second pad wait is gone. OLD LOBBY on the Tab menu asks once, then goes.
-		TickDoorChoice(0, 0, Present, TEXT(""), NAME_None);
-		StatusLines.Add(TEXT("The old lobby is on the Tab menu. Click OLD LOBBY, then GO NOW."));
-	}
-	else if (OnDoor > 0)
+	if (OnDoor > 0)
 	{
 		TickDoorChoice(1, OnDoor, Present, TEXT("Entering the World Dungeon"), FName(TEXT("Mountain")));
+		// Everyone is in the ring: go now, not when the clock says. All in within 3 s of each other is a Cannonball.
+		int32 Jumped = 0;
+		double First = TNumericLimits<double>::Max(), Last = -TNumericLimits<double>::Max();
+		for (const TPair<TWeakObjectPtr<APlayerState>, double>& J : PortalJumped)
+		{
+			if (J.Key.IsValid())
+			{
+				++Jumped;
+				First = FMath::Min(First, J.Value);
+				Last = FMath::Max(Last, J.Value);
+			}
+		}
+		if (Jumped >= Present && Present > 0 && CountdownEndsAt > 0.0 && !bLeaving)
+		{
+			const bool bFirstTime = !bPortalAllIn;
+			bPortalAllIn = true;
+			CountdownEndsAt = FMath::Min(CountdownEndsAt, ServerTime() + 1.5);
+			if (bFirstTime && Present >= 2 && Last - First <= 3.0)
+			{
+				for (APlayerController* PC : Players)
+				{
+					if (ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr)
+					{
+						if (Crawler->Achievements)
+						{
+							Crawler->Achievements->Grant(FName(TEXT("Cannonball")));
+						}
+					}
+				}
+				UE_LOG(LogTemp, Log, TEXT("[DCC Lobby] Cannonball: %d crawlers into the portal within %.1f s"), Present, Last - First);
+			}
+		}
+		// It warns, never blocks (2026-12-06): who is under level 8 (LevelCap) and has not been through the Training Grounds.
+		const FString Warning = ADCCTrainingGrounds::DoorWarning(GetWorld());
+		if (!Warning.IsEmpty())
+		{
+			StatusLines.Add(Warning);
+		}
 	}
 	else if (OnContinue > 0)
 	{
@@ -1111,7 +1266,7 @@ ADCCArcadeArena::FSky ADCCArcadeClimb::GetSky() const
 	if (!bLogged)
 	{
 		bLogged = true;
-		UE_LOG(LogTemp, Log, TEXT("[DCC Range] far mountains were see-through: fog density 0.008 * 0.3 = 0.0024, and SM_mountain is a one-sided shell. Now density 0.045 (0.0135 in the volume), fog starts at 14000, plus a solid rock fill inside each shell."));
+		UE_LOG(LogTemp, Log, TEXT("[DCC Range] fog density 0.045 (0.0135 in the volume), starts at 14000. Each range mountain is two shells back to back (SM_mountain is one-sided)."));
 	}
 	return Sky;
 }
@@ -1150,7 +1305,7 @@ namespace
 
 void ADCCArcadeClimb::BuildLocal()
 {
-	Block(GetActorLocation() + FVector(0, 0, -20), FVector(22000, 17000, 40), FLinearColor(0.25f, 0.33f, 0.2f));
+	BuildMeadow(); // the ground, the river, grass and flowers (Arcade/DCCMountainMeadow.cpp, 2026-12-07)
 	BuildMountain();
 	BuildFort();
 
@@ -1162,6 +1317,7 @@ void ADCCArcadeClimb::BuildLocal()
 	}
 	const FVector O = GetActorLocation();
 	BuildCenter(); // the cavern under the Junction, the stairs plate, the old miner (Arcade/DCCMountainCenter.cpp)
+	BuildGrotto(); // the hidden boss, in the far range behind the peak (Arcade/DCCMountainGrotto.cpp)
 	struct FGate
 	{
 		const TCHAR* Name;
@@ -1195,6 +1351,30 @@ void ADCCArcadeClimb::BuildLocal()
 		const FVector Mouth = O + FVector(0.0f, 0.0f, TopZ);
 		ElevatorCar = Block(Mouth + FVector(0, 0, -20), FVector(ShaftHalf * 2 - 8, ShaftHalf * 2 - 8, 40), FLinearColor(0.25f, 0.22f, 0.2f));
 		Paint(ElevatorCar.Get(), TEXT("/Game/Ice_Station/Materials/MI_trim_2_metal"));
+		// Six marked spots on the floor, numbered (2026-12-06, Zoe: "assigned spots on the elevator"). They ride with the car;
+		// CageDeparts puts each rider on one.
+		if (AActor* Car = ElevatorCar.Get())
+		{
+			for (int32 k = 0; k < MineCageCapacity; ++k)
+			{
+				const FVector Spot = Mouth + CageSpot(k);
+				TArray<AActor*> Parts;
+				Parts.Add(Shape(TEXT("Cylinder"), Spot + FVector(0, 0, 1.5f), FVector(76.0f, 76.0f, 2.0f), FLinearColor(0.95f, 0.72f, 0.12f), FRotator::ZeroRotator, false));
+				Parts.Add(Shape(TEXT("Cylinder"), Spot + FVector(0, 0, 2.0f), FVector(62.0f, 62.0f, 2.0f), FLinearColor(0.07f, 0.06f, 0.05f), FRotator::ZeroRotator, false));
+				if (ATextRenderActor* Num = Sign(Spot + FVector(0, 0, 4.0f), 0.0f, FString::FromInt(k + 1), FColor(255, 200, 90), 32.0f, false))
+				{
+					Num->SetActorRotation(FRotator(90.0f, 0.0f, 0.0f));
+					Parts.Add(Num);
+				}
+				for (AActor* Part : Parts)
+				{
+					if (Part)
+					{
+						Part->AttachToActor(Car, FAttachmentTransformRules::KeepWorldTransform);
+					}
+				}
+			}
+		}
 		ShaftHatch = Block(Mouth + FVector(0, 0, -6), FVector(ShaftHalf * 2, ShaftHalf * 2, 12), FLinearColor(0.35f, 0.08f, 0.05f), 0.0f, true);
 		if (AActor* Hatch = ShaftHatch.Get())
 		{
@@ -1318,6 +1498,56 @@ namespace FortTinerArt
 	const TCHAR* Tents = TEXT("/Game/Cave_Camp/Meshes/Props_02/SM_tent_group");
 	const TCHAR* Tables = TEXT("/Game/Cave_Camp/Meshes/Props_02/SM_table_group_01");
 	const TCHAR* CampCrates = TEXT("/Game/Cave_Camp/Meshes/Props_02/SM_crate_group_02");
+	// The graphics pass (2026-12-05): pieces that replace drawn cylinders, cones and spheres.
+	const TCHAR* FortLog = TEXT("/Game/Forest_village/Meshes/Wood_modules/SM_beam_circular");
+	const TCHAR* FortRail = TEXT("/Game/Forest_village/Meshes/Kit/SM_wood_beam");
+	const TCHAR* FortLantern = TEXT("/Game/Forest_village/Meshes/Lantern/SM_lantern");
+	const TCHAR* FortWell = TEXT("/Game/ElderboomVillage/Meshes/SM_Old_Stone_Well_ufhoagrfa_lod0_Var1");
+	const TCHAR* FortWellRoof = TEXT("/Game/ElderboomVillage/Meshes/SM_Japanese_Wooden_Well_Roof_ui2jbif_lod0");
+	const TCHAR* FortCampfire = TEXT("/Game/ElderboomVillage/Meshes/SM_Campfire_uenpfeifa_lod3_Var1");
+	const TCHAR* FortBarrel = TEXT("/Game/ElderboomVillage/Meshes/SM_Wooden_Barrel_uc2ichvqx_lod3");
+	const TCHAR* FortStick = TEXT("/Game/ElderboomVillage/Meshes/SM_Worn_Wooden_Beam_tgmsdc0fa_lod3");
+	const TCHAR* FireBig = TEXT("/Game/ElderboomVillage/Particles/NS_Fire_Medium_Smoke");
+	const TCHAR* FireSmall = TEXT("/Game/ElderboomVillage/Particles/NS_Fire_Small_Simple");
+	// Ma Ore's bar (2026-12-05), from the saloon pack.
+	const TCHAR* BarPiece = TEXT("/Game/Scene_Saloon/Assets/MS/3D/His_Sal_Bar_Wood_Pack_01/SM_His_Sal_Bar_Wood_Pack_01_B");
+	const TCHAR* BarStool = TEXT("/Game/Scene_Saloon/Assets/MS/3D/Res_Fur_Stool_Wood_Armless_01/SM_Res_Fur_Stool_Wood_Armless_01");
+	const TCHAR* BarShelf = TEXT("/Game/Scene_Saloon/Assets/MS/3D/Ind_Old_Furniture_Shelf_Wood_Worn_01/SM_Ind_Old_Furniture_Shelf_Wood_Worn_01");
+	const TCHAR* BarBottle = TEXT("/Game/Scene_Saloon/Assets/Custom/His_Sal_Bottle_Glass_01/SM_His_Sal_Bottle_Glass_01");
+	const TCHAR* BarGlass = TEXT("/Game/Scene_Saloon/Assets/Custom/His_Sal_Glass_01/SM_His_Sal_Glass_01");
+
+	/**
+	 * Where a cabin's front is, measured from its model: BuildFort fits the cabin to a footprint and turns its +Y side to
+	 * the campfire, so how far the front (roof included) reaches toward the fire is half the fitted model's depth.
+	 * False when the pack is missing (the drawn box cabin is used then).
+	 */
+	bool CabinReach(const TCHAR* MeshPath, const FVector& Fit, float& OutReach, float& OutHalfWidth, float& OutHeight)
+	{
+		const FString Path(MeshPath);
+		const UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(Path + TEXT(".") + FPaths::GetBaseFilename(Path)));
+		if (!Mesh)
+		{
+			return false;
+		}
+		const FVector Size = Mesh->GetBoundingBox().GetSize().ComponentMax(FVector(1.0f));
+		const float Scale = FMath::Min(Fit.X / Size.X, Fit.Y / Size.Y); // as ADCCArcadeArena::Prop fits it
+		OutReach = Size.Y * Scale * 0.5f;
+		OutHalfWidth = Size.X * Scale * 0.5f;
+		OutHeight = Size.Z * Scale;
+		return true;
+	}
+}
+
+FTransform ADCCArcadeClimb::TradingPostBar() const
+{
+	// The bar stands a metre and a half out from the Trading Post's front, across the way to the campfire. Ma Ore
+	// stands between it and the cabin (SpawnTownsfolk), so both ask this one function where that is.
+	const FVector C = FortCenter();
+	const FVector P = C + FVector(250.0f, 1200.0f - 330.0f, 0.0f);
+	const FVector ToFire = (C - P).GetSafeNormal2D();
+	float Reach = 310.0f, HalfWidth = 430.0f, Height = 400.0f;
+	FortTinerArt::CabinReach(FortTinerArt::Cabin1, FVector(700.0f + 160.0f, 460.0f + 160.0f, 0.0f), Reach, HalfWidth, Height);
+	return FTransform(ToFire.Rotation(), P + ToFire * (Reach + 150.0f));
 }
 
 void ADCCArcadeClimb::BuildMountain()
@@ -1334,19 +1564,23 @@ void ADCCArcadeClimb::BuildMountain()
 	const bool bShaft = DCCMountainRun(GetWorld());
 	if (!bShaft)
 	{
-		Block(O + FVector(0, 0, TopZ * 0.5f), FVector(NarrowHalf * 2, NarrowHalf * 2, TopZ), Rock);
-		Block(O + FVector(0, 0, MidZ * 0.5f), FVector(WideHalf * 2, WideHalf * 2, MidZ), Rock * 0.9f);
+		// Painted since 2026-12-05: the rock skin below has gaps, and through them these showed as plain grey slabs.
+		PaintTiled(Block(O + FVector(0, 0, TopZ * 0.5f), FVector(NarrowHalf * 2, NarrowHalf * 2, TopZ), Rock), CliffMat);
+		PaintTiled(Block(O + FVector(0, 0, MidZ * 0.5f), FVector(WideHalf * 2, WideHalf * 2, MidZ), Rock * 0.9f), CliffMat);
 	}
 	else
 	{
 		// The same outside, hollow in the middle: four walls round a square hole, so every face climbs as before.
 		auto Hollow = [this, &O](float Z0, float Z1, float Half, float Hole, const FLinearColor& Colour)
 		{
+			// Painted rock (2026-12-05). The clad tiles cover the outside, but wherever a wall's end or underside shows
+			// (beside a mine mouth, under a band, from a camera pushed into the rock) it was a bare grey box: Zoe's
+			// "giant gray blocks". Stretched rock reads far better than flat grey.
 			const float H = Z1 - Z0, Zc = (Z0 + Z1) * 0.5f, Thick = Half - Hole;
-			Block(O + FVector((Hole + Half) * 0.5f, 0, Zc), FVector(Thick, Half * 2, H), Colour);
-			Block(O + FVector(-(Hole + Half) * 0.5f, 0, Zc), FVector(Thick, Half * 2, H), Colour);
-			Block(O + FVector(0, (Hole + Half) * 0.5f, Zc), FVector(Hole * 2, Thick, H), Colour);
-			Block(O + FVector(0, -(Hole + Half) * 0.5f, Zc), FVector(Hole * 2, Thick, H), Colour);
+			PaintTiled(Block(O + FVector((Hole + Half) * 0.5f, 0, Zc), FVector(Thick, Half * 2, H), Colour), FortTinerArt::CliffMat);
+			PaintTiled(Block(O + FVector(-(Hole + Half) * 0.5f, 0, Zc), FVector(Thick, Half * 2, H), Colour), FortTinerArt::CliffMat);
+			PaintTiled(Block(O + FVector(0, (Hole + Half) * 0.5f, Zc), FVector(Hole * 2, Thick, H), Colour), FortTinerArt::CliffMat);
+			PaintTiled(Block(O + FVector(0, -(Hole + Half) * 0.5f, Zc), FVector(Hole * 2, Thick, H), Colour), FortTinerArt::CliffMat);
 		};
 		// Round the shaft, everywhere but the mine's bands (2026-11-29): BuildMine builds those slices itself, tunnels and all.
 		TArray<TPair<float, float>> Spans = { { JunctionHeight, MidZ }, { MidZ, TopZ } };
@@ -1373,7 +1607,7 @@ void ADCCArcadeClimb::BuildMountain()
 		Hollow(TopZ, TopZ + SummitDeckHeight, SummitDeckHalf, ShaftHalf, Ledge);
 		BuildMine();
 		// The Junction: a floor, its light, and what is (not yet) below.
-		Paint(Block(O + FVector(0, 0, -10), FVector(JunctionHalf * 2, JunctionHalf * 2, 20), Ledge), CliffMat);
+		PaintTiled(Block(O + FVector(0, 0, -10), FVector(JunctionHalf * 2, JunctionHalf * 2, 20), Ledge), CliffMat);
 		Light(O + FVector(0, 0, JunctionHeight - 120), FLinearColor(1.0f, 0.55f, 0.25f), 9000.0f, 2400.0f);
 		Sign(O + FVector(JunctionHalf - 20, 0, 420), 180.0f, TEXT("THE JUNCTION"), FColor(255, 214, 120), 40.0f);
 		Sign(O + FVector(JunctionHalf - 20, 0, 350), 180.0f, TEXT("The stairs to the Center: stand on the plate."), FColor(235, 230, 220), 18.0f);
@@ -1393,7 +1627,7 @@ void ADCCArcadeClimb::BuildMountain()
 	{
 		if (AActor* Tile = Block(Center, Size, FLinearColor(0.4f, 0.37f, 0.33f), 0.0f, false))
 		{
-			Paint(Tile, CliffMat);
+			PaintTiled(Tile, CliffMat);
 		}
 	};
 	for (int32 Face = 0; Face < 4; ++Face)
@@ -1478,7 +1712,7 @@ void ADCCArcadeClimb::BuildMountain()
 			// did not cover it, so climbers met a stump they could not see (2026-11-19).
 			if (AActor* Slab = Block(Center + N * 70.0f + FVector(0, 0, -80.0f), FVector(N.X != 0 ? 560 : 900, N.Y != 0 ? 560 : 900, 200), Ledge))
 			{
-				Paint(Slab, CliffMat);
+				PaintTiled(Slab, CliffMat);
 			}
 			// Was HalfWidth+150 and Fit (640, 980, 260) with bStretch, which pancaked the rock into a dirt band
 			// floating off the face. Uniform height, sunk into the wall. Collision slab above is unchanged.
@@ -1524,7 +1758,7 @@ void ADCCArcadeClimb::BuildMountain()
 			// 2.2 m square rolled 45 degrees: juts 1.6 m and leaves 2.4 m over the ledge below, room to stand.
 			if (AActor* Jut = Shape(TEXT("Cube"), Center + N * 20.0f, FVector(720, 220, 220), Ledge, FRotator(0.0f, T.Rotation().Yaw, 45.0f), true))
 			{
-				Paint(Jut, CliffMat);
+				PaintTiled(Jut, CliffMat);
 			}
 			// Was a stretched pancake with nothing under it. Uniform rock, plus a second rock holding it up.
 			const FVector Over = Center + N * -30.0f - FVector(0, 0, 40.0f);
@@ -1587,9 +1821,43 @@ void ADCCArcadeClimb::BuildMountain()
 	}
 
 	// The trail from the fort gate to the foot of the rock, and the route board.
-	for (int32 Step = 0; Step < 9; ++Step)
+	// It stops at the fort's own yard (12 m short of the fort's middle). It used to run on to the campfire at the same
+	// height as the yard's soil, and the two flickered through each other all the way in from the gate (2026-12-05).
+	constexpr float TrailLength = 3400.0f - 1200.0f;
+	for (int32 Step = 0; Step < 6; ++Step)
 	{
-		Paint(Block(O + FVector(WideHalf + 1700 - 1700 + (Step + 0.5f) * (3400.0f / 9.0f), 0, 1), FVector(3400.0f / 9.0f, 360, 4), FLinearColor(0.42f, 0.32f, 0.2f)), TEXT("/Game/Dam_city/Materials/Tiled_materials/MI_soil"));
+		Paint(Block(O + FVector(WideHalf + (Step + 0.5f) * (TrailLength / 6.0f), 0, 1), FVector(TrailLength / 6.0f, 360, 4), FLinearColor(0.42f, 0.32f, 0.2f)), TEXT("/Game/Dam_city/Materials/Tiled_materials/MI_soil"));
+	}
+	// Footpaths in from the meadow (2026-12-06, Zoe: "dirt paths into the camp"): two worn tracks that wander in from the
+	// north and south and meet the trail outside the gate, a little lower than it so the two never share a plane, with
+	// stones kicked to their edges.
+	{
+		const FVector Gate = FortCenter() - O - FVector(1200.0f + 300.0f, 0, 0);
+		FRandomStream Track(1860);
+		for (const float SideY : { -1.0f, 1.0f })
+		{
+			FVector P = Gate + FVector(0, SideY * 200.0f, 0);
+			float Heading = SideY * 105.0f; // out to the side along the front wall, bending away from it
+			for (int32 Seg = 0; Seg < 9; ++Seg)
+			{
+				const FVector Dir = FRotator(0, Heading, 0).Vector();
+				const float Len = 380.0f;
+				const FVector Mid = P + Dir * Len * 0.5f;
+				Paint(Block(O + FVector(Mid.X, Mid.Y, -1), FVector(Len + 60.0f, 240.0f - Seg * 8.0f, 4), FLinearColor(0.42f, 0.32f, 0.2f), Heading),
+					TEXT("/Game/Dam_city/Materials/Tiled_materials/MI_soil"));
+				for (const float Edge : { -1.0f, 1.0f })
+				{
+					if (Track.FRand() < 0.6f)
+					{
+						const FVector Across(-Dir.Y, Dir.X, 0.0f);
+						Prop(Track.FRand() < 0.5f ? SmallRockA : SmallRockB, O + Mid + Across * Edge * Track.FRandRange(135.0f, 175.0f) + Dir * Track.FRandRange(-150.0f, 150.0f),
+							Track.FRandRange(0, 360), FVector(0, 0, Track.FRandRange(14, 30)));
+					}
+				}
+				P += Dir * Len;
+				Heading += SideY * Track.FRandRange(-4.0f, 12.0f);
+			}
+		}
 	}
 	// The Fourteener sign and its route board belong to the old climbing game. A Mountain run does not show them
 	// (2026-12-03, Zoe: remove the extra signs in front of the mountain; keep High Camp and the summit).
@@ -1611,21 +1879,38 @@ void ADCCArcadeClimb::BuildMountain()
 	Prop(CartA, O + FVector(WideHalf + 900, 420, 0), 15.0f, FVector(0, 0, 160), true);
 
 	// The wider world: a mountain range on three sides, a forest across the meadow.
-	Prop(RangeA, O + FVector(-30000, 0, -300), 0.0f, FVector(0, 0, 16000));
-	Prop(RangeB, O + FVector(-20000, 25000, -300), 60.0f, FVector(0, 0, 12000));
-	Prop(RangeA, O + FVector(-18000, -26000, -300), 140.0f, FVector(0, 0, 13000));
-	Prop(RangeB, O + FVector(12000, -30000, -300), 200.0f, FVector(0, 0, 10000));
-	Prop(RangeA, O + FVector(15000, 29000, -300), 300.0f, FVector(0, 0, 11000));
-	// Solid fill inside each shell so a hole in the one-sided mesh shows rock, not sky. No collision.
-	auto FillRange = [&](const FVector& Base, float Height)
+	// Each range mountain is placed twice, the second turned half round (2026-12-05). SM_mountain is a one-sided shell,
+	// open at the back, so from the climb you saw straight through it; the plain grey boxes that used to fill it stood out
+	// of its slopes, and those were Zoe's "giant gray blocks" (screenshot at 10,072 ft). Two shells back to back close
+	// each other.
+	// The "ribbons in the sky" (2026-12-06, Zoe: "the mountains are still an issue ... clipping? not loading?"). Measured
+	// (vertex heights in bands): SM_mountain is not a mountain but a tilted sheet. Its foot runs along local -X and its crest
+	// along +X, 33 km further on, so it leans hard one way. Placed twice back to back, one copy always leaned out over the
+	// meadow and you saw its underside hanging in the sky. Now one copy each, turned so it rises AWAY from the meadow: from
+	// anywhere on the mountain you look at its face, foot near and crest far.
+	auto Range = [&](const TCHAR* Mesh, const FVector& Base, float /*OldYaw*/, float Height)
 	{
-		Block(O + Base + FVector(0, 0, Height * 0.42f), FVector(Height * 0.7f, Height * 0.85f, Height * 0.72f), FLinearColor(0.34f, 0.33f, 0.31f), 0.0f, false);
+		const float Away = FMath::RadiansToDegrees(FMath::Atan2(Base.Y, Base.X));
+		Prop(Mesh, O + Base, Away, FVector(0, 0, Height));
 	};
-	FillRange(FVector(-30000, 0, -300), 16000.0f);
-	FillRange(FVector(-20000, 25000, -300), 12000.0f);
-	FillRange(FVector(-18000, -26000, -300), 13000.0f);
-	FillRange(FVector(12000, -30000, -300), 10000.0f);
-	FillRange(FVector(15000, 29000, -300), 11000.0f);
+	// The ranges stood on nothing (2026-12-06, Zoe: from High Camp they looked like floating islands). The meadow is 220 x
+	// 170 m and they stand 200-300 m out, so their cut-off bases and undersides hung over empty haze. Now a valley floor
+	// runs out to 4 km (at 750 m its edge drew a hard green horizon; the haze hides it this far), as a ring round the meadow so it never crosses the mine or the
+	// cavern under the peak, and each range sinks 15 m into it.
+	{
+		const FLinearColor Valley(0.21f, 0.28f, 0.17f);
+		constexpr float Out = 400000.0f, MeadowX = 10500.0f, MeadowY = 8000.0f, Z = -70.0f, Thick = 40.0f; // top at -50, under the meadow's -40
+		Block(O + FVector(0, (Out + MeadowY) * 0.5f, Z), FVector(Out * 2, Out - MeadowY, Thick), Valley);
+		Block(O + FVector(0, -(Out + MeadowY) * 0.5f, Z), FVector(Out * 2, Out - MeadowY, Thick), Valley);
+		// Edge to edge with the long strips, never overlapping them: two tops in one plane flicker.
+		Block(O + FVector((Out + MeadowX) * 0.5f, 0, Z), FVector(Out - MeadowX, MeadowY * 2, Thick), Valley);
+		Block(O + FVector(-(Out + MeadowX) * 0.5f, 0, Z), FVector(Out - MeadowX, MeadowY * 2, Thick), Valley);
+	}
+	Range(RangeA, FVector(-30000, 0, -1500), 0.0f, 16000.0f);
+	Range(RangeB, FVector(-20000, 25000, -1500), 60.0f, 12000.0f);
+	Range(RangeA, FVector(-18000, -26000, -1500), 140.0f, 13000.0f);
+	Range(RangeB, FVector(12000, -30000, -1500), 200.0f, 10000.0f);
+	Range(RangeA, FVector(15000, 29000, -1500), 300.0f, 11000.0f);
 
 	FRandomStream Woods(1859);
 	int32 Placed = 0;
@@ -1636,7 +1921,9 @@ void ADCCArcadeClimb::BuildMountain()
 		const bool bNearMountain = FMath::Abs(P.X) < WideHalf + 1100.0f && FMath::Abs(P.Y) < WideHalf + 1100.0f;
 		const bool bNearFort = FMath::Abs(P.X - Fort.X) < 2100.0f && FMath::Abs(P.Y) < 2000.0f;
 		const bool bOnTrail = P.X > WideHalf && P.X < Fort.X && FMath::Abs(P.Y) < 700.0f;
-		if (bNearMountain || bNearFort || bOnTrail)
+		const bool bInRiver = FMath::Abs(P.X - MeadowRiverX(P.Y)) < 650.0f; // the river and its banks (2026-12-07)
+		const bool bAtCamp = FVector::Dist2D(P, EvacCamp() - O) < 1100.0f;
+		if (bNearMountain || bNearFort || bOnTrail || bInRiver || bAtCamp)
 		{
 			continue;
 		}
@@ -1646,16 +1933,7 @@ void ADCCArcadeClimb::BuildMountain()
 		Prop(Mesh, O + P, Woods.FRandRange(0, 360), FVector(0, 0, Height), Mesh != Bush);
 		++Placed;
 	}
-	for (int32 i = 0; i < 280; ++i)
-	{
-		const FVector P(Woods.FRandRange(-10500.0f, 10500.0f), Woods.FRandRange(-8000.0f, 8000.0f), 0.0f);
-		const FVector Fort = FortCenter() - O;
-		if ((FMath::Abs(P.X) < WideHalf + 200.0f && FMath::Abs(P.Y) < WideHalf + 200.0f) || (FMath::Abs(P.X - Fort.X) < 1300.0f && FMath::Abs(P.Y) < 1300.0f))
-		{
-			continue;
-		}
-		Prop(Grass, O + P, Woods.FRandRange(0, 360), FVector(0, 0, Woods.FRandRange(50, 90)));
-	}
+	// The meadow's grass and flowers are KiteDemo's now, instanced (BuildMeadow); the Viking grass props are gone.
 }
 
 void ADCCArcadeClimb::BuildFort()
@@ -1677,10 +1955,14 @@ void ADCCArcadeClimb::BuildFort()
 		}
 	}
 
-	// The palisade: pointed logs, with a gap for the gate on the side facing the peak (-X).
+	// The palisade, with a gap for the gate on the side facing the peak (-X). Graphics pass (2026-12-05): real round
+	// logs from the forest village, shoulder to shoulder, with a rail along the inside; it was bark-painted cylinders
+	// with gaps between them and orange cones on top. The drawn version stays as the fallback if the pack is missing.
+	using namespace FortTinerArt;
 	for (int32 SideIndex = 0; SideIndex < 4; ++SideIndex)
 	{
-		for (float T = -Half; T <= Half + 1.0f; T += 150.0f)
+		const float Step = 62.0f;
+		for (float T = -Half; T <= Half + 1.0f; T += Step)
 		{
 			FVector P = SideIndex == 0 ? FVector(-Half, T, 0) : SideIndex == 1 ? FVector(Half, T, 0)
 				: SideIndex == 2 ? FVector(T, -Half, 0) : FVector(T, Half, 0);
@@ -1688,19 +1970,47 @@ void ADCCArcadeClimb::BuildFort()
 			{
 				continue; // the gate
 			}
-			const float H = 380.0f + 40.0f * FMath::Sin(T * 0.37f);
-			// Bark, not flat orange (texture pass, 2026-11-16).
-			Paint(Shape(TEXT("Cylinder"), C + P + FVector(0, 0, H * 0.5f), FVector(70, 70, H), Log), TEXT("/Game/Ancient_civilization/Materials/MI_tree_bark"));
-			Paint(Shape(TEXT("Cone"), C + P + FVector(0, 0, H + 25.0f), FVector(70, 70, 50), DarkLog, FRotator::ZeroRotator, false), TEXT("/Game/Ancient_civilization/Materials/MI_Bark_01"));
+			const float H = 400.0f + 35.0f * FMath::Sin(T * 0.37f + SideIndex) + 15.0f * FMath::Sin(T * 1.7f);
+			// In bark: the beam's own wood went flat tan when stretched to a log's girth (first after-shots, 2026-12-05).
+			if (AActor* PalisadeLog = Prop(FortLog, C + P, FMath::Fmod(T * 7.3f + SideIndex * 50.0f, 360.0f), FVector(66, 66, H), true, true))
+			{
+				Paint(PalisadeLog, TEXT("/Game/Ancient_civilization/Materials/MI_tree_bark"));
+			}
+			else
+			{
+				Paint(Shape(TEXT("Cylinder"), C + P + FVector(0, 0, H * 0.5f), FVector(70, 70, H), Log), TEXT("/Game/Ancient_civilization/Materials/MI_tree_bark"));
+			}
+		}
+		// The rail that binds the logs, on the inside face, in lengths that overlap.
+		const FVector Inward = SideIndex == 0 ? FVector(1, 0, 0) : SideIndex == 1 ? FVector(-1, 0, 0) : SideIndex == 2 ? FVector(0, 1, 0) : FVector(0, -1, 0);
+		for (float T = -Half + 250.0f; T < Half; T += 480.0f)
+		{
+			if (SideIndex == 0 && FMath::Abs(T) < 600.0f)
+			{
+				continue; // either side of the gate
+			}
+			const FVector Along = SideIndex < 2 ? FVector(0, T, 0) : FVector(T, 0, 0);
+			const FVector Edge = SideIndex == 0 ? FVector(-Half, 0, 0) : SideIndex == 1 ? FVector(Half, 0, 0) : SideIndex == 2 ? FVector(0, -Half, 0) : FVector(0, Half, 0);
+			Prop(FortRail, C + Edge + Along + Inward * 46.0f + FVector(0, 0, 290), SideIndex < 2 ? 90.0f : 0.0f, FVector(520, 26, 30), false, true);
 		}
 	}
 
 	// The gate: two tall posts, a crossbeam, and the town's name.
 	for (const float Y : { -380.0f, 380.0f })
 	{
-		Paint(Shape(TEXT("Cylinder"), C + FVector(-Half, Y, 300), FVector(90, 90, 600), DarkLog), TEXT("/Game/Ancient_civilization/Materials/MI_tree_bark"));
+		if (AActor* Post = Prop(FortLog, C + FVector(-Half, Y, 0), Y * 0.3f, FVector(95, 95, 640), true, true))
+		{
+			Paint(Post, TEXT("/Game/Ancient_civilization/Materials/MI_tree_bark"));
+		}
+		else
+		{
+			Paint(Shape(TEXT("Cylinder"), C + FVector(-Half, Y, 300), FVector(90, 90, 600), DarkLog), TEXT("/Game/Ancient_civilization/Materials/MI_tree_bark"));
+		}
 	}
-	Paint(Block(C + FVector(-Half, 0, 560), FVector(60, 860, 70), Log), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
+	if (!Prop(FortRail, C + FVector(-Half, 0, 525), 90.0f, FVector(880, 60, 70), true, true))
+	{
+		Paint(Block(C + FVector(-Half, 0, 560), FVector(60, 860, 70), Log), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
+	}
 	// The gate sign faces into the fort, where everyone spawns (2026-11-13). The old outward-facing
 	// copy showed through backwards from inside, so it is gone.
 	Sign(C + FVector(-Half + 10, 0, 760), 0.0f, TEXT("FORT TINER"), FColor(255, 214, 140), 60.0f);
@@ -1716,7 +2026,10 @@ void ADCCArcadeClimb::BuildFort()
 	using namespace FortTinerArt;
 	for (const float Y : { -Half, Half })
 	{
-		const FVector T = C + FVector(-Half, Y, 0);
+		// Just OUTSIDE the camp, against the side wall by the front corner (2026-12-07, Zoe: "these stands were moved just
+		// outside of the camp"). It was centred on the corner post, half over the wall; a first fix wrongly pulled it inside.
+		// Outside the side wall rather than the front, so it stays clear of the footpaths that leave the gate sideways.
+		const FVector T = C + FVector(-Half + 290.0f, Y + FMath::Sign(Y) * 290.0f, 0);
 		if (!Prop(Tower, T, Y > 0 ? 0.0f : 180.0f, FVector(0, 0, 820), true))
 		{
 			for (const FVector Leg : { FVector(-90, -90, 0), FVector(90, -90, 0), FVector(-90, 90, 0), FVector(90, 90, 0) })
@@ -1745,10 +2058,27 @@ void ADCCArcadeClimb::BuildFort()
 		const FVector ToFireDir = (C - P).GetSafeNormal2D();
 		// A real log cabin from the Viking pack, facing the fire; the old box
 		// cabin only if the pack is missing.
-		if (Prop(CabinIndex++ % 2 ? Cabin2 : Cabin1, P, ToFireDir.Rotation().Yaw - 90.0f, FVector(Cabin.Size.X + 160, Cabin.Size.Y + 160, 0), true))
+		const TCHAR* CabinMesh = CabinIndex++ % 2 ? Cabin2 : Cabin1;
+		const FVector CabinFit(Cabin.Size.X + 160, Cabin.Size.Y + 160, 0);
+		if (Prop(CabinMesh, P, ToFireDir.Rotation().Yaw - 90.0f, CabinFit, true))
 		{
+			// The name stands on its own signpost at a front corner, clear of the cabin (2026-12-05, Zoe: "a sign in the
+			// fort tiner base camp that intersects with the building it's describing"). It hung at a guessed distance from
+			// the cabin's middle, which was inside the roof; the front is measured from the model now.
+			float Reach = 310.0f, HalfWidth = 400.0f, Height = 400.0f;
+			CabinReach(CabinMesh, CabinFit, Reach, HalfWidth, Height);
 			const float SignYaw = ToFireDir.Rotation().Yaw;
-			Sign(P + ToFireDir * (FMath::Abs(ToFireDir.X) > 0.5f ? Cabin.Size.X : Cabin.Size.Y) * 0.6f + FVector(0, 0, 380), SignYaw, Cabin.Name, FColor(255, 225, 170), 34.0f);
+			const FVector Side(-ToFireDir.Y, ToFireDir.X, 0.0f);
+			const FVector PostFoot = P + ToFireDir * (Reach + 45.0f) + Side * (HalfWidth * 0.62f);
+			const float BoardHalf = FCString::Strlen(Cabin.Name) * 30.0f * 0.3f + 22.0f;
+			for (const float Along : { -BoardHalf - 10.0f, BoardHalf + 10.0f })
+			{
+				if (!Prop(FortStick, PostFoot + Side * Along, 0.0f, FVector(12, 12, 285), false, true))
+				{
+					Shape(TEXT("Cylinder"), PostFoot + Side * Along + FVector(0, 0, 142), FVector(12, 12, 285), DarkLog, FRotator::ZeroRotator, false);
+				}
+			}
+			Sign(PostFoot + ToFireDir * 8.0f + FVector(0, 0, 250), SignYaw, Cabin.Name, FColor(255, 225, 170), 30.0f);
 			continue;
 		}
 		Block(P + FVector(0, 0, Cabin.Size.Z * 0.5f), Cabin.Size, Log);
@@ -1770,33 +2100,103 @@ void ADCCArcadeClimb::BuildFort()
 		Sign(DoorAt + ToFire * 20.0f + FVector(0, 0, 170), SignYaw, Cabin.Name, FColor(255, 225, 170), 30.0f);
 	}
 
-	// The Trading Post's counter (2026-11-15, Zoe: "it'd be nice if you could just buy items in the base camp"):
-	// a lit pad at its door. Step on it and the counter opens on its tab: climbing kit for tickets, this round only.
+	// Ma Ore's bar (2026-12-05, Zoe: the shop "could just be an npc sitting behind a bar offering to sell you things").
+	// It was a gold pad at the Trading Post's door that opened the counter when you stepped on it (2026-11-15). Now Ma Ore
+	// keeps a saloon bar out front: press E on her and choose Shop (ADCCCharacterBase::BuildNPCInteractionOptions).
 	{
-		const FVector Pad = TradingPostPad();
-		Block(Pad + FVector(0, 0, 3), FVector(360, 360, 4), FLinearColor(0.85f, 0.55f, 0.15f), 0.0f, false);
-		Paint(Block(Pad + FVector(0, 150, 55), FVector(300, 50, 110), FLinearColor(0.36f, 0.22f, 0.11f)), TEXT("/Game/Beach_house/Material/MI_wood_exterior")); // the counter
-		Prop(CampCrates, Pad + FVector(-230, 200, 0), 20.0f, FVector(0, 0, 110), true);
-		Sign(Pad + FVector(0, 130, 140), -90.0f, TEXT("BUY HERE"), FColor(255, 214, 140), 18.0f);
-		Light(Pad + FVector(0, 0, 260), FLinearColor(1.0f, 0.7f, 0.35f), 3000.0f, 700.0f);
+		const FTransform Bar = TradingPostBar();
+		const FVector At = Bar.GetLocation();
+		const FVector Out = Bar.GetRotation().GetForwardVector(); // toward the campfire, the customers' side
+		const FVector Side(-Out.Y, Out.X, 0.0f);
+		const float Yaw = Side.Rotation().Yaw;
+		bool bReal = true;
+		for (const float Along : { -150.0f, 0.0f, 150.0f })
+		{
+			bReal = Prop(BarPiece, At + Side * Along, Yaw, FVector::ZeroVector, true) != nullptr && bReal;
+		}
+		if (!bReal)
+		{
+			Paint(Block(At + FVector(0, 0, 53), FVector(70, 450, 106), FLinearColor(0.36f, 0.22f, 0.11f), Out.Rotation().Yaw), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
+		}
+		// Three stools on the customers' side, bottles and glasses on the top, a shelf behind her, a lantern on the end.
+		for (const float Along : { -150.0f, 0.0f, 150.0f })
+		{
+			Prop(BarStool, At + Out * 78.0f + Side * (Along + 12.0f), Yaw + Along * 0.2f, FVector::ZeroVector, true);
+		}
+		const float Top = 106.0f;
+		Prop(BarBottle, At + Side * -170.0f + Out * -8.0f + FVector(0, 0, Top), 20.0f, FVector::ZeroVector);
+		Prop(BarBottle, At + Side * -150.0f + Out * 6.0f + FVector(0, 0, Top), 140.0f, FVector::ZeroVector);
+		Prop(BarBottle, At + Side * 60.0f + Out * -10.0f + FVector(0, 0, Top), 75.0f, FVector::ZeroVector);
+		Prop(BarGlass, At + Side * -120.0f + Out * 14.0f + FVector(0, 0, Top), 0.0f, FVector::ZeroVector);
+		Prop(BarGlass, At + Side * 20.0f + Out * 12.0f + FVector(0, 0, Top), 0.0f, FVector::ZeroVector);
+		Prop(BarGlass, At + Side * 85.0f + Out * 2.0f + FVector(0, 0, Top), 0.0f, FVector::ZeroVector);
+		Prop(BarShelf, At - Out * 128.0f + Side * 150.0f, Yaw, FVector::ZeroVector, true);
+		Prop(FortLantern, At + Side * 195.0f + FVector(0, 0, Top), 0.0f, FVector(0, 0, 46));
+		Light(At + Side * 195.0f + FVector(0, 0, Top + 40.0f), FLinearColor(1.0f, 0.68f, 0.32f), 1800.0f, 520.0f);
+		Light(At - Out * 40.0f + FVector(0, 0, 250), FLinearColor(1.0f, 0.7f, 0.35f), 2200.0f, 650.0f);
+		// One small board on the bar's front: what she sells and how to ask.
+		Sign(At + Out * 44.0f + FVector(0, 0, 62), Out.Rotation().Yaw, TEXT("MA ORE'S  -  SUPPLIES"), FColor(255, 214, 140), 15.0f);
 	}
 
-	// The campfire: a ring of stones, firewood, flames, and a light that flickers.
-	for (int32 i = 0; i < 10; ++i)
+	// The torch rack (2026-12-05, Zoe: "we need torches available at the base camp"): a barrel of torches just inside the
+	// gate, three of them burning. E takes one (ADCCArcadeClimb::TakeTorch), two to a crawler. The mine is dark. It stood
+	// against the Trading Post's wall at first, where the camera ended up inside the cabin; now it is by the way out.
 	{
-		const float A = 2.0f * PI * i / 10.0f;
-		if (!Prop(i % 2 ? SmallRockA : SmallRockB, C + FVector(FMath::Cos(A) * 115.0f, FMath::Sin(A) * 115.0f, 0), i * 37.0f, FVector(0, 0, 45)))
+		const FVector TorchAt = TorchRackSpot();
+		if (!Prop(FortBarrel, TorchAt, 30.0f, FVector(0, 0, 100), true))
 		{
-			Shape(TEXT("Sphere"), C + FVector(FMath::Cos(A) * 110.0f, FMath::Sin(A) * 110.0f, 18), FVector(55, 55, 40), FLinearColor(0.35f, 0.34f, 0.33f), FRotator::ZeroRotator, false);
+			Paint(Shape(TEXT("Cylinder"), TorchAt + FVector(0, 0, 50), FVector(72, 72, 100), FLinearColor(0.3f, 0.18f, 0.09f)), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
+		}
+		for (int32 i = 0; i < 6; ++i)
+		{
+			const float A = 2.0f * PI * i / 6.0f;
+			const FVector Foot = TorchAt + FVector(FMath::Cos(A) * 16.0f, FMath::Sin(A) * 16.0f, 40.0f);
+			const float Tall = 105.0f + 12.0f * (i % 3);
+			if (!Prop(FortStick, Foot, i * 60.0f, FVector(7, 7, Tall), false, true))
+			{
+				Shape(TEXT("Cylinder"), Foot + FVector(0, 0, Tall * 0.5f), FVector(7, 7, Tall), FLinearColor(0.22f, 0.13f, 0.06f), FRotator::ZeroRotator, false);
+			}
+			// Two burning, small (2026-12-06, Zoe: the signs overlapped "and I can't see any of it, anyways, because the
+			// torches are a little too intensive"). They were three at a quarter scale, right under the sign.
+			// One now, smaller again (2026-12-06 pass two: the two flames still merged into one blaze under the sign).
+			if (i == 4 && !Flame(FireSmall, Foot + FVector(0, 0, Tall), 0.07f))
+			{
+				Shape(TEXT("Cone"), Foot + FVector(0, 0, Tall + 8.0f), FVector(9, 9, 16), FLinearColor(3.0f, 1.3f, 0.25f), FRotator::ZeroRotator, false);
+			}
+		}
+		// A post behind it for the sign, which faces into the fort, the way crawlers walk up to it. One sign, above the
+		// flames, so nothing overlaps; the light sits low and to the side so it does not wash the words out.
+		const FVector PostAt = TorchAt + FVector(-70, 0, 0);
+		if (!Prop(FortStick, PostAt, 0.0f, FVector(16, 16, 330), true, true))
+		{
+			Shape(TEXT("Cylinder"), PostAt + FVector(0, 0, 165), FVector(16, 16, 330), FLinearColor(0.22f, 0.13f, 0.06f));
+		}
+		Light(TorchAt + FVector(40, 90, 120), FLinearColor(1.0f, 0.55f, 0.2f), 700.0f, 420.0f);
+		Sign(PostAt + FVector(12, 0, 305), 0.0f, TEXT("TORCHES  -  E TAKES ONE"), FColor(255, 214, 150), 15.0f);
+	}
+
+	// The campfire, a light that flickers, and real fire on it (graphics pass, 2026-12-05: it was two glowing cones).
+	if (!Prop(FortCampfire, C, 0.0f, FVector(240, 240, 0)))
+	{
+		for (int32 i = 0; i < 10; ++i)
+		{
+			const float A = 2.0f * PI * i / 10.0f;
+			if (!Prop(i % 2 ? SmallRockA : SmallRockB, C + FVector(FMath::Cos(A) * 115.0f, FMath::Sin(A) * 115.0f, 0), i * 37.0f, FVector(0, 0, 45)))
+			{
+				Shape(TEXT("Sphere"), C + FVector(FMath::Cos(A) * 110.0f, FMath::Sin(A) * 110.0f, 18), FVector(55, 55, 40), FLinearColor(0.35f, 0.34f, 0.33f), FRotator::ZeroRotator, false);
+			}
+		}
+		if (!Prop(Firewood, C, 0.0f, FVector(170, 170, 0)))
+		{
+			Shape(TEXT("Cylinder"), C + FVector(0, 0, 25), FVector(26, 26, 170), DarkLog, FRotator(90, 0, 0), false);
+			Shape(TEXT("Cylinder"), C + FVector(0, 0, 32), FVector(26, 26, 170), DarkLog, FRotator(90, 90, 0), false);
 		}
 	}
-	if (!Prop(Firewood, C, 0.0f, FVector(170, 170, 0)))
+	if (!Flame(FireBig, C + FVector(0, 0, 15), 1.6f))
 	{
-		Shape(TEXT("Cylinder"), C + FVector(0, 0, 25), FVector(26, 26, 170), DarkLog, FRotator(90, 0, 0), false);
-		Shape(TEXT("Cylinder"), C + FVector(0, 0, 32), FVector(26, 26, 170), DarkLog, FRotator(90, 90, 0), false);
+		Shape(TEXT("Cone"), C + FVector(0, 0, 80), FVector(90, 90, 120), FLinearColor(3.0f, 1.0f, 0.15f), FRotator::ZeroRotator, false);
+		Shape(TEXT("Cone"), C + FVector(15, 10, 70), FVector(50, 50, 80), FLinearColor(3.0f, 2.2f, 0.4f), FRotator::ZeroRotator, false);
 	}
-	Shape(TEXT("Cone"), C + FVector(0, 0, 80), FVector(90, 90, 120), FLinearColor(3.0f, 1.0f, 0.15f), FRotator::ZeroRotator, false);
-	Shape(TEXT("Cone"), C + FVector(15, 10, 70), FVector(50, 50, 80), FLinearColor(3.0f, 2.2f, 0.4f), FRotator::ZeroRotator, false);
 	if (UWorld* World = GetWorld())
 	{
 		FActorSpawnParameters Params;
@@ -1838,20 +2238,35 @@ void ADCCArcadeClimb::BuildFort()
 	Prop(Sack, C + FVector(700, 640, 0), 0.0f, FVector(0, 0, 70));
 	Prop(Sack, C + FVector(760, 690, 0), 40.0f, FVector(0, 0, 60));
 	Prop(CampCrates, C + FVector(Half - 220, -250, 0), 90.0f, FVector(0, 0, 130), true);
-	// A ship's pulley, the size of one (2026-11-28: it was fitted to 2.6 m, "a weirdly gigantic rope reel").
-	Prop(Pulley, C + FVector(-450, 650, 0), 0.0f, FVector(0, 0, 70), true);
 	Prop(CartB, C + FVector(-700, 870, 0), 20.0f, FVector(0, 0, 170), true);
 	for (const float Y : { 450.0f, -450.0f })
 	{
 		Prop(Ladder, C + FVector(Half - 90, Y, 0), 180.0f, FVector(0, 0, 420));
 	}
 
-	// The flag, the well and the goat.
-	Shape(TEXT("Cylinder"), C + FVector(-500, -650, 450), FVector(18, 18, 900), FLinearColor(0.8f, 0.8f, 0.8f));
-	Block(C + FVector(-500, -560, 820), FVector(6, 180, 110), FLinearColor(0.7f, 0.12f, 0.12f), 0.0f, false);
-	Sign(C + FVector(-505, -560, 805), 180.0f, TEXT("FT"), FColor(255, 255, 255), 40.0f);
-	Paint(Shape(TEXT("Cylinder"), C + FVector(-450, 650, 60), FVector(160, 160, 120), FLinearColor(0.45f, 0.44f, 0.42f)), TEXT("/Game/Abandonned_Brutalist/Materials/MI_stones"));
-	Paint(Block(C + FVector(-450, 650, 260), FVector(200, 30, 20), Log, 0.0f, false), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
+	// The flag, the well and the goat. Graphics pass (2026-12-05): a log pole with the towers' cloth flag on it, and a
+	// stone well under a timber roof. They were a white cylinder with a red box, and a grey cylinder with a plank.
+	if (AActor* Pole = Prop(FortLog, C + FVector(-500, -650, 0), 0.0f, FVector(26, 26, 620), true, true))
+	{
+		Paint(Pole, TEXT("/Game/Ancient_civilization/Materials/MI_tree_bark"));
+		Prop(Flag, C + FVector(-500, -650, 600), 90.0f, FVector(0, 0, 320));
+	}
+	else
+	{
+		Shape(TEXT("Cylinder"), C + FVector(-500, -650, 450), FVector(18, 18, 900), FLinearColor(0.8f, 0.8f, 0.8f));
+		Block(C + FVector(-500, -560, 820), FVector(6, 180, 110), FLinearColor(0.7f, 0.12f, 0.12f), 0.0f, false);
+	}
+	if (Prop(FortWell, C + FVector(-450, 650, 0), 20.0f, FVector::ZeroVector, true, false, 0.85f))
+	{
+		Prop(FortWellRoof, C + FVector(-450, 650, 0), 20.0f, FVector::ZeroVector, false, false, 0.85f);
+	}
+	else
+	{
+		Paint(Shape(TEXT("Cylinder"), C + FVector(-450, 650, 60), FVector(160, 160, 120), FLinearColor(0.45f, 0.44f, 0.42f)), TEXT("/Game/Abandonned_Brutalist/Materials/MI_stones"));
+		Paint(Block(C + FVector(-450, 650, 260), FVector(200, 30, 20), Log, 0.0f, false), TEXT("/Game/Beach_house/Material/MI_wood_exterior"));
+		// A ship's pulley, the size of one (2026-11-28: it was fitted to 2.6 m, "a weirdly gigantic rope reel").
+		Prop(Pulley, C + FVector(-450, 650, 0), 0.0f, FVector(0, 0, 70), true);
+	}
 	{
 		const FVector G = C + FVector(Half - 320, Half - 300, 0);
 		const FLinearColor Goat(0.9f, 0.88f, 0.82f);
@@ -1866,12 +2281,15 @@ void ADCCArcadeClimb::BuildFort()
 		Sign(G + FVector(0, 0, 190), 180.0f, TEXT("THE MAYOR"), FColor(255, 240, 200), 18.0f);
 	}
 
-	// Lanterns on posts along the inside of the walls.
+	// Lanterns on posts along the inside of the walls (the forest village's post lantern since 2026-12-05).
 	for (const FVector P : { FVector(-Half + 200, -700, 0), FVector(-Half + 200, 700, 0), FVector(Half - 200, -900, 0), FVector(Half - 200, 900, 0) })
 	{
-		Shape(TEXT("Cylinder"), C + P + FVector(0, 0, 130), FVector(16, 16, 260), DarkLog, FRotator::ZeroRotator, false);
-		Shape(TEXT("Sphere"), C + P + FVector(0, 0, 270), FVector(30, 30, 36), FLinearColor(3.0f, 2.0f, 0.6f), FRotator::ZeroRotator, false);
-		Light(C + P + FVector(0, 0, 280), FLinearColor(1.0f, 0.75f, 0.4f), 2500.0f, 700.0f);
+		if (!Prop(FortLantern, C + P, (-P).Rotation().Yaw, FVector(0, 0, 280), true))
+		{
+			Shape(TEXT("Cylinder"), C + P + FVector(0, 0, 130), FVector(16, 16, 260), DarkLog, FRotator::ZeroRotator, false);
+			Shape(TEXT("Sphere"), C + P + FVector(0, 0, 270), FVector(30, 30, 36), FLinearColor(3.0f, 2.0f, 0.6f), FRotator::ZeroRotator, false);
+		}
+		Light(C + P + FVector(0, 0, 250), FLinearColor(1.0f, 0.75f, 0.4f), 2500.0f, 700.0f);
 	}
 }
 
@@ -1879,6 +2297,7 @@ void ADCCArcadeClimb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 {
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(ADCCArcadeClimb, Rocks);
+	DOREPLIFETIME(ADCCArcadeClimb, CageSeatsNet);
 	DOREPLIFETIME(ADCCArcadeClimb, GustFace);
 	DOREPLIFETIME(ADCCArcadeClimb, bGustActive);
 	DOREPLIFETIME(ADCCArcadeClimb, ButtonPressedAt);
@@ -1888,6 +2307,8 @@ void ADCCArcadeClimb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADCCArcadeClimb, MineCrewMask);
 	DOREPLIFETIME(ADCCArcadeClimb, MineCrewAngry);
 	DOREPLIFETIME(ADCCArcadeClimb, MineCrewYield);
+	DOREPLIFETIME(ADCCArcadeClimb, MineLineFront);
+	DOREPLIFETIME(ADCCArcadeClimb, MineLineLeft);
 	DOREPLIFETIME(ADCCArcadeClimb, MineCrewNames);
 	DOREPLIFETIME(ADCCArcadeClimb, CageStartedAt);
 	DOREPLIFETIME(ADCCArcadeClimb, bCenterEngaged);
@@ -1906,6 +2327,12 @@ void ADCCArcadeClimb::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutL
 	DOREPLIFETIME(ADCCArcadeClimb, IntroSeconds);
 	DOREPLIFETIME(ADCCArcadeClimb, IntroSkipVotes);
 	DOREPLIFETIME(ADCCArcadeClimb, IntroSkipNeeded);
+	DOREPLIFETIME(ADCCArcadeClimb, EvacStage);
+	DOREPLIFETIME(ADCCArcadeClimb, GrottoBoss);
+	DOREPLIFETIME(ADCCArcadeClimb, GrottoResult);
+	DOREPLIFETIME(ADCCArcadeClimb, EvacAgreed);
+	DOREPLIFETIME(ADCCArcadeClimb, EvacLost);
+	DOREPLIFETIME(ADCCArcadeClimb, HerbsTaken);
 }
 
 void ADCCArcadeClimb::ClientTick(float DeltaSeconds)
@@ -1915,6 +2342,7 @@ void ADCCArcadeClimb::ClientTick(float DeltaSeconds)
 	// front up to the summit. Computed from the replicated button time, so every machine draws the same wave.
 	if (DCCMountainRun(GetWorld()))
 	{
+		ClientTickTownLava(); // the lava over the meadow, the fort burning, picked herbs (Arcade/DCCMountainMeadow.cpp)
 		const float Front = LavaZ();
 		const FVector O = GetActorLocation();
 		// A shell, not a solid box (2026-11-29): the mine and the shaft are inside the rock now, and a solid box filled them.
@@ -1928,7 +2356,7 @@ void ADCCArcadeClimb::ClientTick(float DeltaSeconds)
 					return;
 				}
 				Box = Shape(TEXT("Cube"), O, FVector(100.0f), FLinearColor(3.0f, 0.6f, 0.05f), FRotator::ZeroRotator, false);
-				Paint(Box.Get(), TEXT("/Game/Legendary_Forge/Materials/MI_lava"));
+				Paint(Box.Get(), TEXT("/Game/DCC/Materials/M_DCCLavaWorld")); // world-aligned: the sides wear the top's texture (2026-12-06)
 			}
 			AActor* Actor = Box.Get();
 			if (!Actor)
@@ -2083,21 +2511,6 @@ void ADCCArcadeClimb::ClientTick(float DeltaSeconds)
 		(void)O;
 	}
 
-	// The Trading Post pad opens the counter on its tab, once per step onto it.
-	if (APlayerController* PadPC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr)
-	{
-		const APawn* PadPawn = PadPC->GetPawn();
-		const FVector D = PadPawn ? PadPawn->GetActorLocation() - TradingPostPad() : FVector(1e6f);
-		const bool bOnPad = FMath::Abs(D.X) <= 200.0f && FMath::Abs(D.Y) <= 200.0f && FMath::Abs(D.Z) < 300.0f;
-		if (bOnPad && !bWasOnTradingPad)
-		{
-			if (ADCCHUD* Hud = Cast<ADCCHUD>(PadPC->GetHUD()))
-			{
-				Hud->OpenCosmeticShop(4);
-			}
-		}
-		bWasOnTradingPad = bOnPad;
-	}
 	UWorld* World = GetWorld();
 	if (!World)
 	{
@@ -2185,14 +2598,29 @@ void ADCCArcadeClimb::ClientTick(float DeltaSeconds)
 		}
 	}
 
-	// Camps: a tent and a small flag at each one.
+	// Camps (two crawlers resting together on a ledge pitch one): a tent against the rock, a small fire, a flag.
+	// Graphics pass (2026-12-05): real pieces. It was a glowing orange cone, which read as a campfire appearing out of
+	// nowhere (Zoe: "a small campfire would frequently spawn" while climbing with CJ).
 	for (; CampsBuilt < Camps.Num(); ++CampsBuilt)
 	{
+		using namespace FortTinerArt;
 		const FVector At = Camps[CampsBuilt];
-		Shape(TEXT("Cone"), At + FVector(0, 0, 70), FVector(180, 180, 140), FLinearColor(1.0f, 0.45f, 0.1f), FRotator::ZeroRotator, false);
-		Shape(TEXT("Cylinder"), At + FVector(80, 60, 110), FVector(6, 6, 220), FLinearColor(0.85f, 0.85f, 0.85f), FRotator::ZeroRotator, false);
-		Block(At + FVector(80, 25, 200), FVector(4, 70, 40), FLinearColor(0.2f, 0.8f, 0.4f), 0.0f, false);
-		Light(At + FVector(0, 0, 160), FLinearColor(1.0f, 0.7f, 0.4f), 3000.0f, 500.0f);
+		const FVector Local = At - GetActorLocation();
+		const FVector CampOut = FMath::Abs(Local.X) >= FMath::Abs(Local.Y) ? FVector(FMath::Sign(Local.X), 0, 0) : FVector(0, FMath::Sign(Local.Y), 0);
+		const FVector CampSide(-CampOut.Y, CampOut.X, 0.0f);
+		const bool bTent = Prop(TentB, At - CampSide * 170.0f - CampOut * 40.0f, CampOut.Rotation().Yaw, FVector(230, 230, 0)) != nullptr;
+		const FVector FireAt = At + CampSide * 90.0f + CampOut * 50.0f;
+		Prop(FortCampfire, FireAt, 0.0f, FVector(100, 100, 0));
+		if (!Flame(FireSmall, FireAt + FVector(0, 0, 5), 0.5f) && !bTent)
+		{
+			Shape(TEXT("Cone"), At + FVector(0, 0, 70), FVector(180, 180, 140), FLinearColor(1.0f, 0.45f, 0.1f), FRotator::ZeroRotator, false);
+		}
+		if (!Prop(Flag, At + CampSide * 200.0f - CampOut * 60.0f, CampOut.Rotation().Yaw + 90.0f, FVector(0, 0, 240)))
+		{
+			Shape(TEXT("Cylinder"), At + FVector(80, 60, 110), FVector(6, 6, 220), FLinearColor(0.85f, 0.85f, 0.85f), FRotator::ZeroRotator, false);
+			Block(At + FVector(80, 25, 200), FVector(4, 70, 40), FLinearColor(0.2f, 0.8f, 0.4f), 0.0f, false);
+		}
+		Light(FireAt + FVector(0, 0, 120), FLinearColor(1.0f, 0.6f, 0.3f), 3000.0f, 600.0f);
 	}
 
 	// Ropes: drawn on every machine from what it can already see (who is
@@ -2578,6 +3006,12 @@ void ADCCArcadeClimb::OnRespawned(APlayerController* PC)
 {
 	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
 	const FVector* Checkpoint = PC && PC->PlayerState ? Checkpoints.Find(PC->PlayerState) : nullptr;
+	if (Pawn && !Checkpoint && InTownLava(Pawn->GetActorLocation() - GetActorLocation() - FVector(0, 0, 90)))
+	{
+		// The fort is under the lava (2026-12-07): come back at the overflow camp, not into a death loop.
+		Pawn->TeleportTo(EvacCamp() + FVector(-500, 0, 120), FRotator(0, 180, 0), false, true);
+		return;
+	}
 	if (!Pawn || !Checkpoint)
 	{
 		return;
@@ -2596,7 +3030,8 @@ void ADCCArcadeClimb::SpawnTownsfolk()
 	const FVector C = FortCenter();
 	const FPlace Places[] = {
 		{ TEXT("Dusty"), C + FVector(-1000, 520, 100), 200.0f },  // by the gate
-		{ TEXT("MaOre"), C + FVector(250, 700, 100), -90.0f },    // on the trading post's porch
+		{ TEXT("MaOre"), TradingPostBar().GetLocation() - TradingPostBar().GetRotation().GetForwardVector() * 82.0f + FVector(0, 0, 100),
+			float(TradingPostBar().Rotator().Yaw) },             // behind her bar, facing the customers (BuildFort)
 		{ TEXT("Gus"), C + FVector(250, -280, 100), 150.0f },     // at the campfire
 		{ TEXT("Bea"), C + FVector(-1000, -520, 100), 160.0f },   // by the gate, the other side
 	};
@@ -2607,6 +3042,19 @@ void ADCCArcadeClimb::SpawnTownsfolk()
 			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn))
 		{
 			NPC->Who = FName(Place.Who);
+			NPC->FinishSpawning(Where);
+		}
+	}
+	// Wren gathers herbs by the river (2026-12-07, Zoe: "occasional NPCs" in the meadow). She knows which flowers heal.
+	if (DCCMountainRun(GetWorld()))
+	{
+		const float Y = 1500.0f;
+		const FVector At = GetActorLocation() + FVector(MeadowRiverX(Y) + 520.0f, Y, 100.0f);
+		const FTransform Where(FRotator(0, 200.0f, 0), At);
+		if (ADCCFortTinerNPC* NPC = GetWorld()->SpawnActorDeferred<ADCCFortTinerNPC>(ADCCFortTinerNPC::StaticClass(), Where,
+			nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn))
+		{
+			NPC->Who = FName(TEXT("Wren"));
 			NPC->FinishSpawning(Where);
 		}
 	}
@@ -2628,8 +3076,11 @@ void ADCCArcadeClimb::ServerBegin()
 	if (!IsResuming() && DCCMountainRun(GetWorld()) && !GetWorld()->URL.HasOption(TEXT("NoIntro")) && IntroLength() > 0.0f)
 	{
 		IntroSeconds = IntroLength();
-		IntroStartedAt = ServerTime();
-		StartedAt += IntroSeconds;
+		// Held behind a loading card until every machine is ready (TickIntroLoad): it starts a moment from now and is pushed on.
+		IntroStartedAt = ServerTime() + 1.0;
+		StartedAt += IntroSeconds + 1.0;
+		bIntroLoadWait = true;
+		IntroLoadSince = ServerTime();
 		UE_LOG(LogTemp, Log, TEXT("[DCC Intro] starts: %.1f s"), IntroSeconds);
 	}
 	NextRockAt = StartedAt + 20.0;   // a calm start, so people can leave the fort
@@ -2879,6 +3330,10 @@ void ADCCArcadeClimb::UseTool(ADCCCharacterBase* Crawler)
 	else if (const DCCClimbItems::FItem* Food = DCCClimbItems::Find(Tool); Food && Food->Food > 0.0f)
 	{
 		Kit->Hunger = FMath::Min(100.0f, Kit->Hunger + Food->Food);
+		if (Crawler->Stats && Tool == DCCClimbItems::WildSage)
+		{
+			Crawler->Stats->Heal(FMath::Max(1, FMath::RoundToInt(Crawler->Stats->MaxHitPoints * 0.2f))); // the meadow's herb heals
+		}
 		if (Crawler->Stats)
 		{
 			// Trail mix is a full second wind; other food a little.
@@ -3078,8 +3533,17 @@ void ADCCArcadeClimb::AddPoints(APlayerState* PlayerState, int32 Amount, const T
 	{
 		return;
 	}
+	// Gold on the spot (2026-12-05). These were points paid out as tickets when the round ended; tickets became gold,
+	// so the points were a second number for the same thing.
 	Points.FindOrAdd(PlayerState) += Amount;
-	UE_LOG(LogTemp, Log, TEXT("[DCC Climb] %s +%d (%s)"), *PlayerName(PlayerState), Amount, Why);
+	const FString Key = DCCProfile::KeyFor(PlayerState);
+	const int32 Balance = Key.IsEmpty() ? 0 : DCCProfile::AddTickets(Key, Amount);
+	UDCCWalletComponent* Wallet = PlayerState->GetPawn() ? PlayerState->GetPawn()->FindComponentByClass<UDCCWalletComponent>() : nullptr;
+	if (Wallet && !Key.IsEmpty())
+	{
+		Wallet->Tickets = Balance;
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Climb] %s +%d gold (%s)"), *PlayerName(PlayerState), Amount, Why);
 }
 
 void ADCCArcadeClimb::PayOut()
@@ -3118,8 +3582,7 @@ void ADCCArcadeClimb::PayOut()
 	{
 		if (APlayerState* PlayerState = Pair.Key.Get())
 		{
-			DCCProfile::RecordBest(PlayerState, TEXT("Climb"), TEXT("BestPoints"), float(Pair.Value));
-			UDCCWalletComponent::AwardTickets(PlayerState, Pair.Value, TEXT("Fourteener points"));
+			DCCProfile::RecordBest(PlayerState, TEXT("Climb"), TEXT("BestPoints"), float(Pair.Value)); // already paid, as it was earned
 		}
 	}
 }
@@ -3450,6 +3913,7 @@ namespace
 				{
 					const int32 LookSeed = Index * 7919 + 17;
 					Body->SetRivalLook(LookSeed, DCCRivalLook::ClassForRole(One.Role, LookSeed));
+					Arena->ToughenRival(Body);
 				}
 				if (UCharacterMovementComponent* Move = Body->GetCharacterMovement())
 				{
@@ -3990,7 +4454,7 @@ void ADCCArcadeClimb::PressButton(APlayerState* Who, const FString& Name)
 		if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Who->GetPawn()))
 		{
 			if (Crawler->Stats) { Crawler->Stats->AddExperience(150); }
-			if (Crawler->Wallet) { Crawler->Wallet->Tell(TEXT("You pressed it. +200 points. The lava starts down in 30 seconds. RUN.")); }
+			if (Crawler->Wallet) { Crawler->Wallet->Tell(TEXT("You pressed it. +200 gold. The lava starts down in 30 seconds. RUN.")); }
 			Crawler->ReactTo(DCCReactions::MomentWin, false);
 		}
 	}
@@ -4069,7 +4533,7 @@ void ADCCArcadeClimb::TickEruption()
 			AddPoints(PS, GatePoints[Door], TEXT("made it inside"));
 			if (Crawler->Wallet)
 			{
-				Crawler->Wallet->Tell(FString::Printf(TEXT("Inside %s. Safe from the lava. +%d points."), GateNames[Door], GatePoints[Door]));
+				Crawler->Wallet->Tell(FString::Printf(TEXT("Inside %s. Safe from the lava. +%d gold."), GateNames[Door], GatePoints[Door]));
 			}
 			ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(Door == 3
 				? FString::Printf(TEXT("Hiss Cranson: %s rode the express all the way down to the Junction. First class, Denver."), *PlayerName(PS))
@@ -4096,12 +4560,25 @@ void ADCCArcadeClimb::TickEruption()
 		const bool bCenterLava = InCenter(Crawler) && CenterLavaAt(FVector(Local.X, Local.Y, 0.0f)); // the Center's channels and flood
 		// On the summit deck round the shaft mouth: safe, whatever the front is doing (2026-11-30).
 		const bool bOnDeck = FMath::Abs(Local.X) < SummitDeckHalf && FMath::Abs(Local.Y) < SummitDeckHalf && Z > TopZ - 40.0f && Z < TopZ + 600.0f;
-		const bool bInLava = (bOutsideOnMountain && Z >= Front && !bOnDeck) || bMineLava || bCenterLava
+		// Over the meadow too, once it has come down (2026-12-07): Fort Tiner is not safe forever.
+		const bool bTownLava = !bInsideRock && !InCenter(Crawler) && InTownLava(FVector(Local.X, Local.Y, Z));
+		const bool bInLava = (bOutsideOnMountain && Z >= Front && !bOnDeck) || bMineLava || bCenterLava || bTownLava
 			|| (CageNow().bLavaIn && IsCageRider(Crawler)); // the cage opened on a flooded floor
 		double& Until = BurnUntil.FindOrAdd(PS, -1000.0);
 		const bool bWasIn = LavaCaughtAt.Contains(PS) && Now - LavaCaughtAt[PS] < 0.75;
 		if (!Crawler->Stats)
 		{
+			continue;
+		}
+		// Scott's Lava skin (2026-12-07, Zoe: "Unlock scott's Lava skin ... by having scott jump into the lava after
+		// beating the boss"). The skin then makes him immune: he wades through it and does not catch fire.
+		if (bInLava && !bWasIn && CenterResult == 1 && Crawler->Wallet)
+		{
+			Crawler->Wallet->GrantSkin(DCCCosmetics::ScottLavaLook);
+		}
+		if (Crawler->Stats->GetResistanceLevel(EDCCDamageType::Fire) == EDCCResistanceLevel::Immune)
+		{
+			Until = -1000.0;
 			continue;
 		}
 		const int32 MaxHp = FMath::Max(1, Crawler->Stats->MaxHitPoints);
@@ -4130,7 +4607,7 @@ void ADCCArcadeClimb::TickEruption()
 		}
 		if (Burn > 0)
 		{
-			Crawler->Stats->ApplyDamage(Burn);
+			Crawler->Stats->ApplyDamage(Burn, EDCCDamageType::Fire);
 		}
 	}
 
@@ -4156,12 +4633,34 @@ void ADCCArcadeClimb::TickEruption()
 	// Held while the Center fight runs, and after a win until everyone has taken the stairs (or a minute has gone); a loss
 	// lingers 14 s. A cleared floor ends as soon as everyone is through, not at the lava's own time.
 	const bool bCenterHolds = bCenterEngaged && (CenterResult == 0 || (CenterResult == 1 && !bCenterFloorDone) || (CenterResult == 2 && ServerTime() - CenterResolvedAt < 14.0));
-	if ((Since >= FMath::Max3(GateFloodSeconds(0), GateFloodSeconds(1), GateFloodSeconds(2)) + 30.0 && !bCenterHolds) || (bCenterEngaged && CenterResult == 1 && bCenterFloorDone))
+	// Someone alive in the Junction is on their way to the stairs: wait for them, up to 90 s (2026-12-07, Zoe: the round ended
+	// while she stood on the plate "waiting to land on the boss room"; the cage had dropped her there 20 s before the end).
+	bool bJunctionHolds = false;
+	if (!bCenterEngaged && CenterResult == 0)
+	{
+		const FVector Plate = GetActorLocation() + CenterStairPlate();
+		for (APlayerController* PC : Players)
+		{
+			const ADCCCharacterBase* Body = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+			if (Body && Body->IsAlive() && !Body->IsDowned() && !IsCageRider(Body))
+			{
+				const FVector D = Body->GetActorLocation() - Plate;
+				bJunctionHolds |= D.Size2D() < 2500.0f && FMath::Abs(D.Z) < 500.0f;
+			}
+		}
+		if (bJunctionHolds && JunctionHoldSince < 0.0)
+		{
+			JunctionHoldSince = Now;
+		}
+		bJunctionHolds = bJunctionHolds && Now - JunctionHoldSince < 90.0;
+	}
+	if ((Since >= FMath::Max3(GateFloodSeconds(0), GateFloodSeconds(1), GateFloodSeconds(2)) + 30.0 && !bCenterHolds && !bJunctionHolds) || (bCenterEngaged && CenterResult == 1 && bCenterFloorDone))
 	{
 		bEruptionOver = true;
 		ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(
 			FString::Printf(TEXT("Hiss Cranson: And that's the mountain. %d crawler%s made it inside. The corridors below are coming in a future episode."),
 				Sheltered.Num(), Sheltered.Num() == 1 ? TEXT("") : TEXT("s"))));
+		PayEvacuation(); // Gus's hidden quest: only for the crawlers still standing at the end
 		PayOut();
 		ReturnToLobbyIn(25.0f);
 	}
@@ -4296,6 +4795,7 @@ void ADCCArcadeClimb::TickClimbingAllies(float DeltaSeconds)
 
 void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 {
+	TickIntroLoad();
 	TickIntroServer();
 	if (IsIntroRunning())
 	{
@@ -4342,6 +4842,8 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 	{
 		TickEruption();
 		TickMine();
+		TickMeadow();
+		TickGrotto();
 	}
 	TArray<APlayerController*> Players;
 	GetPlayers(Players);
@@ -4439,8 +4941,8 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 				}
 			}
 		}
-		Rows.Add(FString::Printf(TEXT("%s %s ft  %d pts%s"), *PlayerName(PlayerState), *FText::AsNumber(FMath::RoundToInt(Feet)).ToString(),
-			Points.FindRef(PlayerState), Summited.Contains(PlayerState) ? TEXT(" (SUMMIT)") : TEXT("")));
+		Rows.Add(FString::Printf(TEXT("%s %s ft%s"), *PlayerName(PlayerState), *FText::AsNumber(FMath::RoundToInt(Feet)).ToString(),
+			Summited.Contains(PlayerState) ? TEXT(" (SUMMIT)") : TEXT("")));
 	}
 
 	const bool bEveryoneUp = Present > 0 && Summited.Num() >= Present;

@@ -39,7 +39,16 @@ namespace DCCAudience
 		LevelUp,
 		RoomClear,
 		Wipeout,
+		// 2026-12-07 (Zoe: "fame also increases when music is playing, or sprays are present in scene. Along with emoting
+		// on a cooldown, and emoting near a boss (resets cooldown)").
+		Emote,
+		BossEmote,
+		Music,
+		Spray,
 	};
+
+	/** Server: a crawler emoted or reacted. Fame once a minute; near a boss it always counts and clears that minute. */
+	void Emoted(ADCCCharacterBase* Who);
 
 	void Moment(const UObject* WorldContext, ADCCCharacterBase* Who, EMoment Kind);
 

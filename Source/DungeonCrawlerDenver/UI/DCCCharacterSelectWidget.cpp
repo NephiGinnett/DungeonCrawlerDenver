@@ -1,4 +1,6 @@
 #include "UI/DCCCharacterSelectWidget.h"
+#include "UI/DCCPatchNotes.h"
+#include "Session/DCCCrashReport.h"
 
 #include "Arcade/DCCArcade.h"
 #include "Session/DCCProfile.h"
@@ -21,6 +23,82 @@
 #include "UI/DCCMenuStyle.h"
 #include "Session/DCCBuildStamp.h"
 #include "Session/DCCOnline.h"
+#include "Dom/JsonObject.h"
+#include "Misc/ConfigCacheIni.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/SOverlay.h"
+
+namespace DCCPatchNotes
+{
+	/** Content/DCC/Data/PatchNotes.json, newest first. Read once. (Declared in UI/DCCPatchNotes.h.) */
+	const TArray<FEntry>& All()
+	{
+		static TArray<FEntry> Entries;
+		static bool bLoaded = false;
+		if (!bLoaded)
+		{
+			bLoaded = true;
+			FString Text;
+			TSharedPtr<FJsonObject> Root;
+			if (FFileHelper::LoadFileToString(Text, *(FPaths::ProjectContentDir() / TEXT("DCC/Data/PatchNotes.json")))
+				&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Text), Root) && Root.IsValid())
+			{
+				const TArray<TSharedPtr<FJsonValue>>* Notes = nullptr;
+				if (Root->TryGetArrayField(TEXT("notes"), Notes))
+				{
+					for (const TSharedPtr<FJsonValue>& V : *Notes)
+					{
+						const TSharedPtr<FJsonObject> O = V.IsValid() ? V->AsObject() : nullptr;
+						if (!O.IsValid())
+						{
+							continue;
+						}
+						FEntry E;
+						E.Id = O->GetStringField(TEXT("id"));
+						E.Title = O->GetStringField(TEXT("title"));
+						const TArray<TSharedPtr<FJsonValue>>* Lines = nullptr;
+						if (O->TryGetArrayField(TEXT("lines"), Lines))
+						{
+							for (const TSharedPtr<FJsonValue>& L : *Lines)
+							{
+								E.Lines.Add(L.IsValid() ? L->AsString() : FString());
+							}
+						}
+						Entries.Add(MoveTemp(E));
+					}
+				}
+			}
+		}
+		return Entries;
+	}
+
+	FString LastRead()
+	{
+		FString Id;
+		GConfig->GetString(TEXT("DCC.PatchNotes"), TEXT("LastRead"), Id, GGameUserSettingsIni);
+		return Id;
+	}
+
+	bool HasUnread()
+	{
+		const TArray<FEntry>& E = All();
+		return E.Num() > 0 && E[0].Id != LastRead();
+	}
+
+	void MarkRead()
+	{
+		const TArray<FEntry>& E = All();
+		if (E.Num() > 0)
+		{
+			GConfig->SetString(TEXT("DCC.PatchNotes"), TEXT("LastRead"), *E[0].Id, GGameUserSettingsIni);
+			GConfig->Flush(false, GGameUserSettingsIni);
+		}
+	}
+}
 
 namespace
 {
@@ -333,6 +411,61 @@ TSharedRef<SWidget> UDCCCharacterSelectWidget::RebuildWidget()
 		];
 	}
 
+	// Last run crashed (Session/DCCCrashReport): offer to send it to Zoe. Nothing goes anywhere unless they press SEND.
+	Panel->AddSlot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 10.0f)
+	[
+		SNew(SBorder)
+		.Visibility_Lambda([]() { return DCCCrashReport::HasPending() ? EVisibility::Visible : EVisibility::Collapsed; })
+		.BorderImage(DCCMenu::Rounded(FLinearColor(0.25f, 0.03f, 0.06f, 0.85f), 4.0f))
+		.Padding(FMargin(12.0f, 10.0f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(STextBlock).Font(DCCMenu::Caps(10, 160)).ColorAndOpacity(DCCMenu::Pink)
+				.Text(NSLOCTEXT("DCC", "CrashTitle", "THE GAME CRASHED LAST TIME"))
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
+			[
+				SNew(STextBlock).Font(Font(10)).ColorAndOpacity(Dim).AutoWrapText(true)
+				.Text_Lambda([]() { return FText::FromString(FString::Printf(TEXT("%s\nSending gives Zoe the game's log from that run, so she can fix it."), *DCCCrashReport::PendingSummary())); })
+			]
+			+ SVerticalBox::Slot().AutoHeight()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().Padding(0.0f, 0.0f, 8.0f, 0.0f)
+				[
+					SNew(SButton).IsFocusable(false).ContentPadding(FMargin(12.0f, 5.0f))
+					.ButtonStyle(DCCMenu::ButtonStyle(DCCMenu::Pink, false))
+					.IsEnabled_Lambda([]() { return !DCCCrashReport::IsSending(); })
+					.OnClicked_Lambda([Self]()
+					{
+						DCCCrashReport::Send([Self](bool bOk, const FString& Result)
+						{
+							if (Self.IsValid())
+							{
+								Self->SetMessage(Result, !bOk);
+							}
+						});
+						return FReply::Handled();
+					})
+					[
+						SNew(STextBlock).Font(DCCMenu::Caps(9, 160)).ColorAndOpacity(Ink)
+						.Text_Lambda([]() { return DCCCrashReport::IsSending() ? NSLOCTEXT("DCC", "CrashSending", "SENDING...") : NSLOCTEXT("DCC", "CrashSend", "SEND CRASH REPORT"); })
+					]
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton).IsFocusable(false).ContentPadding(FMargin(12.0f, 5.0f))
+					.ButtonStyle(DCCMenu::ButtonStyle(DCCMenu::Cyan, false))
+					.IsEnabled_Lambda([]() { return !DCCCrashReport::IsSending(); })
+					.OnClicked_Lambda([]() { DCCCrashReport::Dismiss(); return FReply::Handled(); })
+					[ SNew(STextBlock).Text(NSLOCTEXT("DCC", "CrashSkip", "NO THANKS")).Font(DCCMenu::Caps(9, 160)).ColorAndOpacity(Ink) ]
+				]
+			]
+		]
+	];
+
 	Panel->AddSlot().AutoHeight().Padding(0.0f, 4.0f, 0.0f, 8.0f)
 	[
 		SNew(STextBlock).Font(Font(12, true)).AutoWrapText(true)
@@ -396,7 +529,7 @@ TSharedRef<SWidget> UDCCCharacterSelectWidget::RebuildWidget()
 		]
 	];
 
-	return
+	TSharedRef<SWidget> Menu =
 		SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot().AutoWidth()
 		[
@@ -419,6 +552,107 @@ TSharedRef<SWidget> UDCCCharacterSelectWidget::RebuildWidget()
 		+ SHorizontalBox::Slot().FillWidth(1.0f)
 		[
 			SNew(SSpacer)
+		];
+
+	// Patch notes: the button top right (a red dot while there is something unread), and the panel under it.
+	return SNew(SOverlay)
+		+ SOverlay::Slot()[ Menu ]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(FMargin(0.0f, 28.0f, 32.0f, 0.0f))
+		[
+			SNew(SOverlay)
+			+ SOverlay::Slot()
+			[
+				SNew(SButton)
+				.IsFocusable(false)
+				.ContentPadding(FMargin(16.0f, 8.0f))
+				.ButtonStyle(DCCMenu::ButtonStyle(DCCMenu::Cyan, false))
+				.OnClicked_Lambda([Self]() { if (Self.IsValid()) { Self->ToggleNotes(); } return FReply::Handled(); })
+				[
+					SNew(STextBlock).Text(NSLOCTEXT("DCC", "MenuNotes", "PATCH NOTES")).Font(DCCMenu::Caps(9, 160)).ColorAndOpacity(Ink)
+				]
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top).Padding(FMargin(0.0f, -5.0f, -5.0f, 0.0f))
+			[
+				SNew(SBox).WidthOverride(14.0f).HeightOverride(14.0f)
+				.Visibility_Lambda([]() { return DCCPatchNotes::HasUnread() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+				[
+					SNew(SBorder).BorderImage(DCCMenu::Rounded(FLinearColor(0.95f, 0.12f, 0.12f), 7.0f, FLinearColor(1, 1, 1, 0.9f), 1.5f))
+				]
+			]
+		]
+		+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Fill).Padding(FMargin(0.0f, 76.0f, 32.0f, 40.0f))
+		[
+			SNew(SBox).WidthOverride(560.0f)
+			.Visibility_Lambda([Self]() { return Self.IsValid() && Self->bNotesOpen ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				BuildNotesPanel()
+			]
+		];
+}
+
+void UDCCCharacterSelectWidget::ToggleNotes()
+{
+	bNotesOpen = !bNotesOpen;
+	if (bNotesOpen)
+	{
+		DCCPatchNotes::MarkRead();
+	}
+}
+
+TSharedRef<SWidget> UDCCCharacterSelectWidget::BuildNotesPanel()
+{
+	TWeakObjectPtr<UDCCCharacterSelectWidget> Self(this);
+	TSharedRef<SScrollBox> Scroll = SNew(SScrollBox);
+	const TArray<DCCPatchNotes::FEntry>& Entries = DCCPatchNotes::All();
+	if (Entries.Num() == 0)
+	{
+		Scroll->AddSlot()[ SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Dim).Text(NSLOCTEXT("DCC", "NotesNone", "No patch notes yet.")) ];
+	}
+	for (const DCCPatchNotes::FEntry& E : Entries)
+	{
+		Scroll->AddSlot().Padding(0.0f, 4.0f, 0.0f, 2.0f)
+		[
+			SNew(STextBlock).Font(DCCMenu::Caps(12, 120)).ColorAndOpacity(DCCMenu::Gold).Text(FText::FromString(E.Title.ToUpper()))
+		];
+		Scroll->AddSlot().Padding(0.0f, 0.0f, 0.0f, 6.0f)
+		[
+			SNew(STextBlock).Font(DCCMenu::Caps(7, 160)).ColorAndOpacity(DCCMenu::Dim).Text(FText::FromString(E.Id))
+		];
+		for (const FString& Line : E.Lines)
+		{
+			Scroll->AddSlot().Padding(8.0f, 0.0f, 8.0f, 6.0f)
+			[
+				SNew(STextBlock).Font(Font(11)).ColorAndOpacity(Ink).AutoWrapText(true).Text(FText::FromString(TEXT("\u2022  ") + Line))
+			];
+		}
+		Scroll->AddSlot()[ SNew(SSpacer).Size(FVector2D(1.0f, 14.0f)) ];
+	}
+
+	return SNew(SBorder)
+		.BorderImage(DCCMenu::Rounded(FLinearColor(0.012f, 0.01f, 0.03f, 0.94f), 10.0f, DCCMenu::WithAlpha(DCCMenu::Cyan, 0.55f), 1.5f))
+		.Padding(FMargin(24.0f, 20.0f))
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0.0f, 0.0f, 0.0f, 12.0f)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Text(NSLOCTEXT("DCC", "NotesTitle", "PATCH NOTES")).Font(DCCMenu::Caps(16, 200)).ColorAndOpacity(DCCMenu::Cyan)
+				]
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SButton)
+					.IsFocusable(false)
+					.ContentPadding(FMargin(14.0f, 6.0f))
+					.ButtonStyle(DCCMenu::ButtonStyle(DCCMenu::Pink, false))
+					.OnClicked_Lambda([Self]() { if (Self.IsValid()) { Self->ToggleNotes(); } return FReply::Handled(); })
+					[
+						SNew(STextBlock).Text(NSLOCTEXT("DCC", "NotesClose", "CLOSE")).Font(DCCMenu::Caps(9, 160)).ColorAndOpacity(Ink)
+					]
+				]
+			]
+			+ SVerticalBox::Slot().FillHeight(1.0f)[ Scroll ]
 		];
 }
 

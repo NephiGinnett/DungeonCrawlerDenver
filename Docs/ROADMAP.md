@@ -2590,3 +2590,351 @@ Zoe's direction: Hiss Cranson and PRIMETIME are being adapted so that Hiss only 
   - Dev: `DCC.Warp <x> <y> <z> [yaw] [delay]` (arena-relative teleport) and `DCC.Zophie hurt <fraction> [delay]`.
 - **Floor 2's lane duel (2026-12-04, built and seen in test runs).** `Arcade/DCCRiftDuel` on the DM panel's Spawn tab: one lane, best of three, against a second player or a bot drafted from Floor 1's survivors. Everyone plays the round at level 1 and levels fast; lane points rent epic-tier loaners at the kiosk by your base; the real level, scores and gear come back after, and the save is held all round (`bSaveHeld`), so nothing from the round is ever saved. Details in `Docs/floor-02-rift.md` 3c. Test runs: Zoe went from level 11 to 1, rented the Loss Prevention Riot Shotgun, a 2-1 duel forced with `DCC.RiftDuel win`, then back to level 11. A real game against the bot (farming, trading, the bot's tower rule) has not been played by hand. Also: `Stats->Level` now replicates (clients' HUDs read level 1 before). The test runs paid 150 tickets into Zoe's profile.
 - **The Emperor's cut, the pet carrier, Shadow Kyle's own body (2026-12-04, built and seen in test runs).** `Content/Movies/Cutscenes/Elsewhere.mp4` plays full screen when the Boythrob show ends (or when everyone votes to skip the song), then everyone returns to the Safe Room; hold Space to skip it (`ADCCBoythrobShow::StartElsewhere`, staged loose via `DefaultGame.ini`, needs `AudioMixer`). Sound not checked by ear. Pet carrier: Tab > INVENTORY > Key items (under the crawler card); carried pets stay home (`DCCPets::IsCarried`, profile `PetCarried/<Id>`, `UDCCWalletComponent::Server_SetPetCarried`). A Shadow Kyle summon now wears `SK_ShadowKyle` (Zoe's Meshy denim-jacket model, rigged onto the shared skeleton) instead of a darkened Kyle. Not built: his low music when he casts. Test runs moved Zoe's profile XP 440 -> 715; Lil' Zophie was left out of the carrier.
+- **Chat that reads the room, a long list of Zoe's fixes, and Hiss's suit quest (2026-12-04, evening).**
+  - **Viewer chat:** `Arcade/DCCAudienceLines` holds big line pools for each moment, each mood (idle, approaching a boss, fighting it, a cast, nearly dead, won, lost, clutch, Zophie's soft room) and each game. `DCCAudience::Tick` reads the room and speeds the chat up from a trickle to a flood near and during a boss, with whole-chat waves.
+    - Rule: an arena whose boss bar is the players' own (Siege's wall) must override `BossBarIsEnemy()`.
+    - When chat floods, player messages are kept and the oldest chatter is dropped instead.
+  - **NPC pockets:** a panel like a crawler's, with STEAL on each row.
+  - **Casino wheel:** now a prize wheel. Free once every 10 minutes; it pays tickets or a loot box.
+  - **Cage:** seats are one server rule (`TakesCageSeat`, so NPC riders count too), shown on a banner and as an in-world n/6 above the cage. Recruits are no longer thrown off.
+  - **Mine NPCs:** canteen and crew lines say why they are down there.
+  - **Hiss lines:** they queue and never overlap. During the Center fight only his boss lines play, and the hum is explained once per fight.
+  - **Center:** the signs hang on a rock lintel over the hall mouth. The boss panel fades back after a few seconds, and the notice moved up off the crawler's face. The Resinator no longer heals: the molten heal is gone, and a wipe keeps its lost health (`CenterBossKept`). The old miner is now the Meshy skeleton (`/Game/DCC/Props/MinerSkeleton`), with dynamite out of his bag. His note is read with E, and a HUD prompt replaces the signs on posts. `MinerSkeletonYaw` sets which way he faces.
+  - **Flare gun:** no longer lights the player.
+  - **Aim mark:** the centre mark and "hold right mouse to aim" show only while aiming, and never over a menu.
+  - **F.I.A.T.:**
+    - The summon panel sizes itself to its text.
+    - Every friend is now equally likely.
+    - Variants are the rarity: Shadow 6% (Epic) and Shiny 3% (Legendary), both wearing middling gear (`DCCSummons::MediumGear`).
+    - The ten-pull guarantees one variant.
+  - **Looks:** a new cosmetic slot (`DCCCosmetics::Look`) swaps the whole body (`UDCCWalletComponent::ApplyLook`). The first look is your own Boythrob outfit, which is never sold. Hiss's "can I keep the suit?" now gives the quest **KEEP THE SUIT: reach Fame 25**, and `GrantSuitIfEarned` hands it over. To add a look, add a catalogue row with Price -1 and a case in `LookMesh`.
+  - **Bodies:** dumped bodies land at your feet, not 180 units ahead (they fell off mountain ledges).
+  - **Party frame:** other players and your own followers, each with a name, a thin HP bar and DOWN/OUT. It sits on the left edge and hides behind menus.
+  - **Suggestion box:** gained "MAKE IT A ROGUELIKE" (8 options; the rows fit the screen).
+  - **Testing:** `DCC.Hurt <n> [delay]` damages the local crawler.
+  - **The death menu:** standing a downed crawler up went through `Heal`, which refuses at 0 HP. So three good death saves (and every friend revive) left the crawler "alive" at 0 HP: GAME OVER stayed on screen and menus treated them as dead. All three paths now use `UDCCStatsComponent::RaiseFromDown`. **Never use `Heal` to stand someone up.**
+  - **Rival crawlers:**
+    - Rivals have a class (`DCCBasicClasses::IndexOf` reads it from the look code) and learn its skills.
+    - Rivals start at the party's level with a crawler's HP cushion (`ADCCArcadeClimb::ToughenRival`, `UDCCStatsComponent::bCrawlerToughness`).
+    - In the Center, rivals run out of lava and away from a Resinator swing with a real move order (`ADCCEnemyCharacter::FleeToward`, `ADCCEnemyCharacter_RedGolem::IsWindingUp`).
+  - **Spells reach 35% further:** applies to anything that costs mana (`DCCSkillReach::Base`). Throws and strikes are unchanged.
+  - **Teleports are not falls:** `ADCCCharacterBase::TeleportTo` restarts the fall-damage peak, so a teleport down a shaft no longer deals fall damage.
+  - **The miner skeleton:** turned to face the room (`MinerSkeletonYaw` -90).
+- **Friend build 2026-12-04.1919 pushed to itch** (build #2598937; 132 MB patch). Has everything above.
+  - **Achievements are for players only:** allies, rivals, summons and recruits no longer track achievements. Each one's first death was announcing Setback to everyone, and the Mountain has 19 rivals.
+  - **Crash reports (`Session/DCCCrashReport`):** after a crash, the next launch shows a SEND CRASH REPORT panel on the main menu. It posts the log tail, the minidump, the build and the crawler to the Discord webhook in `DefaultGame.ini` `[DCC.CrashReport]`. Detection and the panel are tested; the first real send has not happened yet. Dev: `DCC.CrashSend`.
+  - **Head gear:** the gear table lost its Mesh links for the five head placeholders in its Dec 3 save. `UDCCEquipmentComponent::FillPlaceholderMesh` now falls back to `Placeholders/SM_<ItemId>`. The bifocals sit on the side of Zoe's head and still need a bench grip.
+  - **F.I.A.T. podiums** face the room. The **vote board** gets a cursor and closes with Escape.
+  - **Packaging** ignores `-game` test windows (`package_game.ps1`).
+- **Friend build 2026-12-04.2219 pushed to itch** (#2600206). Open: Scott's and Kyle's crashes on the pose bench and while loading (waiting on crash reports), Scott's nameplate showing his PC name, and his T-pose.
+- **Friend build 2026-12-04.2352 pushed to itch** (#2600696, 129 MB patch):
+  - **The loading / pose-bench / Shadow-summon crash:** sockets made at runtime on a cooked skeletal mesh must be `AddToRoot()`ed (`DCCBenchData`, `DCCRivalLook`), or a packaged game hits a GC fatal ("Disregard for GC object ... referencing SkeletalMeshSocket"). Friends who "dropped" tonight went silent exactly at level changes, which matches.
+  - **Crash report send:** the webhook URL in `DefaultGame.ini` is quoted now. Unquoted, the ini reads `//` as a comment and the URL became `https:` (HTTP 0). `DCCCrashReport::Send` also falls back to the built-in URL.
+  - **QUIT GAME and MAIN MENU** buttons in the Tab menu's action row (click twice to confirm).
+  - **Athletics** is granted to everyone at Rank 1 on load and possess, so it shows under skills.
+  - **Climbing and the grapple stopped rubber-banding:** while climbing, crawling a ledge or jet-flying (and for 1 s after), the host trusts the guest's position; a host-side move (`SnapTo`, climb dismount/stand syncs) calls `NoteHostMoved` so the guest takes it.
+  - **Sideways climbers:** a climb that ended mid-crawl (stamina, a hit, an opening) left `bCrawling` set and the body tilted for good. `TickClimbTilt` clears the crawl once off the wall.
+  - **Hiss's intro:** skip with ENTER (SPACE is jump); the host alone, or half the party, skips for everyone. `DCC.SkipIntro` for the host. Late loaders still join mid-intro.
+- **2026-12-05, after the friend session: the first two-copy test** (`Tools/two_copy_test.py`, a headless host plus a guest on this PC). It found three bugs that only a guest sees:
+  - **Every arena clock was each machine's own** (`ADCCArcadeArena::ServerTime` read the local world clock). A guest's cage ran 17 s ahead of the host's, so on CJ's screen it had left before he boarded. That's the "fell through the elevator". Intros and the eruption drifted the same way. It now reads the host's clock.
+  - **The cage drops faster than a body falls**, and the host hitches as each mine level spawns its foes. A guest floated off, was corrected, and fell. The host now trusts anyone in the shaft while it moves, and each machine holds its own riders on the floor. Verified: the guest rides the whole drop within a few units of the floor.
+  - **Summoned friends T-posed on guests:** monsters and allies had their tick switched off on guests, which also stopped their clips. The tick now stays on (the AI still runs only on the host). The same thing probably made guests' monsters slide in their idle pose.
+  - Also unbuilt since 2352, all now in: the casino's floor pieces held by weak pointers (a guest crash leaving the Den); the Resinator only "defeated" by a real kill; the wheel's cooldown re-checked on every spin; dumped bodies arriving collapsed; the intro skip by the host alone or half the party, with a visible countdown; the version check moved to `PreLogin`, where it actually runs; the F.I.A.T. sign out of the ceiling; and the prize counter merged into equipment (another session).
+  - Not fixed: a guest drops if their machine freezes for 60 s on a level change (a crash does the same thing). Zoe's real host builds the Mountain in about 1.6 s.
+- **2026-12-05: one item system, and tickets are gone (NOT BUILT yet, friends were playing).** Zoe: "consolidate the prize counter and plain equipment ... make all of those items equipment pieces instead. Players will need a backpack, and pauldron spot, and a numbers skin spot", then "remove tickets. switch every ticket item to gold values instead."
+  - **New equipment slots** (`EDCCEquipmentSlot`, appended after Trinket): Back, Pauldron, Numbers (damage-number skins), Aura, Outfit (the Boythrob look). The Character tab shows them as a third, smaller column. Every slot-name list in the HUD was extended (three of them would have read past their end).
+  - **Prize Counter items are equipment.** The catalogue stays in `Arcade/DCCCosmetics` (its looks are basic shapes, which a DataTable row cannot hold); `UDCCEquipmentComponent::FindItem` falls back to `DCCCosmetics::ToEquipmentDef` for any id the table lacks. Buying puts the piece in the bag and on the body; WEAR / TAKE OFF at the counter equip and unequip like any gear. A hat and a helmet now share the Head slot on their own. The profile only keeps the receipt.
+  - **The gameplay hooks did not change:** they still call `UDCCWalletComponent::WornIn(DCCCosmetics::Back)` etc., which now reads the equipment slot (a hand-dressed `Worn` list still wins, for NPCs, the bench and the dev skin preview). Gear bench grips keep their `Cosmetic.<Id>` keys.
+  - **Saves:** `EnsureCounterPieces` runs once the crawler save is loaded (never while the lane duel holds it): every bought piece missing from this crawler's bag and body goes in the bag, and what the profile said was worn goes back on. Pieces sell for 0 gold, because the receipt would hand a sold one back.
+  - **Tickets are gold.** `DCCProfile::GetTickets/AddTickets/SpendTickets` keep their names but move the live crawler's `Stats->Gold`; every game's payout and every price is now gold, one for one. The old ticket balance pours into gold on load (the player is told). The wallet's `Tickets` field mirrors gold every 2 s for the HUD. Every player-facing "tickets" string says gold (the counter's second balance box was removed). Recorded voice lines that say "tickets" were not re-recorded.
+  - Owed: a Development Editor build with the editor closed (the enum change is reflection), then a play check: buy a hat, see it on the Character tab, take it off, check the Trail Backpack still eases a climb.
+- **2026-12-05: trading between players, RuneScape style (built, two-copy tested).** Look at another player and press E, then choose *Trade with them*. They get a popup with TRADE / NO THANKS and a 30-second countdown. The window shows YOUR OFFER and THEIR OFFER side by side, your pack with an OFFER button per item, gold buttons (+10/+100/+1000/-100/ALL/NONE, never typed), ACCEPT and CANCEL TRADE. Only pack items trade: worn gear comes off first.
+  - **Server-authoritative** (`Items/DCCPlayerTradeComponent`, a default subobject on every character, found with `UDCCPlayerTradeComponent::Of`). Any change by either side clears both accepts and bumps a deal revision. ACCEPT sends the revision the screen showed, so a swap made a moment before the click is refused ("the deal changed"). At completion everything is checked again: both alive, standing, near, controlled and loaded, neither on Rift loaner gear (`bSaveHeld`), every offered row still in the pack, the gold still there, both bags with room. Then both packs are replaced in one assignment, the gold moves, and both crawlers save through `DCCSave::Save`. A failed check clears the accepts and says why, and the window stays open.
+  - **It cancels itself** when either player walks away (1.75x talk range), goes down, dies, loses their controller, or their pawn ends play (leaving, level change, crawler switch). Rate limits: `DCCIntegrity::Allow` on invites and on every change. A negative gold offer earns a strike.
+  - **Closed a hole:** the NPC shop screen (`Server_Trade`) let one player buy another player's gear off their back without asking. It now refuses player targets, and the question list only offers the shop Trade to NPCs.
+  - Panel: `UI/DCCHUD_PlayerTrade.cpp`. Dev test steps: `DCC.PTrade <invite|yes|no|offer N/Row|remove N|gold N|accept|cancel|give Row|giveothers Row|fund N>`.
+  - **Tested** with `Tools/two_copy_test.py` (Zoe hosting, CJ as the guest): Zoe accepted, CJ changed his gold and both accepts cleared (the red "CJ now offers 5 gold. Both accepts cleared." on the guest's screen), both accepted again, and the swap went through (crossbow + 10 gold for nail gun + 5 gold), saved on both. The two test runs wrote both real profiles: net Zoe +65 gold, one Confetti Crossbow and two Nail Guns; CJ +95 gold and one Confetti Crossbow. Not yet seen: the invite popup on screen (the shots missed it), and the E-menu path clicked by a person.
+- **2026-12-05 (afternoon)**: Players can play each other: **duels** (only the two can hurt each other, anywhere, floor of 1 HP, health restored) and **Look Away** (point/look, 3 s picks, slap), both from E on another player (`Characters/DCCChallengeComponent`, `UI/DCCHUD_Challenge.cpp`; `DCC.Challenge` to test). The Rift loaner kiosk is an inventory-style grid. **Guest climb speed fixed** (Kyle climbed at a third of the speed; see multiplayer-pitfalls §6). Main menu **PATCH NOTES** button with a red unread dot, read from `Content/DCC/Data/PatchNotes.json` (add an entry per push). **Fort Tiner torch rack** by the Trading Post (E takes one, two each, `ADCCArcadeClimb::TakeTorch`; `DCC.Mountain torch` stands you there). **Lucky Tuesday's levels are branching hallways now**: `AddBranches` grows a seeded maze of 4 m drifts on a 6 m grid from each level into every bit of rock that is free at that height (35 drifts, 7 camp galleries at the deepest dead ends). The upper two gates' 22 m block has no free rock beside the spiral, so they are unchanged; widening them is a design call. Damage skins verified working, solo and host-to-guest (`[DCC Skin]` verbose log). Not committed.
+- **2026-12-05 (evening): the graphics overhaul starts at Fort Tiner and the mine, a knocked-teammate marker, the see-through mountain.**
+  - **Pack meshes instead of code shapes, same gameplay geometry.** `ADCCArcadeArena::Flame(System, At, Scale)` is the new local Niagara helper (like `Light`, never on a dedicated server). Fort Tiner (`BuildFort`): log palisade (Forest `SM_beam_circular`, painted `MI_tree_bark`, heights waver), inside rails, log gate posts and a beam crossbeam, a real campfire with ElderboomVillage `NS_Fire_Medium_Smoke`, Elderboom's well with its roof, lantern posts, a real flag, the torch rack as a barrel of sticks with small flames. The rack moved just inside the gate (`TorchRackSpot`). Every `Prop` falls back to the old shape if its mesh is missing. Lucky Tuesday: `TimberSet` (posts plus a cap from the mine kit) for the mouth, every level, the gallery drifts and the Safe Room door; rails are the kit's wooden track pieces; the gallery fire is real fire.
+  - **The "little campfire while climbing"** (Zoe asked) is a Fourteener ledge camp: two climbers within 4 m of each other on a ledge more than 4 m up, for 3 s, pitch one (+25 points, a checkpoint, double stamina regen within 4.5 m, at most 6). It was an orange glowing cone; it now draws a tent, a campfire, a flame and a flag. `DCC.Mountain camp` pitches one and stands you there.
+  - **See-through mountain** (Zoe's screenshot at 10,072 ft): the climbing camera had its wall check switched off (2026-11-13, when every climb point was a solid 5 m box), so its 7.5 m arm sat inside the rock, and rock is invisible from inside. `TickClimbCamera` keeps `bDoCollisionTest` on now. Measured by `DCC.ClimbTest`'s `camRock` count (it was 1491 of 33693 frames). After the fix: `camRock` 345 of 18808 (the rest is the camera brushing past ledges). **The grey blocks** were the backdrop range's filler boxes (`FillRange`), plain grey cubes sitting inside the Viking-village `SM_mountain` shells, which are one-sided: from the climbing side you looked through the shell's back and saw the boxes. `FillRange` is gone; each range mesh is placed twice (yaw and yaw+180), so it is solid from both sides. Found with two new dev commands: `DCC.Unpainted [radius m] [delay]` lists static meshes still on BasicShapeMaterial/WorldGrid/default with size and colour, and `DCC.ScreenProbe [cols] [rows] [delay]` ray-casts a grid across the screen and logs which actor, mesh and material each point hits (`[DCC Probe]`). Rock tiling: `ADCCArcadeArena::PaintTiled(Actor, Material, PatchCm)` scales a material's `Tile` scalar to the block's size on a MID, so a 40 m wall does not wear one stretched 2x2 rock texture; the hollow walls, the cladding, the Fourteener's two core blocks and `DCCClimbStrands`' segments and shelves use it.
+  - **Knocked-teammate marker** (Zoe: "CJ had trouble finding me after I was knocked"): `UI/DCCHUD_Knocked.cpp`. Every downed crawler on your side gets a pulsing red cross over the body, through walls at any distance, with name, metres and death-save pips, and "E: HELP THEM UP" inside interaction range. Off screen or behind you, it is an arrow on the screen's edge. Revive itself was already in: E on a downed teammate, *Help them up*, a 4 s channel, up at 35% health; NPC allies use the same channel. Two-copy test (Zoe hosting, CJ the guest): the marker draws on the guest's screen, and CJ revived Zoe. The first run, CJ's E missed: the cursor sweep hit a rock. `FindInteractionTargetUnderCursor` now falls back to the nearest downed, non-hostile character in `InteractionRange` when the sweep finds nobody. The marker anchors over the mesh's bounds, not the capsule (a downed body lies a metre or two away from it).
+  - **Climb points are gone (Zoe: "I think those should probably be removed").** They were a per-round score, turned 1:1 into tickets (gold) at the end of the round. `ADCCArcadeClimb::AddPoints` now pays gold at once through `DCCProfile::AddTickets` and mirrors the balance to `Wallet->Tickets`; the HUD's gold toast folds small gains into one card. The PTS readout and the end-of-round `AwardTickets` are gone; `Points` is kept only for the best-round record. The mine bribe costs gold. Note: MaOre's recorded line `FT_MaOre_04` still says "points".
+  - **Feed names:** about twenty feed lines name people with `GetActorNameOrLabel`, which in a game build is the code name ("BP_ThirdPersonCharacter_C_1 gets Zoe back on their feet"). `ADCCGameState::AddLogEntry` and `LogRoll` now swap any crawler's code name for the first line of their `DisplayName` (`WithCrawlerNames`), so new lines cannot bring it back.
+  - **Testing notes:** the Den refuses damage (`DCCNoDamage`), so a knock test goes `DCC.GoTo Climb` first. `two_copy_test.py` takes `TC_TAG` for fresh log names when a stuck copy holds the old ones. `Tools/overhaul_shots.sh` takes `URL="?Mountain=1?NoIntro=1"` for Floor 1's mountain.
+  - **Hats on forged bodies** (Zoe's screenshot: Old Gus's miner's helmet a hand's width over his hair). The 19 rival bodies and the Fort Tiner townsfolk have no sockets of their own; `DCCRivalLook::EnsureSockets` copies CJ's. The head socket kept CJ's offset from the head bone, and a forged body's head bone sits at a different height inside its head. `FitToCrown` now keeps CJ's offset from the CROWN instead (the top of the mesh's imported bounds, straight above the head bone) and CJ's facing (`[DCC Sockets]` in the log). Hats fitted on CJ then fit every forged body. **There is no pose bench for NPCs:** the bench's body list is the crawler roster (`Onboarding->CrawlerMeshes`). Its data is keyed by mesh path already, so adding forged bodies to the list is the way to nudge one by hand.
+  - **The Safe Room's song is Chizz's "Freaks"** (`/Game/DCC/Audio/Freaks`, also the rover radio's), alone (Zoe: "my friends are tired of the other song"). The old playlist was really one song: Platinum Dust Mine, plus eight `MUS_Lobby_1..8` slots that were never imported.
+  - **Red dots and the achievements button** (Zoe: "when you click open it just doesn't react"). The ACHIEVEMENTS page's button ran `ClaimAndOpenAllLootBoxes`, the old in-world reveal that lines boxes up in front of you, behind the full-screen menu. It now claims every pending reward and calls `OnOpenLootBoxes` (closes the menu, opens the loot box screen). Per-reward buttons say Claim. Red dots (`RedDot`, `UnclaimedRewards`, `SealedBoxes` in `DCCCharacterSheetWidget.cpp`) on the ACHIEVEMENTS tab while a reward waits and on the LOOT BOXES quick button while a box is sealed; the XP strip's `[Tab]` hint lists rewards and boxes with the same dot.
+  - **New models and a polish list.** Zoe's nine new Meshy exports (CJ Take 1/2, Scott, Kyle, Zoe, Marcel, Vaughn, Voldemortgage, Supercan) are unrigged with full PBR, but 0.8-3 million triangles each. The plan for them, and the leftover systems Zoe wants gone (the Safe Room's old lobby doorway, a hole players fall out of), are in `Docs/polish-backlog.md` for a fresh session.
+  - **Building with a stuck test copy:** a hung `-game` guest held the editor DLL and made UBT think Live Coding was on. `-NoHotReloadFromIDE` skips that check; a mapped DLL can be renamed (`.stale`) and relinked. Delete `Binaries/Win64/*.stale` and `*.stuck-old` after a reboot.
+- **2026-12-05 (night): Voldemortgage's new body and paper halo, and the Supercan.** Zoe: "could we make his ring of floating papers around his head rotate slowly or work as a channel for his casting", and "The super can I would really like to be a celestial tier equipment that lets you fly, and gives you resistance to quite a bit of damage types".
+  - **Slimming Meshy models:** `Tools/slim_glb.py` (Blender, headless) joins a `.glb`, decimates it to a triangle count, scales it to a height, puts the origin under its feet and writes a `.glb` that `Tools/import_glb_pbr.py` imports with every map. The Supercan went from 2.0 M triangles to 40k (48 cm tall).
+  - **Voldemortgage** (`SourceArt/Voldemortgage2026`): `Tools/split_voldemortgage.py` separates the 755 loose parts, picks the 61 halo sheets (most of a part's vertices within 8 cm of the ring's plane and outside the skull), fits the ring's plane, and exports the body (150k triangles, from 2.9 M) and the halo turned level and centred on itself (12k), plus `halo.json` (where the halo sits and how it tilts, in actor space). Imported to `/Game/DCC/Characters/Voldemortgage/V2026`. In `ADCCEnemyCharacter_Voldemortgage` the body is a static mesh under `BodyRig` (he floats and never walks, so it needs no skeleton; the old skeletal mesh stays on the character, hidden). `HaloPivot` holds the model's tilt and the halo spins about it: 20°/s at rest; when a cast starts (`ADCCCharacterBase::OnCastFx`, called from `Multicast_PlayCast` on every machine) it whirls at 600°/s, lifts, widens and glows his eye-blue, with a Free_Spells burst inside it; through the Balloon Payment it winds up with the charge. On death he tips forward onto his face and the halo shrinks away. Rigging him for real (walks, attacks) is still open: the body is hundreds of loose pieces in an arms-down pose, so automatic weights onto the crawler skeleton would need a remesh or a Meshy auto-rig first.
+  - **The Supercan** (`/Game/DCC/Equipment/Supercan`): a Celestial **Back** piece (`Tools/gen_loot_content.py`, 12% in a Celestial box), +2 CON +2 CHA, Resistant to Fire, Cold, Electric, Poison, Necrotic and Psychic (not Physical, Bludgeoning or Piercing). New row fields: `FDCCEquipmentDef::AlsoResists` (more types at the same `ResistanceLevel`) and `bGrantsFlight`. **Flight** is a belt slot (`EDCCBelt::Fly`, no new key): on, the crawler flies (`MOVE_Flying`, 9 m/s, Space rises, Ctrl sinks); off, or when it can no longer fly (the can comes off, downed, a wall grabbed, a car), it floats down at low gravity with no fall damage. `bGearFlying` replicates and every machine sets the movement mode from it; the host takes a guest's position while they fly or float, like the jetpack. `ADCCArcadeArena::AllowsFlight` is false in `ADCCArcadeClimb` (Fourteener, Lucky Tuesday, the Floor 1 mountain): flying up a mountain is not climbing it.
+- **2026-12-05 (late): the polish backlog, first pass (`Docs/polish-backlog.md`).** Zoe: "do your best to polish and improve this project", plus three flicker reports and "the fort tiner shop could just be an npc sitting behind a bar".
+  - **Leftovers.** The Safe Room's south wall is solid (the doorway to the old lobby let players fall out; `BuildOtherRoomDoor` now builds only in the old Den, as a frame against the wall). SEND ALLIES HOME shows only with allies out. The loot box station and the Tab menu's claim row open the loot box screen. Spoken-line text that said tickets or points says gold (`SourceArt/Voice/NPC/*.json`, `DCCFortTinerLines.inl`); **takes to re-record in the Voice Studio: `VO_CL_Greet_03`, `VO_CL_Pitch_05`, `VO_CL_Quip_06`** (recordings kept).
+  - **Ma Ore's bar.** `ADCCArcadeClimb::TradingPostBar()` places a saloon bar in front of the Trading Post; Ma Ore stands behind it and E -> Shop opens the counter on the TRADING POST tab. The gold pad and its trigger are gone (`bWasOnTradingPad` in `DCCArcadeGames.h` is now unused: remove it in the next header batch).
+  - **The torch.** In the hand it is a stretched timber with a small Niagara flame (`UDCCEquipmentComponent`, `SlotExtras`). Its table row is patched (19:11, after the other session's table rewrite): `Tools/patch_torch_row.py` (export to JSON, change one row, fill back, save only if every other row is unchanged) set the name "Torch", a new description, and `SM_Wall_Torch1` as the mesh it lies on the floor as. The first run's save failed because a stuck `-game` copy held `DT_DCCEquipment.uasset` open (`LogSavePackage: Failed to move ... to temp directory`; the script now checks the save's answer). On the pose bench the first nudge shows the raw timber full size until the bench scale brings it down; Zoe sized it to 0.24 and likes it, so that stays. `Docs/DT_DCCEquipment.csv` already has the new row. Hand lights are soft now (`SetSourceRadius(14)`, `SetSpecularScale(0.15)`): a hand light beside a glossy wall drew a hard white spot in the wall that moved with the hand, which is the best match for Zoe's "light embedded in the wall that flickers".
+  - **Flicker (two things built in one place).** `DCC.ZFight [radius m] [delay]` lists pairs of boxes whose same-facing sides share a plane, and signs buried in another mesh's box. Most `Z-` hits at floor height are hidden undersides; read the big `X`/`Y`/`Z+` ones. Found and fixed: Casino Cascade's side walls, ceiling, floor and carpet each ran a metre or more into the Safe Room's (`ADCCCasinoCascade::Dress`; different materials in one plane, floor to ceiling in the east corners); the trail from the rock ran on to Fort Tiner's campfire at the same height as the yard's soil tiles (it stops at the yard now); cabin names hung inside the roofs (each has a signpost at a front corner, measured from the model with `FortTinerArt::CabinReach`); mine rubble was sized by height only and filled the drift (`DCCMountainMineDressing.cpp` fits it on every side). Also found by it: the Prize Counter's and Chop Shop's back walls, pegboard and wrenches were inside the south wall and never seen, and three casino rugs lay under the carpet.
+  - **Gate Run's gate** drew the engine's grey test grid inside the ring: `SM_portal_FX` ships with no material (the pack's Blueprint sets it). `DrawPortal` paints it with `MI_portal`. The Safe Room's two doors use the same ring now instead of plain blocks (`Door` lambda in `ADCCArcadeLobby::BuildLocal`).
+  - **The friend build was missing art.** The cooker cannot see an asset the code loads from a `"/Game/..."` string. `Tools/check_cook_paths.py` lists every such path that no `DirectoriesToAlwaysCook` folder covers; **68 of 82 flagged folders had nothing in the last package** (spell effects, the mine's rocks, Gate Run's theme kits, the new bar), so friends saw fallback shapes. `--fix` added 65 leaf folders to `Config/DefaultGame.ini`. Not added, Zoe's call: the set maps DCCSets streams (a map brings its whole pack): Tower defense's Power Plant (about 890 MB) and the Snick tape's Elderboom. Also fixed a mistyped prop path in Repo Rally's yard. `M_FiveOneLogo`/`T_FiveOneLogo` (the Boythrob show) are named in code but were never imported.
+  - **New bodies: the chain, and CJ.** For an unrigged T-pose Meshy `.glb`: `decimate_glb.py` -> `Tools/newbody_view.sh <Name> <height> [--centre span] [--crotch 0.45]` (fits joints, renders a check picture) -> `Tools/newbody_chain.sh <Name> <height>` (rig, `HEAD_Z=` head weights for caps and hair, arm weights, unify onto CJ's rig, repose, clip preview sheet) -> `Tools/newbody_import.sh <Name>` (three commandlets: mesh on the shared skeleton, PBR materials, tidy). CJ Take 2 is `/Game/DCC/Characters/New/CJ/SK_CJ_New`; `SK_HockeyWings` is untouched and `CrawlerMeshes` still points at it until Zoe says yes. **Two lessons:** (1) the game plays `Shared/AnimsFixed/...`; `Shared/Anims/...` are the un-fixed clips that twist hips and spine (the first before/after picture used them and looked like the BuffMinion bug). (2) Keep hip joints near the middle (about 4.5 cm out, knees about 11 cm), as CJ's own rig has them; hip joints at the middle of each leg make the idle a wide squat even though every bone rotation matches. Compare in game with `DCC.BodyCompare [delay] [old] [new] [view] [turn]` on the Mountain (the pose bench's camera fights it). Gear sockets on a new body come from `DCCRivalLook::EnsureGearSockets`, now called in `ApplyCrawlerLook`.
+  - **Damage skins (Zoe asked what they do):** every HP change spawns a number over whoever was hit, on every machine; when a player dealt it, the number is redrawn in that player's worn Numbers skin for everyone (`NoteDamageDealtTo` -> `Multicast_DamageNumber` -> `ApplyStyle`). All player damage paths call it (attacks, weapons and explosions, skills, thrown things, Siege). Damage a crawler takes is red whoever wears what.
+  - **Test runs** played as Zoe on the Mountain, in the mine and in the Safe Room: the mine tour fought monsters, so her crawler gained about 76 XP and a little gold.
+  - **Knocked-teammate marker** (backlog section 4): its lift over the body is 12 cm close up and 45 cm from 15 m (`UI/DCCHUD_Knocked.cpp`); it was a fixed 45 cm and floated high over a body at the camera's feet. Built, not yet seen in a knock test.
+  - **Still open:** Zoe's verdict on the new CJ, then Scott, Kyle, Zoe, Marcel and Vaughn through the same chain; the Power Plant map in the cook; the graphics pass on the summit and the Safe Room's food station, suggestion box and tubes; backlog section 4.
+
+### 2026-12-05 (night, later): Voldemortgage checked in game, and the Supercan in the tables
+
+- **His body faced sideways.** The glTF import keeps Blender's X and flips its Y, so the model faces the mesh's +Y. `BodyYaw` is
+  now -90 (`DCCEnemyCharacter_Voldemortgage.cpp`). Checked from the front, side and back in the Den.
+- **Older bug, fixed:** every hit's stagger is a `LaunchCharacter`, which switches a character to falling. He has zero gravity
+  (his float), so he never landed and drifted off into the sky (5 m up after a few of Lil' Zophie's bites). `KeepHover` puts
+  him back into flying at once and eases him back to the height he first ticked at. This would have broken the Diving Pool fight.
+- The halo has a faint rest glow (600 cd) so the papers read in a dark room; casting adds up to 8000.
+- **New dev command, `DCC.LookAt <Class> [distance] [angle] [height] [delay]`:** a still camera on the first actor of a class,
+  wherever it spawned (0 = its front, 90 = its right, 180 = its back). `DCC.LookAt off` returns to the player.
+- **The Supercan is in the tables** (headless patch, 2026-12-05 19:06): `DT_DCCEquipment` 131 rows, Celestial box 14 entries.
+  In game: equipping shows the six resistances and "Lets you fly (belt slot)"; Fly is the next free belt slot (6 on Zoe's
+  belt) and toggles on and off. Not yet checked: rising with Space, the glide down from height, and how the can sits on the
+  back (`spine_03Socket`; nudge it on the pose bench if it is off).
+- A test copy of the game that has crashed can keep the DataTables open after its window is gone (pid 19032 held them for
+  hours with one thread left). Any running `-game` copy holds them too. Run table patches with no game copy open, and check
+  that the `.uasset` dates changed.
+
+
+### 2026-12-05 (night, latest): the party's new bodies
+
+- **Five crawlers wear the new Meshy bodies** (Zoe compared CJ and Vaughn and asked for the rest): `CrawlerMeshes` in
+  `DCCOnboardingComponent.cpp` points at `/Game/DCC/Characters/New/<Name>/SK_<Name>_New`. **Zoe keeps `SK_Zoe_Rebound`:**
+  after seeing the before/after she called hers a downgrade. Its hair came out as flat chunks over her face; her source
+  model is far heavier than the men's (170 MB) and the 80k-triangle reduction is the likely cause. `SK_Zoe_New` is still
+  imported (with the dress and ankle fixes below) if she wants another try at a higher triangle budget. Rivals and the crowd keep the old
+  bodies (`DCCRivalLook`, `DCCCrowdCrawler`), so no stranger wears a party member's face. The old lines are in the comment there.
+- Heights as imported: 1.8 m for the men, 1.7 m for Zoe. The body is not rescaled in code, so a different height means
+  re-running the chain with another `<height>`. New Vaughn is about 15 cm taller than the old one.
+- **Two rigging fixes, both in the chain now:**
+  - `Tools/skirt_weights.py` (`SKIRT="<hem z> <waist z>"`): a dress hangs from the hips and thighs, never the shins. Automatic
+    and envelope weights gave Zoe's skirt a share of both shins, and every step pulled long flat sheets between her legs.
+    Zoe's run: `REWEIGHT=1 LEGS_Z=0.30 SKIRT="0.30 0.95" HEAD_Z=1.52 bash Tools/newbody_chain.sh Zoe 1.7`.
+  - `Tools/split_legs.py`: a vert with no weight on its own leg now goes to the nearest bone of that leg, not the thigh. Scott's
+    heels were pinned to his thigh and stretched across the floor. Scott's run: `LEGS_Z=0.78 HEAD_Z=1.60 ... Scott 1.8`.
+  - Kyle and Marcel needed nothing extra (`HEAD_Z=1.60`).
+  - A quick check for stretching before importing: pose the legs in Blender and count edges that grow more than 5x (the
+    preview sheet shows it too, but the count says which bones are at fault).
+- Zoe's wraith-eyes socket nudge was copied to her new body's key in `DCCBench.json`. Re-place it on the pose bench if it is off.
+- The torch's table row is patched (see the polish entry above).
+- **Local 3D generator test list:** `Docs/generator-test-list.md`. The 13 equipment rows with no mesh at all (hats,
+  bifocals, headset, crown, halo, miner's helmet, canary cage, fang necklace, respirator, heartstone, title belt, and two
+  clothing rows), the Boombox (still a kitchen appliance) and the Fourteener raptors (code shapes), each with a size and a
+  prompt. The same doc has Grok prompts for drawn damage-skin digits (5x2 grid, flat magenta background, five themes).
+
+### 2026-12-05 (late night): picture damage numbers, and every pack map toured
+
+- **Picture damage skins.** Zoe made five digit sheets in Grok (Ore Vein, Final Notice, Sponsor Gold, Mile High, Neon Mile).
+  `Tools/cut_damage_digits.py <Theme> --rim R,G,B [--erode N]` cuts a 5x2 sheet on any flat background, takes the
+  background back out of the edge pixels, and bakes a soft glowing rim on so dark digits read on dark caves.
+  `Tools/import_damage_digits.py <Theme>` (commandlet) imports them as UI textures under `/Game/DCC/UI/DamageDigits/`.
+  A skin is one line in `UI/DCCDamageSkins.cpp` with `Digits` and an `EEntrance`. The HUD draws them
+  (`ADCCFloatingText::DrawSprites`, called first in `DrawHUDContents`), so text skins and the plain number are untouched.
+- **Entrances** (Zoe asked for "some slight effect when they show up"): lava pulse and embers, a tilted stamp that shakes and
+  throws dust, a gold sparkle, a neon flicker-on and buzz, a frost flash with snow. Drawn from four white pictures the game
+  tints (`T_DamageBurst/Glow/Ring/Sparkle`).
+- **Crits** now travel: `NoteDamageDealtTo(..., bCrit)` -> `Multicast_DamageNumber(Amount, Dealer, bCrit)`, set from the
+  attack roll's natural 20 (skills and thrown hits pass no crit yet). A crit is 1.45x, on a turning burst in the skin's colour;
+  a text crit gets a bright glow and a "!".
+- The five are new prize-counter skins (450-500 tickets). The old text skins (Gold Standard, Frostbite, Neon Mile, Past Due)
+  are still sold; two now share the name Neon Mile. Ask Zoe whether the old ones should become the picture versions.
+- Dev: `dcc.DamageSkinPreview <SkinId>` draws everyone's numbers in a skin without touching a profile;
+  `DCC.DamageTest [rounds] [delay] [SkinId]` puts three numbers (middle one a crit) ahead of you; `DCC.Slomo <scale> [delay]`
+  slows the game clock so screenshots catch the entrances. Picture: `Docs/shots/damage_skins_before_after.png`.
+- **All 50 remaining pack sample maps toured** and written up in `Docs/kits.md` ("Every other pack map"), with a video,
+  `Saved/TestShots/map_tour_2026-12-05.mp4`. Best picks per game are at the top of that section. Not done: aliases in
+  `DCCSets.cpp`, and the cook entry for any map a game starts loading.
+
+### 2026-12-06: damage numbers above the head; ranges re-checked
+- Picture damage numbers rest on their bottom edge at the old spot (30 cm over the head) instead of being centred on it, lifted further for a crit's burst (`ADCCFloatingText::DrawSprites`, `Lift`). Zoe: they must not cover faces. Seen on a Claim Jumper and a Bloated Prospector (`hit_heads`). Text numbers unchanged.
+- New dev commands: `DCC.HitTest [rounds] [delay] [SkinId]` (numbers over everyone within 20 m, no damage; pair with `DCC.LineUp`) and `DCC.Turn <yaw> [pitch] [delay]` (point the view for screenshots; it does not turn the view at a ledge camp).
+- Fourteener background ranges re-checked from Fort Tiner and High Camp (`fort_ranges`, `camp_probe`): no grey filler, ranges hit as `SM_mountain`/`MI_landscape_far` from the climbing side. Still odd from High Camp: the near ranges look like floating islands, their undersides and one side ending in straight edges against a pale haze.
+- Picture numbers hide like the text did (`DrawSprites`, `SeenAlpha`, `HitActor`): a Visibility trace from the camera to the number's spot, skipping pawns, hides it behind walls; your own body's screen box over the number fades it to 0.22. Zoe's screenshot: a Dead Miner's number drew over her back. Seen in `hit_heads2`.
+- **Floating ranges fixed.** The meadow is 220 x 170 m and the ranges stand 200-300 m out on nothing, so from High Camp their cut bases floated in haze. `BuildMountain` now lays a valley floor (four blocks round the meadow, top at -50, out to 4 km; at 750 m its edge drew a hard green horizon) and sinks each range 15 m. The ring leaves the meadow's footprint alone, so nothing under the peak (cavern at -60 m, the mine) is crossed. Seen from the High Camp ledge (`ranges_ledge`, `ranges_wide`). `DCC.Turn` does not turn the view at a ledge camp or after the summit; use `DCC.Tp x y z yaw`. Teleporting onto the summit ends the round and pays (+100 gold to Zoe's profile once, 2026-12-06).
+
+### 2026-12-06: F2 tidy, Fort Tiner skip, hold for rejoin; the gate tested with real keys
+- **Real-keys tests.** `Tools/gate_skip_test.py <1|2> <out> [host|guest|both]` plays the Safe Room's gold door and Hiss's intro with real Windows key presses (W to walk, ENTER held to skip, W again to prove control), one setup console command (`DCC.TpAll`, new: the host stands every player at an arena-relative point). It measures how much each window's picture changes while its player holds W, against the untouched window. `Tools/hold_test.py` kills the guest's copy, holds, relaunches it, resumes and walks. Both take focus: game windows pop to the front.
+- **Found by it: the gold door ignored the ring.** The gate stands 540 past the pad's middle and only +/-400 counted, so walking INTO the glowing ring (what a player does) did nothing. `TickDungeonDoor` now counts -400..+760 along the door (same for CONTINUE THE CRAWL).
+- Results: 1 player (host skips) and 2 players (guest CJ skips; his vote alone ends it at 2 players) both reached the Mountain, skipped, got FLOOR ONE and walked afterwards (walker 18-31 vs untouched 3). A second copy on this PC spends 20+ s on "Preparing Shaders" first, so its skip came late; a real PC with a warm cache should not.
+- **F2 tidied** (`UI/DCCSessionMenuWidget`): status, WHO'S HERE, HOST/INVITE/JOIN, HOST TOOLS, YOU ARE / password, message, ways out. "Start the run" (old `ADCCTaleFloor::EnterEveryone`) is gone; **Fort Tiner (skip the intro)** (two clicks) is `DCCArcade::Travel("FortTiner")` = Mountain + `?NoIntro` (no FLOOR ONE window on that path).
+- **Hold for a rejoin** (`Session/DCCHold`): the engine pause with an unpause check only `DCCHold::Resume` satisfies. `ADCCGameMode::Logout` records who dropped; F2 lists not back / back; the HUD draws GAME HELD (host: who it waits on). F2 is bound with `bExecuteWhenPaused`. World timers stop while held, so a rejoiner's delayed setup runs at Resume. Dev: `DCC.Hold`, `DCC.Resume` (use `DCC.Later n DCC.Resume`: `After` timers do not run while paused). Tested: frozen (0.01 change over 3 s), F2 opens while held, CJ rejoined during the hold and walked after Resume.
+- Test runs played as Zoe and CJ (their real profiles); the Mountain runs started fresh crawls, so a saved CONTINUE crawl was cleared.
+- **Guide card fixed** (`DrawNewPlayerGuide`, Zoe's screenshot): the NEW n/3 card was a fixed 340 px with unscaled text, so "Press Tab, then click LOOT BOXES..." ran off it. Now sized to its text, wrapped at a third of the screen, scaled with the screen height (`guide_card`, as CJ).
+- A second hold run (`hold_rejoin2`) proved nothing: the relaunched guest hung in engine startup (Zen DDC utility "aborting") and never reached the network. The first run (`hold_rejoin`) is the evidence. Not seen yet: a rejoiner's own screen while held.
+
+### 2026-12-06: build announcements on the friends' Discord
+- `Tools/announce_discord.py <stamp>` posts "build X is on itch" plus every patch note newer than `Tools/discord_last_note.txt` (one embed per note, oldest first, packed under Discord's 6000-character limit, as "The System"). `publish_itch.ps1` runs it after a good push (`-NoAnnounce` skips it); a failed post never fails the push. `--dry-run` prints the posts.
+- The webhook URL is `Tools/discord_webhook.txt`, gitignored (anyone with it can post). Seeded `discord_last_note.txt` at `2026-12-05a`, the last note already in the live build 2026-12-05.0346.
+- Role ping (Zoe: "like @crawlers, so people can subscribe"): put the role's ID in `Tools/discord_role.txt`; only the first post pings it, and `allowed_mentions` allows only that role. Webhooks cannot make roles or hand them out, so the server makes the role and members pick it up (Onboarding / a roles bot).
+- **Friend build 2026-12-06.1522 pushed to itch** (#2620113; 1.6 GB patch, mostly the party's new bodies). Has everything above up to the F2 tidy, the hold and the door ring. Announced on Discord (2 posts, @crawlers).
+
+### 2026-12-06: the Playground, and the Chop Shop closed
+- **The Playground** (`/Game/DCC/Playground/Lvl_Playground`, Zoe: "a place where I can view a lot of our assets out and build something from them"). A plain level, not World Partition, so `DCCSets` could load a room built there into a game.
+  - Build Pad at the origin (40 m grid, Player Start). Gallery to the east (`Tools/build_playground.py`): all 2,367 catalogued meshes from `SourceArt/Kits`, each labelled with its name, sorted by role, one Outliner folder per pack (`Gallery/<Pack>`); packs side by side in a grid about 830 x 520 m; the 8 landscape pieces wider than 60 m in their own row at the far end. Rebuilding replaces only the `Gallery` folder.
+  - Places to the west (`Tools/bake_place.py`): `grab(name, radius_m, centre)` while playing copies every mesh, light, effect and sign within the radius to `Saved/Playground/<name>.json` (dynamic colours as parent + values, passing monsters and allies left out); `place(name)` builds them in `Places/<name>` on a grid floor, colours as saved instances in `/Game/DCC/Playground/Baked/<name>`. Each label ends with its game-world spot ("@ x y z"). Fort Tiner is baked (722 things, centred on its four townsfolk).
+  - First bake lost every thin slab (the fort's soil tiles): scales were rounded to 0.1. Keep scales at 5 decimals.
+  - The first open of the gallery makes the editor build distance fields for every mesh (a few minutes, once; cached after).
+- **`Tools/py_bridge.py` / `Tools/py_run.py`**: full editor Python from outside (see CLAUDE.md). `-ExecutePythonScript` quits the editor when its script ends; use `-ExecCmds=... py D:/Tools/dcd_py_bridge.py`.
+- **Chop Shop closed** (Zoe: no Repo Rally for a while): `DCCChopShop::bShopOpen = false` hides the Safe Room's garage bay and cyan pad, and the counter's CHOP SHOP tab. Profiles keep scrap and truck levels. The grapple upgrade is on the Trading Post tab, unaffected. Needs a Development Editor build (editor closed).
+- **Crashes, for the record:** the pose-bench / level-change crashes were the runtime-socket GC fatal (Zoe's own itch logs, Dec 5 04:21 and 04:49, both on build 12-04.2219, both on `SK_Vaughn_Rebound`'s sockets), fixed in 12-04.2352. No crash on this PC since. Friends' reports go to the crash webhook's channel, which Claude cannot read.
+
+### 2026-12-06: the Training Grounds
+Zoe: players are "thrown into combat / climbing / everything when there are such high stakes"; a training ground with a level-5 cap, a
+"caution, level 5 suggested" warning on the World Dungeon door, and "there's gotta be a high score board".
+- `Arcade/DCCTraining.h/.cpp`, `ADCCTrainingGrounds`: a closed hall (58 x 55 m, 18 m ceiling) south of the Safe Room, through a doorway cut
+  in the south wall where the Chop Shop stood (`DoorX`). Spawned by the Safe Room's `ServerBegin` (not the old voting Den); it builds its
+  own hall on every machine with the lobby's building blocks (a friend of `ADCCArcadeArena`, like the casino).
+- Four stations, each with a live line on its sign: OBSTACLE RUN (U lane, hurdles, zigzag, lava floor with stepping stones, vault walls;
+  START/FINISH mats, a checkpoint at the far end), CLIMBING WALL (14 m to a bell; the green mat selects Climbing locally), DUMMY LINE
+  (Stress Test's `ADCCAuditConstruct` x3; damage in 20 s via `OnAnyDamageLanded`), SPARRING PIT (3 waves of `ADCCTrainingIntern`, no
+  loot; the runner has `HitPointFloor = 1` and the bout ends at 1 HP; one bout at a time; anyone else in the pit marks it assisted, off the board).
+- Damage is on only in the dummy line and the pit (`ADCCArcadeLobby::IsHarmlessAt`); the health bar shows inside the hall (`ShowsHealth`).
+- Records in the profile: `Training.FastestRun/FastestClimb/BestDummy/FastestPit` (the Fastest/Best prefixes merge right across PCs),
+  `Training.Done*` checkmarks. The HIGH SCORES board (north wall) is the top 3 over every profile on the host, plus who finished all four.
+- XP: 300 for a station's first finish, 40 after, and the interns' kill XP, all through `GiveTrainingXp`, which stops at level 5.
+  All four done: 100 gold once.
+- The World Dungeon door's sign says level 5 is suggested; standing on it adds a status line naming who is under 5 and untrained. Never blocks.
+- Mine monsters still scale to the party's level, so "level 5 suggested" is advice about gear, skills and practice more than raw numbers.
+  If the warning should bite, a floor on foe level (say 3) would do it.
+- Tested as `?Crawler=TestBot` (saves deleted after): every station finishes, records and refreshes the board; the pit spawns and fights.
+  The climb mat's Climbing is taken back when you leave the climbing corner (`bGaveClimbing`).
+- **Cap moved to 8 the same day (Zoe).** The party's real saves (the itch install's `Saved/SaveGames`, not the project's,
+  which only the editor and test runs use) were Zoe 10, CJ 7, Kyle/Marcel/Scott/Vaughn 6, so a cap of 5 paid nobody and the
+  door never warned. LevelCap is 8 and the door says "level 8 suggested". XP is now a share of the crawler's current level
+  (first finish 1/2, repeats 1/20) instead of a flat 300/40, which was nothing at level 6. A new crawler still starts at
+  level 5 (the player Blueprint's Level; no C++ sets it).
+
+### 2026-12-07: skins, the QUESTS tab, twinkles, belt drag, the Supercan, the molten roar
+Zoe's long request after the fix list (skins out of the shop, a skin viewer, skin effects, fame sources, the Supercan as a
+boss, a flapping cape, a heal delay, belt drag, the boss's cut). Built and tested in `-game` runs (editor closed throughout).
+- **Skins** (`DCCCosmetics::Skins()`): Boythrob (Fame 25), Ken Scott (Fame 10, +2 CHA), Pirate Scott (beat the Resinator),
+  Lava Scott (lava after the boss, or the hidden boss once #8 exists; immune to lava/fire), Supercan Vaughn (Fly on the belt,
+  six resistances, -6 CHA). Bodies: `/Game/DCC/Characters/New/{ScottKen,ScottLava,ScottPirate,VaughnSupercan}` via the
+  newbody chain. New chain tools: `far_weights.py` (`FAR=`, drops weights from bones far from a vert: Ken's loose spikes) and
+  `cut_midline.py` (`MIDLINE=`, cuts faces bridging the legs below a height: the Pirate's boots).
+- **SKINS page** (Tab menu, `UI/DCCHUD_Skins.inl`, sheet page 13): owned skins in the photo booth (`ADCCPortraitStage::ShowMesh`,
+  full body, turning), WEAR / TAKE OFF, hints for the rest. The red dot (tab and row) is a client-local seen list
+  (`DCCCosmetics::SkinSeen/MarkSkinSeen`, GameUserSettings section `DCC.SkinsSeen`).
+- **QUESTS page** (`UI/DCCHUD_Quests.inl`, page 14): the arena's status lines, Hiss's Fame bar, bounties with CLAIM
+  (`Server_ClaimBounty`; rewards are gold), skins to earn, the Supercan challenge. Red dot = unclaimed bounties.
+- **Twinkles** (`UI/DCCHUD_Twinkles.inl`): herbs (`ADCCArcadeClimb::GetUnpickedHerbs`), gear on the ground, unlooted supply
+  chests, loot containers with loot, bodies with loot; within 30 m and in front of the camera; gathered twice a second.
+- **Belt drag** (Inventory page, `SDCCBeltCell`/`FDCCBeltDrag` in `DCCCharacterSheetWidget.cpp`): pins are `Key|Slot` in
+  `UDCCSkillComponent::BeltPins`; key from `ADCCCharacterBase::BeltPinKey` (a skill id, or `#Kind[:Item]`); slot -1 = off the
+  belt, 0 = unpin. `Server_SetBeltKey`. The nine slots wrap onto two rows when the panel is narrow.
+- **The Supercan** (`Arcade/DCCSupercanFight`): profile `Supercan.Earned` shows the can; E opens the fight; players floored at
+  1 HP; win at his 1 HP: Vaughn gets the skin, everyone sees `Movies/Cutscenes/SupercanWin.mp4` (`Client_PlayMovie`), 150 gold.
+- **Cape:** `Tools/make_cape_material.py` (commandlet) makes `M_GLTF_DCC_Cape` (World Position Offset from PreSkinnedPosition,
+  masked to the hem behind the body) and re-parents the Supercan's material instance. Re-run after re-importing him.
+- **Heal delay** 5 s since last hurt (`UDCCRuleset::GetRegenDelaySeconds`). **Fame** from boombox music and sprays nearby,
+  emotes on a cooldown, a boss emote resets it (`DCCAudience`).
+- **The molten roar tore his chest** (filmed in slow motion from several angles with bloom off: his face sits low in the
+  chest, so the spine bend and the thrown-back head stretched it open; Blender `pose_check.py` on `SK_Molten.fbx` showed the
+  same). Molten now rears and twists from the **Hips** with the UpLegs turned back (feet stay down), the spine and head barely
+  bend; the overhead throw takes 1/5 at the shoulder and goes to ~120 deg, not 150. The amethyst form is unchanged.
+- Dev: `DCC.GrantSkin <Id> [wear] [delay]`, `DCC.Supercan earn|start|win [delay]`, `DCC.Film [off] [delay]` (unkillable crawler,
+  trailer HUD). For boss filming: `r.BloomQuality 0`, `DCC.Slomo`, `DCC.LookAt DCCEnemyCharacter_Resinator <dist> <angle> <height>`.
+- Not done: the loot wishlist awaits approval. (#8 and #26 were done later the same day; see below.)
+- **The Training Grounds video** (`Arcade/DCCTrainingTrailer`, `DCC.TrainingTrailer [capture <dir> | <start s>]` in the Safe
+  Room): Hiss walks from his desk into the hall and narrates the range (Neon Mile and Ore Vein numbers), the wall race, three
+  Scotts in the pit, and CJ in Boythrob on the obstacle run with the boombox. Stand-ins only, nothing saved. Render with
+  `python Tools/make_trailer.py --training` (voice from `Tools/make_training_trailer_vo.py`, beat from the Boythrob song,
+  ends on the title card and the Supercan warning). A dealer that is not a player can wear a damage skin through
+  `ADCCFloatingText::ForcedSkins`; trailer mode now draws picture-skin numbers too.
+- **#8, the hidden boss** (Zoe: "hidden in any part of the far mountains ... hidden but findable if they explored", and "the
+  original version of the resinator that you had made, before he had his new models. He was like a handsome golem"):
+  `Arcade/DCCMountainGrotto.cpp`. A rocky outcrop with a cave mouth at the foot of the west range (local -17000, 1800),
+  straight behind the peak from Fort Tiner, so it is never in view from the town or the trail. Inside: a short tunnel and
+  "THE PILOT" set (dark set resin with a glowing seam, studio benches, two set lights, white key lights). The Resinator as
+  first cast, `ADCCEnemyCharacter_PilotResinator`: `ADCCEnemyCharacter_RedGolem` with `bClassicBody` (the 2026-11-29 shapes
+  body at 2.4x with the hard hat and platinum, never the Meshy or rigged models, his old amethyst-phase theme within 30 m),
+  fighting as a golem (wanders a little, heavy swing, thrown rock) plus his old hum, run by `TickGrottoHum`: warning, then a
+  ring that hurts 3% a half second, cracked by taking 12% of his health during it. He wakes the first time a crawler is 7 m
+  into the tunnel (Hiss announces it); 1500 + 450 per player hit points; the boss panel shows only to those inside
+  (`InGrotto`). Beat him: 500 gold and a Gold loot box for everyone standing within 60 m, and Scott's Lava skin. Once per
+  run. Dev: `DCC.Mountain grottokill`. The Center's golem lists skip him (`bClassicBody`). Tested: wakes, panel, hum bar,
+  payout, pictures. (A first cut used Lord Voldemortgage; Zoe meant this one.)
+- **#26:** the two STAIRS DOWN boards over the hatch in the middle of the Resinator's cavern are gone.
+
+### 2026-12-07: the 32-item fix list (Zoe, the night of the 6th), logged after the fact
+Built, tested and pushed in build 2026-12-07.1053 but not logged at the time; this is the record. Patch notes: `2026-12-07d`.
+- **Menus:** Esc menu (`UI/DCCPauseMenuWidget`, "BREAK ROOM": Resume, Character Sheet, Settings, Patch Notes, Leave, Close Game; only
+  when nothing else is open). Friendly-fire prompt: X, Esc and "don't ask again" fixed. Achievements: waiting rewards clickable, show
+  their pay, claim summary. Fort Tiner's counter: TROPHIES + TRADING POST tabs, gold only, trophy blanks with hints; Cillinan's SELL
+  tab (equipped gear can't be sold); trade GIVE button (`DCCPlayerTradeComponent` "give").
+- **Combat:** damage waits for the clip's strike (timing table in `DCCAttackStyle`, `LandAttack`); power attack (hold, charge meter,
+  `Server_PowerAttack`); shield block (`bIsBlocking`, hold RMB with a shield, 0.45 speed, no swings). Sprint is a toggle. Camera rises
+  over the head when squeezed by a wall.
+- **Mountain:** loading card before the intro (ready handshake); Hiss's nods damped, camera glances (shared helper, intro + Safe Room);
+  the studio set hidden outside the intro (it was the "floating object"); far ranges' sky streaks; lava sides wear the glowing texture;
+  quest banner below the eruption alert; `DCC.MineExposure` 0.4 (caves dark again); mine pickaxe leans on the wall; cage-stop queue
+  (one circle per rival, persuade or 250 gold for the front of the line, sign on the gate, numbered cage spots); Fort Tiner torch rack
+  (one sign, small flame), dirt paths, NPC overhead text = name only.
+- **Watchtowers:** #3 asked for them "just outside of the camp"; the first pass pulled them inside. Fixed 2026-12-07 (afternoon):
+  outside the side walls by the front corners, clear of the footpaths.
+- **Meadow and #7** (`Arcade/DCCMountainMeadow.cpp`): KiteDemo grass/flowers, a river, Wild Sage herbs, wildlife, Wren the herb
+  gatherer; after the eruption the lava floods the town. **Secret, keep out of patch notes:** Old Gus's evacuation quest (ask him why
+  not leave, then persuade Dusty, Ma Ore and Bea; paid only to crawlers standing at the end; achievement `GetOutOfDodge`).
+- **Safe Room:** portal jump-in (run into the ring; secret achievement "Cannonball!"); Unboxing Stage (`DCCUnboxingStage`, south-west,
+  achievement `LiveUnboxing`); boombox plays your own MP3 (`Arcade/DCCBoombox`, 6 MB, chunked like sprays, CHANGE SONG at the counter,
+  the generated Boombox model). Training Grounds round two: longer run, SHUTTLE RUN, LONG JUMP, ringable bell, pit meter EASY-NIGHTMARE.
+- **Loot:** boons out of boxes, potions and torches in. New items wait on `Docs/loot-wishlist-2026-12-07.md`.
+- **Spoilers (Zoe, 2026-12-07):** the Supercan and the hidden boss are surprises. The Discord post for build 2026-12-07.1053 gave them
+  away, so the patch notes were trimmed and the SKINS hints for Lava Scott and Supercan Vaughn made vague (`DCCCosmetics::Skins`).
+  Keep secrets out of patch notes and push with `-NoAnnounce` when a build only carries them.
+
+### 2026-12-07 (evening): the load crash hotfix, and Zoe's next round of fixes
+- **Pushed as build 2026-12-07.1454 (patch notes `2026-12-07e`, announced):** the packaged game crashed ~2 s after the main menu.
+  `UDCCWalletComponent`'s counter-piece timer called `ClearTimer` on itself inside its own lambda, which destroyed the lambda's
+  captures mid-call. Copy `this` to a local before clearing (the same gotcha CLAUDE.md lists under DCCSets). Also in that build:
+  the slide no longer stacks speed when Ctrl is tapped mid-slide (`CanStartSlide`, a server check, a 1500 cap).
+- **`Tools/publish_itch.ps1` posts to Discord only once `butler status` shows the new stamp live** (polls 30 s, up to 45 min).
+- **Not built yet when logged (the dev game was open):**
+  - Switching crawlers on the main menu loads the new crawler's save, so they stop wearing the last one's gear (`DCCSession::SwitchCrawler`,
+    `DCCSave::HasSave`; no save = no load, so the old gear is never written into the new crawler's save).
+  - The CRAWLERS tab draws the party's new bodies (`CrawlerMeshes`), not the old ones.
+  - The Safe Room's blank sign by the casino was the Supercan pedestal's board: `ADCCSupercanFight::Build` now hides everything it
+    built (`LocalMark`), not just the text. The cage stop's sign on the Mountain is gone.
+  - Casino ceiling lamps and the chase lights cast no shadows. The friendly-fire X works (its hit box shared a name with NO, and AHUD
+    drops a duplicate name).
+  - Health bars need a line of sight; hit and character sounds fade with distance (`DCCSynth::Falloff(400, 2800)`).
+  - A threaded loading screen (`UI/DCCLoadingScreen`, MoviePlayer) covers an arena's one-frame build (the Mountain's was ~19 s of black).
+    Needs a packaged test: it does nothing in the editor.
+  - The Mountain round no longer ends while a crawler waits near the center stairs plate (`bJunctionHolds`, up to 90 s).
+  - The torch's inventory icon re-rendered from the wall torch. Supercan skin: Physical resistance only (plus Bludgeoning and Piercing).
+    The slide's scuff stops when the slide ends and is quieter. Dev panel, Hidden: three Supercan buttons (earn, start, boss to 1 HP).
+  - **"Drop here" on every bag item** (Tab inventory page and the canvas list): `ADCCCharacterBase::DCCDropItem(Index, ItemId)` ->
+    `Server_DropInventoryItem`, which re-finds the item by id if the list moved, and sets it down in front of the feet.
+- **The boombox is a worn trinket now** (Zoe: "I'd like if it was just a wearable item like before. In the trinket slot"). Buying it
+  puts the `Boombox` trinket in the bag (owners from before get one by themselves, `DCCBoombox::TickWorn` -> `ServerUse`); worn, an
+  invisible `ADCCBoombox` speaker rides on the back and loops the song, and the belt slot switches the music off and on. **Why
+  nobody ever heard a song:** this engine's WmfMedia plug-in has no `mp3` in its list, so the media player refused every song
+  ("none of the enabled media player plug-ins support it"). The song is now decoded by Windows Media Foundation itself
+  (`DCCBoombox::DecodeSong`, `mfplat`/`mfreadwrite`) and played as a looping procedural wave. The worn model is the Boythrob
+  boombox, drawn about 40 cm across on `spine_03Socket` (`UDCCEquipmentComponent`, like the torch); the bench's old Boombox grip
+  (made for the kitchen prop) was removed so the bench can be used on the new one. `DCC.MakeItemIcons` draws `Boombox.png` from
+  the same model.
+- **The cage line, crawlers included** (Zoe: numbers "as they cross the threshold 1-6", and NPCs must cross it too). A painted line
+  across each stop's landing, `CageQueueDepth` (945 cm) out from the cage, behind every circle and every rival's standing spot.
+  Over it you take the next number (`ADCCCharacterBase::LinePlace`, replicated, drawn as "3. Scott" on the nameplate); stepping
+  back out, boarding or dying gives it up. The crew takes the circles of their own numbers and does not board while a crawler ahead
+  of them has not (`CrawlerAheadInQueue`); talking to them when you are already ahead just says so. Your OWN nameplate is hidden
+  (it would sit in front of the camera), so Zoe never saw her number: now `RefreshNameplate` shows the local player's plate while
+  they hold a place, as just the number, gold and twice the size. `[DCC Mine] ... leaves the ... line (...)` logs why a crawler
+  lost their place. Tested: player 1, crew 2-3, nobody dropped.
+- **The party wore their OLD bodies in the game** (Zoe, of Scott on the main menu: "There's no way this is the new model right?").
+  `BP_ThirdPersonCharacter` had saved its own `CrawlerMeshes` from before the new bodies, and a Blueprint's saved value beats the
+  C++ default; only CJ's entry was untouched, and summoned allies set their own meshes, which is why they looked right. Rewriting
+  the table in `PostInitProperties` did NOT work (a Blueprint component's values are copied in after it); `AddPartyLooks` now runs
+  in `BeginPlay` and right before `ApplyCrawlerLook` picks a body. Verified on the main menu: Scott and Vaughn wear `SK_*_New`.
+  **Lesson:** to make code beat a Blueprint's saved component value, write it at use time, not in a constructor or PostInitProperties.
+- **Boombox verified:** the song decodes (Media Foundation) and plays; a new boombox starts within ~5 s of being worn.
+- **Waiting on Zoe:** whether to re-import Scott and Vaughn at ~200k triangles (probably moot: the bodies were never the new ones).

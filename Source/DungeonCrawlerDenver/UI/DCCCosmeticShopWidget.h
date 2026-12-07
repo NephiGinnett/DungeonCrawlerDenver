@@ -20,12 +20,23 @@ class DUNGEONCRAWLERDENVER_API UDCCCosmeticShopWidget : public UUserWidget
 public:
 	TFunction<void()> OnCloseRequested;
 
-	/** 0 PRIZES, 1 TROPHIES, 2 CHOP SHOP, 3 OUTFITTERS, 4 TRADING POST, 5 BOUNTIES. Set before it is shown; the tab buttons change it. */
+	/** 0 PRIZES, 1 TROPHIES, 2 CHOP SHOP, 3 OUTFITTERS, 4 TRADING POST, 5 ACHIEVEMENTS, 6 SELL. The tab buttons change it. */
 	int32 Tab = 0;
+
+	/** The tab it was opened on. Which tabs show depends on where you are (2026-12-06, Zoe: at Fort Tiner it is only
+	 *  TROPHIES and TRADING POST; Dead Air's outfitters keep OUTFITTERS; the Safe Room has the rest). */
+	int32 OpenedWith = 0;
+
+	/** Set the tab to open on, corrected for where you are. Call before it is shown. */
+	void OpenOn(int32 InTab);
 
 	/** What the right-hand panel shows: the tile under the mouse, else the one last clicked on each tab. */
 	FName HoverId;
-	FName SelectedId[6];
+	FName SelectedId[7];
+
+	/** SELL asks twice for anything rare or expensive: the first click arms that row for a few seconds. */
+	int32 SellArmedIndex = INDEX_NONE;
+	double SellArmedAt = 0.0;
 
 	/** CLEAR ALL SPRAYS asks twice: the first click arms it for a few seconds. */
 	double ClearArmedAt = 0.0;

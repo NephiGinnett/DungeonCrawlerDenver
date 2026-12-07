@@ -192,7 +192,13 @@ void ADCCHUD::DrawBossBattle()
 	const float Ui = FMath::Max(UiScale, 0.01f);
 	const float W = Canvas->SizeX, H = Canvas->SizeY;
 	const float T = FMath::Clamp(float(Now - BossPanelAt) / 0.35f, 0.0f, 1.0f);
-	const float Alpha = 1.0f - FMath::Pow(1.0f - T, 3.0f);
+	// It steps back when nothing is happening (2026-12-04, Zoe: "it's also just way too much ... the health bar and weaknesses are
+	// okay if they fade out a bit"): full strength for a few seconds after a hit or while the boss is casting, then about half.
+	const double LastBusy = FMath::Max(BossFlashAt, BossPanelAt);
+	const float Quiet = P.CastFraction >= 0.0f ? 0.0f : FMath::Clamp(float(Now - LastBusy - 3.0) / 1.5f, 0.0f, 1.0f);
+	const float Alpha = (1.0f - FMath::Pow(1.0f - T, 3.0f)) * FMath::Lerp(1.0f, 0.5f, Quiet);
+	// The weakness chips have said their piece after the first few seconds: they fade further, and come back on a hit.
+	const float ChipFade = FMath::Lerp(1.0f, 0.45f, FMath::Clamp(float(Now - BossPanelAt - 6.0) / 2.0f, 0.0f, 1.0f) * Quiet);
 
 	const FSlateFontInfo NameFont = DCCLook::Head(15.0f);
 	const FSlateFontInfo SmallCaps = DCCLook::Caps(8.0f);
@@ -401,8 +407,8 @@ void ADCCHUD::DrawBossBattle()
 		{
 			const int32 R = RowOf[i];
 			const float PxX = PX + Pad + RowX[R], PyY = RowsTop + R * RowH;
-			DrawStyledRect(WithA(Pills[i].Colour, 0.16f * Alpha), PxX, PyY, Pills[i].Wd, 17.0f, 8.5f, WithA(Pills[i].Colour, 0.6f * Alpha));
-			Say(Pills[i].Text, SmallCaps, Pills[i].Colour, PxX + 8.0f, PyY + 4.0f);
+			DrawStyledRect(WithA(Pills[i].Colour, 0.16f * Alpha * ChipFade), PxX, PyY, Pills[i].Wd, 17.0f, 8.5f, WithA(Pills[i].Colour, 0.6f * Alpha * ChipFade));
+			Say(Pills[i].Text, SmallCaps, WithA(Pills[i].Colour, ChipFade), PxX + 8.0f, PyY + 4.0f);
 			RowX[R] += Pills[i].Wd + 5.0f;
 		}
 	}

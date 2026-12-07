@@ -127,7 +127,7 @@ namespace DCCIntegrity
 		{
 			const int32 Fine = FMath::Max(1, Tickets / 10);
 			DCCProfile::AddTickets(Key, -Fine);
-			Line = FString::Printf(TEXT("INTEGRITY NOTICE. %s was caught %s. The audience is thrilled. The house fined %d tickets. That was the warning."),
+			Line = FString::Printf(TEXT("INTEGRITY NOTICE. %s was caught %s. The audience is thrilled. The house fined %d gold. That was the warning."),
 				*Key, *Reason, Fine);
 		}
 		else if (Strike == 2)
@@ -135,7 +135,7 @@ namespace DCCIntegrity
 			const int32 Fine = FMath::Max(1, Tickets / 4);
 			DCCProfile::AddTickets(Key, -Fine);
 			Garnish().Add(Key, FPlatformTime::Seconds() + 300.0);
-			Line = FString::Printf(TEXT("SECOND STRIKE. %s was caught %s, again. Fined %d tickets, and every ticket they win for five minutes goes to the house."),
+			Line = FString::Printf(TEXT("SECOND STRIKE. %s was caught %s, again. Fined %d gold, and all the gold they win for five minutes goes to the house."),
 				*Key, *Reason, Fine);
 		}
 		else
@@ -143,7 +143,7 @@ namespace DCCIntegrity
 			const int32 Fine = Tickets / 2;
 			DCCProfile::AddTickets(Key, -Fine);
 			Garnish().Add(Key, FPlatformTime::Seconds() + 600.0);
-			Line = FString::Printf(TEXT("FULL AUDIT. %s was caught %s. Strike %d. Half their tickets (%d) are gone, ten minutes of winnings are garnished, and the nameplate says CHEATER now. It is also open season: every other crawler can hit %s until they leave, and %s cannot hit back."),
+			Line = FString::Printf(TEXT("FULL AUDIT. %s was caught %s. Strike %d. Half their gold (%d) is gone, ten minutes of winnings are garnished, and the nameplate says CHEATER now. It is also open season: every other crawler can hit %s until they leave, and %s cannot hit back."),
 				*Key, *Reason, Strike, Fine, *Key, *Key);
 		}
 		SyncTickets(Who, Key);
@@ -281,9 +281,9 @@ namespace DCCIntegrity
 			SyncTickets(Found, Key);
 			DCCSave::Save(Found);
 		}
-		OutReport = FString::Printf(TEXT("%s audited: %d tickets to 10%s."), *Key, Was,
-			Found ? TEXT(", level 1, every score 2, no gold") : TEXT(" (not here, so only the tickets)"));
-		Say(World, FString::Printf(TEXT("THE AUDIT. Management has gone through %s's books line by line. Level one. Every score a two. Pockets empty. Ten tickets, for the bus."),
+		OutReport = FString::Printf(TEXT("%s audited: %d gold to 10%s."), *Key, Was,
+			Found ? TEXT(", level 1, every score 2, no gold") : TEXT(" (not here, so only the gold)"));
+		Say(World, FString::Printf(TEXT("THE AUDIT. Management has gone through %s's books line by line. Level one. Every score a two. Pockets empty. Ten gold, for the bus."),
 			*Key));
 		return true;
 	}

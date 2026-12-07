@@ -2,10 +2,11 @@
 // The game's fallback when that file is missing. Edit the JSON (or use the Voice Studio), not this.
 
 static const FFortTinerSpeaker GFortTinerSpeakers[] = {
-	{ TEXT("Dusty"), TEXT("Sheriff Dusty"), TEXT("Manny"), TEXT("TenGallon") },
-	{ TEXT("MaOre"), TEXT("Ma Ore"), TEXT("Quinn"), TEXT("MinersHelmet") },
-	{ TEXT("Gus"), TEXT("Old Gus"), TEXT("Manny"), TEXT("MinersHelmet") },
-	{ TEXT("Bea"), TEXT("Banjo Bea"), TEXT("Quinn"), TEXT("TenGallon") },
+	{ TEXT("Dusty"), TEXT("Sheriff Dusty"), TEXT("/Game/DCC/Characters/Townsfolk/Dusty/SK_Town_600.SK_Town_600"), TEXT("TenGallon") },
+	{ TEXT("MaOre"), TEXT("Ma Ore"), TEXT("/Game/DCC/Characters/Townsfolk/MaOre/SK_Town_601.SK_Town_601"), TEXT("MinersHelmet") },
+	{ TEXT("Gus"), TEXT("Old Gus"), TEXT("/Game/DCC/Characters/Townsfolk/Gus/SK_Town_602.SK_Town_602"), TEXT("MinersHelmet") },
+	{ TEXT("Bea"), TEXT("Banjo Bea"), TEXT("/Game/DCC/Characters/Townsfolk/Bea/SK_Town_603.SK_Town_603"), TEXT("TenGallon") },
+	{ TEXT("Wren"), TEXT("Wren the Forager"), TEXT("/Game/DCC/Characters/Townsfolk/Merchant/SK_Town_604.SK_Town_604"), TEXT("") },
 };
 
 static const FFortTinerLine GFortTinerLines[] = {
@@ -16,10 +17,10 @@ static const FFortTinerLine GFortTinerLines[] = {
 	{ TEXT("Dusty"), TEXT("FT_Dusty_05"), TEXT("Been seein' little metal bugs over the ridge. Corpo drones. They ain't here for the goat.") },
 	{ TEXT("Dusty"), TEXT("FT_Dusty_06"), TEXT("They keep circlin' the peak. You get up there and tell me what they're lookin' at. That's the job.") },
 	{ TEXT("Dusty"), TEXT("FT_Dusty_Summit_01"), TEXT("Gus come off the slope white as a sheet. Says Vaughn found a shaft the company already knew about. That's why the drones came.") },
-	{ TEXT("MaOre"), TEXT("FT_MaOre_01"), TEXT("Prize counter's back in the Safe Room, sugar. Win yourself some tickets up that rock and go treat yourself.") },
+	{ TEXT("MaOre"), TEXT("FT_MaOre_01"), TEXT("Prize counter's back in the Safe Room, sugar. Win yourself some gold up that rock and go treat yourself.") },
 	{ TEXT("MaOre"), TEXT("FT_MaOre_02"), TEXT("That helmet? Lamp works fine. Battery don't. We're workin' on it. We've been workin' on it since eighteen fifty-nine.") },
 	{ TEXT("MaOre"), TEXT("FT_MaOre_03"), TEXT("My late husband went down a mineshaft lookin' for silver. Found the System instead. Now he's a floor boss. We still write.") },
-	{ TEXT("MaOre"), TEXT("FT_MaOre_04"), TEXT("Every inch you climb earns you points. Get to the top with everybody and the whole crew gets a bonus. Teamwork, darlin'.") },
+	{ TEXT("MaOre"), TEXT("FT_MaOre_04"), TEXT("Every inch you climb earns you gold. Get to the top with everybody and the whole crew gets a bonus. Teamwork, darlin'.") },
 	{ TEXT("MaOre"), TEXT("FT_MaOre_05"), TEXT("Those drones hover like they're takin' inventory. I don't like bein' counted.") },
 	{ TEXT("MaOre"), TEXT("FT_MaOre_06"), TEXT("Climb it, sugar. If the company wants the mountain, I want our eyes on the top before theirs.") },
 	{ TEXT("MaOre"), TEXT("FT_MaOre_Summit_01"), TEXT("The beam over that hole has my husband's mark on it. Vaughn read it out loud and the lamp went blue. Don't go in alone.") },
@@ -33,8 +34,14 @@ static const FFortTinerLine GFortTinerLines[] = {
 	{ TEXT("Bea"), TEXT("FT_Bea_01"), TEXT("Equip your Climbin', then hold the left mouse to haul yourself up. Let go and you drop, so only let go over a ledge, hon.") },
 	{ TEXT("Bea"), TEXT("FT_Bea_02"), TEXT("Climbin' burns stamina. When your arms start singin', find a ledge and let 'em rest a spell.") },
 	{ TEXT("Bea"), TEXT("FT_Bea_03"), TEXT("I wrote a song about the last fella who skipped the ledges. It's a short song. Real short.") },
-	{ TEXT("Bea"), TEXT("FT_Bea_04"), TEXT("Beat the clock to the summit and there's extra tickets in it for ya. Daylight's wastin', crawler!") },
+	{ TEXT("Bea"), TEXT("FT_Bea_04"), TEXT("Beat the clock to the summit and there's extra gold in it for ya. Daylight's wastin', crawler!") },
 	{ TEXT("Bea"), TEXT("FT_Bea_05"), TEXT("I tried to write the drones a song. They didn't clap. Rude little machines.") },
 	{ TEXT("Bea"), TEXT("FT_Bea_06"), TEXT("Sheriff wants a lookout on the peak. That's you, hon. Hold on tight and go see.") },
 	{ TEXT("Bea"), TEXT("FT_Bea_Summit_01"), TEXT("I'm writin' it into the song so it's on the record. Vaughn found the Lucky Tuesday under the pasture. The drones were just the ushers.") },
+	{ TEXT("Wren"), TEXT("FT_Wren_01"), TEXT("Mind the purple flowers by the water. Wild sage grows under them. Chew a leaf and the cuts close up.") },
+	{ TEXT("Wren"), TEXT("FT_Wren_02"), TEXT("Herbs are free out here. Which, on this show, makes them the most suspicious thing on the mountain.") },
+	{ TEXT("Wren"), TEXT("FT_Wren_03"), TEXT("River's been running warm. Fish floating belly-up. Nobody upstairs seems worried.") },
+	{ TEXT("Wren"), TEXT("FT_Wren_04"), TEXT("Snakes in the long grass. They don't want you. They want the shade you're standing in.") },
+	{ TEXT("Wren"), TEXT("FT_Wren_05"), TEXT("Gus says the mountain's grumbling. Gus also says the goat can read. Half the time I believe him.") },
+	{ TEXT("Wren"), TEXT("FT_Wren_06"), TEXT("If the sky goes red, run east. Past the fort. Don't stop for the flowers.") },
 };

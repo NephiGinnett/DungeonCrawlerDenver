@@ -146,7 +146,7 @@ namespace
 
 	const FMilestone Milestones[] = {
 		{ 1, TEXT("BRONZE BOX"), TEXT(""), FLinearColor(0.95f, 0.55f, 0.28f) },
-		{ 3, TEXT("SILVER BOX"), TEXT("+50 tickets"), FLinearColor(0.82f, 0.88f, 1.0f) },
+		{ 3, TEXT("SILVER BOX"), TEXT("+50 gold"), FLinearColor(0.82f, 0.88f, 1.0f) },
 		{ 6, TEXT("GOLD BOX"), TEXT("+ the OPEN MIC title"), FLinearColor(1.0f, 0.8f, 0.3f) },
 	};
 	constexpr int32 MaxLines = 6;

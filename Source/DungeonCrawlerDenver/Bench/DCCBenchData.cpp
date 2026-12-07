@@ -761,6 +761,10 @@ namespace DCCBench
 		const FVector Right = FVector::CrossProduct(Up, Forward);
 		const FQuat Facing = FRotationMatrix::MakeFromXZ(Right, Up).ToQuat();
 		USkeletalMeshSocket* Sock = NewObject<USkeletalMeshSocket>(Mesh);
+		// A socket made at runtime on a mesh asset must be rooted (2026-12-04 crash, Scott and Kyle, loading and on the pose
+		// bench): a packaged game loads some meshes into the never-collected "disregard for GC" pool, and the engine stops
+		// the game if one of those points at an object that is not in the root set.
+		Sock->AddToRoot();
 		Sock->SocketName = WraithEyesSocket;
 		Sock->BoneName = Ref.GetBoneName(Head);
 		Sock->RelativeLocation = HeadCS.InverseTransformPositionNoScale(HeadCS.GetLocation() + Forward * 12.0 + Up * 11.0);

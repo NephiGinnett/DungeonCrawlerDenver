@@ -1279,7 +1279,7 @@ void ADCCArcadeSiege::EndRound()
 		{
 			DCCArcade::CompleteSeriesQuest(State, TEXT("Siege"), DCCArcade::SeriesQuestXp());
 		}
-		StatusLines.Add(FString::Printf(TEXT("%s  %d kills  %d tickets  salvage %d"),
+		StatusLines.Add(FString::Printf(TEXT("%s  %d kills  %d gold  salvage %d"),
 			*State->GetPlayerName(), Score.Kills, Score.Tickets + Bonus, Score.Salvage));
 	}
 	if (Scores.Num() == 0)

@@ -5,8 +5,13 @@
 //   DCC.SkillTick <Skill> [delay]   one practice tick on a skill of the local crawler (grants it if unknown)
 //   DCC.Scrap <amount> [delay]      give the local player scrap
 
+#include "Session/DCCCrashReport.h"
+#include "Arcade/DCCBoombox.h"
 #include "Session/DCCOnline.h"
 #include "Session/DCCSession.h"
+#include "Session/DCCHold.h"
+#include "UI/DCCFloatingText.h"
+#include "GameFramework/WorldSettings.h"
 #include "Engine/SkeletalMesh.h"
 #include "Components/PointLightComponent.h"
 #include "Engine/PointLight.h"
@@ -20,6 +25,7 @@
 #include "Arcade/DCCRiftLane.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "Arcade/DCCCosmetics.h"
+#include "Arcade/DCCSupercanFight.h"
 #include "Arcade/DCCSummons.h"
 #include "Characters/DCCEnemyCharacter_Resinator.h"
 #include "Bench/DCCGearBenchWidget.h"
@@ -31,6 +37,7 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Containers/Ticker.h"
+#include "Animation/AnimSingleNodeInstance.h"
 #include "UnrealClient.h"
 #include "Arcade/DCCZophie.h"
 #include "Arcade/DCCRiftDuel.h"
@@ -54,7 +61,12 @@
 #include "Arcade/DCCArcadeHaunt.h"
 #include "Items/DCCPickupVariants.h"
 #include "Camera/CameraActor.h"
+#include "Camera/CameraComponent.h"
+#include "Characters/DCCRetargetFix.h"
+#include "Animation/AnimSequence.h"
+#include "Materials/MaterialInstance.h"
 #include "EngineUtils.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Characters/DCCEnemyCharacter.h"
 #include "Characters/DCCAllyCharacters.h"
 #include "Characters/DCCRivalLook.h"
@@ -73,6 +85,9 @@
 #include "UI/DCCChatTypes.h"
 #include "UI/DCCLook.h"
 #include "UI/DCCEventPanelWidget.h"
+#include "Engine/StaticMeshActor.h"
+#include "Components/StaticMeshComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 
 namespace
 {
@@ -103,6 +118,134 @@ namespace
 		return Cast<ADCCCharacterBase>(Pawn);
 	}
 }
+
+// DCC.Probe <x 0-1> <y 0-1> [delay]: (dev, 2026-12-06) what is drawn under a point of the screen, collision or not. Every
+// visible primitive whose bounds the view ray passes through is logged, nearest first, with its actor, class, mesh and
+// place. For "what is that thing floating over there" without guessing from a screenshot.
+static FAutoConsoleCommandWithWorldAndArgs GDevProbe(TEXT("DCC.Probe"),
+	TEXT("DCC.Probe <x 0-1> <y 0-1> [delay]: (dev) log what is drawn under a point of the screen."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float SX = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.5f;
+		const float SY = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.5f;
+		After(World, Args.Num() > 2 ? FCString::Atof(*Args[2]) : 0.0f, [SX, SY](UWorld* W)
+		{
+			APlayerController* PC = W->GetFirstPlayerController();
+			int32 VX = 0, VY = 0;
+			if (!PC)
+			{
+				return;
+			}
+			PC->GetViewportSize(VX, VY);
+			FVector From, Dir;
+			if (!PC->DeprojectScreenPositionToWorld(SX * VX, SY * VY, From, Dir))
+			{
+				return;
+			}
+			struct FHit { float Dist; FString Line; };
+			TArray<FHit> Hits;
+			for (TActorIterator<AActor> It(W); It; ++It)
+			{
+				TInlineComponentArray<UPrimitiveComponent*> Prims(*It);
+				for (UPrimitiveComponent* Prim : Prims)
+				{
+					if (!Prim || !Prim->IsRegistered() || !Prim->IsVisible() || Prim->bHiddenInGame || It->IsHidden())
+					{
+						continue;
+					}
+					const FBox Box = Prim->Bounds.GetBox();
+					if (Box.GetExtent().GetMax() > 20000.0f)
+					{
+						continue; // skies and the ground
+					}
+					FVector HitAt;
+					FVector Normal;
+					float Time = 0.0f;
+					if (!FMath::LineExtentBoxIntersection(Box, From, From + Dir * 200000.0f, FVector::ZeroVector, HitAt, Normal, Time))
+					{
+						continue;
+					}
+					FString Mesh;
+					if (const UStaticMeshComponent* SM = Cast<UStaticMeshComponent>(Prim))
+					{
+						Mesh = SM->GetStaticMesh() ? SM->GetStaticMesh()->GetPathName() : TEXT("none");
+					}
+					Hits.Add({ float(FVector::Dist(From, HitAt)), FString::Printf(TEXT("%s (%s) %s [%s] at %s size %s"), *It->GetActorNameOrLabel(),
+						*It->GetClass()->GetName(), *Prim->GetName(), *Mesh, *Box.GetCenter().ToCompactString(), *(Box.GetSize()).ToCompactString()) });
+				}
+			}
+			Hits.Sort([](const FHit& A, const FHit& B) { return A.Dist < B.Dist; });
+			UE_LOG(LogTemp, Display, TEXT("[DCC Probe] from %s dir %s: %d things"), *From.ToCompactString(), *Dir.ToCompactString(), Hits.Num());
+			for (int32 i = 0; i < FMath::Min(Hits.Num(), 12); ++i)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[DCC Probe]   %.0f cm: %s"), Hits[i].Dist, *Hits[i].Line);
+			}
+		});
+	}));
+
+// DCC.Floaters [delay]: (dev, 2026-12-06) everything drawn with nothing under it: a trace straight down from the bottom of
+// each visible thing finds no ground within 8 m. Highest first. Birds and fireworks belong there; a stray slab does not.
+static FAutoConsoleCommandWithWorldAndArgs GDevFloaters(TEXT("DCC.Floaters"),
+	TEXT("DCC.Floaters [min distance from the arena, cm] [delay]: (dev) log everything drawn with no ground under it."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float MinOut = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [MinOut](UWorld* W)
+		{
+			FVector Origin = FVector::ZeroVector;
+			for (TActorIterator<ADCCArcadeArena> Arena(W); Arena; ++Arena)
+			{
+				Origin = Arena->GetActorLocation();
+				break;
+			}
+			struct FFloat { float Z; FString Line; };
+			TArray<FFloat> Out;
+			for (TActorIterator<AActor> It(W); It; ++It)
+			{
+				if (It->IsHidden())
+				{
+					continue;
+				}
+				TInlineComponentArray<UPrimitiveComponent*> Prims(*It);
+				for (UPrimitiveComponent* Prim : Prims)
+				{
+					if (!Prim || !Prim->IsRegistered() || !Prim->IsVisible() || Prim->bHiddenInGame)
+					{
+						continue;
+					}
+					const FBox Box = Prim->Bounds.GetBox();
+					if (Box.GetExtent().GetMax() > 20000.0f || Box.GetExtent().GetMax() < 10.0f)
+					{
+						continue;
+					}
+					if (FVector::Dist2D(Box.GetCenter(), Origin) < MinOut)
+					{
+						continue;
+					}
+					const FVector Bottom(Box.GetCenter().X, Box.GetCenter().Y, Box.Min.Z);
+					FCollisionQueryParams Params(TEXT("DCCFloaters"), false, *It);
+					FHitResult Hit;
+					if (W->LineTraceSingleByChannel(Hit, Bottom + FVector(0, 0, 5), Bottom - FVector(0, 0, 800), ECC_Visibility, Params))
+					{
+						continue;
+					}
+					FString Mesh;
+					if (const UStaticMeshComponent* SM = Cast<UStaticMeshComponent>(Prim))
+					{
+						Mesh = SM->GetStaticMesh() ? SM->GetStaticMesh()->GetName() : TEXT("none");
+					}
+					Out.Add({ float(Box.GetCenter().Z), FString::Printf(TEXT("%s (%s) %s [%s] at %s size %s"), *It->GetActorNameOrLabel(), *It->GetClass()->GetName(),
+						*Prim->GetName(), *Mesh, *Box.GetCenter().ToCompactString(), *Box.GetSize().ToCompactString()) });
+				}
+			}
+			Out.Sort([](const FFloat& A, const FFloat& B) { return A.Z > B.Z; });
+			UE_LOG(LogTemp, Display, TEXT("[DCC Floaters] %d things with no ground under them"), Out.Num());
+			for (int32 i = 0; i < FMath::Min(Out.Num(), 150); ++i)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[DCC Floaters]   %s"), *Out[i].Line);
+			}
+		});
+	}));
 
 static FAutoConsoleCommandWithWorldAndArgs GDevFloorAwards(TEXT("DCC.FloorAwards"),
 	TEXT("DCC.FloorAwards [fake] [delay]: (dev) hand out Floor One's superlative achievements now. 'fake' gives you a score first."),
@@ -269,6 +412,56 @@ static FAutoConsoleCommandWithWorldAndArgs GDevRecord(TEXT("DCC.Record"),
 		UE_LOG(LogTemp, Display, TEXT("[DCC Record] recording %d frames to %s"), Frames, *Dir);
 	}));
 
+// DCC.Boombox <song file> [delay]: (dev) own a boombox and take this song; the belt then puts it on (2026-12-07).
+static FAutoConsoleCommandWithWorldAndArgs GDevBoombox(TEXT("DCC.Boombox"),
+	TEXT("DCC.Boombox <song file> [delay]: (dev) own a boombox with this song, and put it on (run twice if the trinket was not in the bag yet)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (Args.Num() < 1)
+		{
+			return;
+		}
+		const FString Path = Args[0];
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Path](UWorld* W)
+		{
+			APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+			ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+			if (!Crawler || !PC->PlayerState)
+			{
+				return;
+			}
+			const FString Key = DCCProfile::KeyFor(PC->PlayerState);
+			DCCProfile::GrantCosmetic(Key, DCCBoombox::Id);
+			if (Crawler->Wallet) { Crawler->Wallet->Owned = DCCProfile::GetCosmetics(Key); }
+			FString Error;
+			if (!DCCBoombox::UseSong(Key, Path, Error))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[DCC Boombox] %s"), *Error);
+				return;
+			}
+			DCCBoombox::Use(Crawler);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Boombox] used (dev)"));
+		});
+	}));
+
+// DCC.Unbox [delay]: (dev) open every box you have without the loot screen (for the unboxing stage's big screen).
+static FAutoConsoleCommandWithWorldAndArgs GDevUnbox(TEXT("DCC.Unbox"), TEXT("DCC.Unbox [delay]: (dev) open every box you have, no screen."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		After(World, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f, [](UWorld* W)
+		{
+			APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+			if (ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr)
+			{
+				if (GEngine)
+				{
+					GEngine->Exec(W, TEXT("DCC.GiveBoxes 1")); // a test: something to open
+				}
+				Crawler->RequestOpenLootBoxes(EDCCLootBoxTier::None, 99);
+			}
+		});
+	}));
+
 // A still camera for checking a place by eye (screenshots) and for trailer framing. Coordinates are relative to the
 // running arcade arena's origin, so "DCC.Peek 12000 2600 300 90 -5 30" is the same spot in any Repo Rally round.
 static FAutoConsoleCommandWithWorldAndArgs GDevPeek(TEXT("DCC.Peek"),
@@ -306,6 +499,64 @@ static FAutoConsoleCommandWithWorldAndArgs GDevPeek(TEXT("DCC.Peek"),
 				Cam->SetActorLocationAndRotation(Origin + Rel, Rot);
 				PC->SetViewTargetWithBlend(Cam.Get(), 0.0f);
 			}
+		});
+	}));
+
+// DCC.LookAt <Class> [distance cm] [angle] [height cm] [delay]: (dev, 2026-12-05) a still camera on the first actor of a C++
+// class, wherever it stands: angle 0 looks at its front, 90 at its right side, 180 at its back; aimed at its middle plus
+// height. For checking a model's facing and effects without knowing where it spawned. DCC.LookAt off: back to the player.
+static FAutoConsoleCommandWithWorldAndArgs GDevLookAt(TEXT("DCC.LookAt"),
+	TEXT("DCC.LookAt <Class> [distance] [angle] [height] [delay]: (dev) a still camera on the first actor of a class."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (Args.Num() < 1)
+		{
+			return;
+		}
+		const FString ClassName = Args[0];
+		const float Dist = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 450.0f;
+		const float Angle = Args.Num() > 2 ? FCString::Atof(*Args[2]) : 0.0f;
+		const float Height = Args.Num() > 3 ? FCString::Atof(*Args[3]) : 40.0f;
+		After(World, Args.Num() > 4 ? FCString::Atof(*Args[4]) : 0.0f, [ClassName, Dist, Angle, Height](UWorld* W)
+		{
+			APlayerController* PC = W->GetFirstPlayerController();
+			if (!PC)
+			{
+				return;
+			}
+			static TWeakObjectPtr<ACameraActor> Cam;
+			if (ClassName.Equals(TEXT("off"), ESearchCase::IgnoreCase))
+			{
+				PC->SetViewTargetWithBlend(PC->GetPawn(), 0.0f);
+				return;
+			}
+			UClass* Class = LoadClass<AActor>(nullptr, *FString::Printf(TEXT("/Script/DungeonCrawlerDenver.%s"), *ClassName));
+			AActor* Target = nullptr;
+			for (TActorIterator<AActor> It(W, Class ? Class : AActor::StaticClass()); It && Class; ++It)
+			{
+				Target = *It;
+				break;
+			}
+			if (!Target)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[DCC Dev] LookAt: no %s in the world"), *ClassName);
+				return;
+			}
+			const FVector Aim = Target->GetActorLocation() + FVector(0.0f, 0.0f, Height);
+			const FVector Dir = Target->GetActorForwardVector().GetSafeNormal2D().RotateAngleAxis(Angle, FVector::UpVector);
+			const FVector From = Aim + Dir * Dist;
+			const FRotator Rot = (Aim - From).Rotation();
+			if (!Cam.IsValid())
+			{
+				Cam = W->SpawnActor<ACameraActor>(ACameraActor::StaticClass(), FTransform(Rot, From));
+			}
+			if (Cam.IsValid())
+			{
+				Cam->SetActorLocationAndRotation(From, Rot);
+				PC->SetViewTargetWithBlend(Cam.Get(), 0.0f);
+			}
+			UE_LOG(LogTemp, Display, TEXT("[DCC Dev] LookAt %s at %s facing %s"), *Target->GetName(), *Target->GetActorLocation().ToCompactString(),
+				*Target->GetActorRotation().ToCompactString());
 		});
 	}));
 
@@ -610,6 +861,59 @@ static FAutoConsoleCommandWithWorldAndArgs GDevTp(TEXT("DCC.Tp"),
 		});
 	}));
 
+// DCC.TpAll (2026-12-06, two-copy tests): the host moves EVERY player to a point relative to the arena, side by side, and
+// turns their views. A guest's own DCC.Tp is undone by the server, so a test that needs both players somewhere uses this.
+static FAutoConsoleCommandWithWorldAndArgs GDevTpAll(TEXT("DCC.TpAll"),
+	TEXT("DCC.TpAll <x> <y> <z> [yaw] [delay]: (dev, host) move every player to a point relative to the arena, 150 apart."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (Args.Num() < 3)
+		{
+			return;
+		}
+		const FVector Rel(FCString::Atof(*Args[0]), FCString::Atof(*Args[1]), FCString::Atof(*Args[2]));
+		const float Yaw = Args.Num() > 3 ? FCString::Atof(*Args[3]) : 0.0f;
+		After(World, Args.Num() > 4 ? FCString::Atof(*Args[4]) : 0.0f, [Rel, Yaw](UWorld* W)
+		{
+			if (W->GetNetMode() == NM_Client)
+			{
+				return;
+			}
+			FVector Origin = FVector::ZeroVector;
+			for (TActorIterator<ADCCArcadeArena> It(W); It; ++It)
+			{
+				Origin = It->GetActorLocation();
+				break;
+			}
+			const FVector Side = FRotator(0.0f, Yaw + 90.0f, 0.0f).Vector();
+			int32 i = 0;
+			for (FConstPlayerControllerIterator It = W->GetPlayerControllerIterator(); It; ++It)
+			{
+				APlayerController* PC = It->Get();
+				APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+				if (!Pawn)
+				{
+					continue;
+				}
+				Pawn->TeleportTo(Origin + Rel + Side * (150.0f * i++), FRotator(0.0f, Yaw, 0.0f));
+				PC->ClientSetRotation(FRotator(-15.0f, Yaw, 0.0f));
+			}
+			UE_LOG(LogTemp, Log, TEXT("[DCC TpAll] moved %d player(s)"), i);
+		});
+	}));
+
+// DCC.Hold / DCC.Resume (2026-12-06): F2's HOLD FOR REJOIN and RESUME, for tests.
+static FAutoConsoleCommandWithWorldAndArgs GDevHold(TEXT("DCC.Hold"), TEXT("DCC.Hold [delay]: (dev, host) F2's Hold for a rejoin."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		After(World, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f, [](UWorld* W) { DCCHold::Hold(W); });
+	}));
+static FAutoConsoleCommandWithWorldAndArgs GDevResume(TEXT("DCC.Resume"), TEXT("DCC.Resume [delay]: (dev, host) F2's Resume the game."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		After(World, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f, [](UWorld* W) { DCCHold::Resume(W); });
+	}));
+
 // Spray tags without the picture dialog, for testing (2026-11-16): DCC.Spray <picture> <yaw> <pitch> [delay]. Grants the
 // can on this (host) profile, uses the picture, turns the view, and sprays.
 static FAutoConsoleCommandWithWorldAndArgs GDevSpray(TEXT("DCC.Spray"), TEXT("DCC.Spray <picture path> <yaw> <pitch> [delay]: (dev) spray a tag from a file."),
@@ -788,6 +1092,118 @@ static FAutoConsoleCommandWithWorldAndArgs GDevSpawnEnemy(TEXT("DCC.SpawnEnemy")
 				W->SpawnActor<ADCCEnemyCharacter>(Class, At, (-Fwd).Rotation(), P);
 			}
 			UE_LOG(LogTemp, Log, TEXT("[DCC Dev] spawned %d x %s"), Count, *ClassName);
+		});
+	}));
+
+// DCC.DamageTest [rounds] [delay] [SkinId]: (dev) three of your damage numbers ahead of you, the middle one a crit, a
+// round every 0.6 s. Film it under `slomo 0.15` to see the entrances. A SkinId draws them in that skin (it sets dcc.DamageSkinPreview, so nobody's profile is
+// touched); chain several with later delays to see every skin in one run (2026-12-05).
+static FAutoConsoleCommandWithWorldAndArgs GDevDamageTest(TEXT("DCC.DamageTest"), TEXT("DCC.DamageTest [rounds] [delay] [SkinId]: (dev) a fan of your damage numbers ahead of you, crits included."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const int32 Rounds = Args.Num() > 0 ? FMath::Clamp(FCString::Atoi(*Args[0]), 1, 60) : 10;
+		const float Delay = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f;
+		const FString SkinId = Args.Num() > 2 ? Args[2] : FString();
+		for (int32 R = 0; R < Rounds; ++R)
+		{
+			After(World, Delay + R * 0.6f, [R, SkinId](UWorld* W)
+			{
+				if (!SkinId.IsEmpty())
+				{
+					if (IConsoleVariable* Preview = IConsoleManager::Get().FindConsoleVariable(TEXT("dcc.DamageSkinPreview")))
+					{
+						Preview->Set(*SkinId);
+					}
+				}
+				ADCCCharacterBase* Me = LocalCrawler(W);
+				if (!Me)
+				{
+					return;
+				}
+				static const int32 Amounts[] = { 3, 17, 42, 108, 256, 1337 };
+				const FVector Fwd = Me->GetActorForwardVector().GetSafeNormal2D();
+				const FVector Right = FVector::CrossProduct(FVector::UpVector, Fwd);
+				// Three numbers side by side, well apart: a small one, a crit, a big one.
+				for (int32 i = 0; i < 3; ++i)
+				{
+					const int32 Amount = Amounts[(R * 2 + i * 2) % UE_ARRAY_COUNT(Amounts)] + R;
+					const FVector At = Me->GetActorLocation() + Fwd * 520.0f + Right * ((i - 1) * 330.0f) + FVector(0, 0, 90.0f);
+					ADCCFloatingText::SpawnDamage(Me, At, Amount, false, Me, i == 1);
+				}
+			});
+		}
+	}));
+
+// DCC.Slomo <scale> [delay]: (dev, tests) slow the game clock (0.15 = about seven times slower), so a test run's screenshots
+// catch short effects. No cheats needed, unlike the engine's own slomo (2026-12-05). DCC.Slomo 1 puts it back.
+static FAutoConsoleCommandWithWorldAndArgs GDevSlomo(TEXT("DCC.Slomo"), TEXT("DCC.Slomo <scale> [delay]: (dev) slow the game clock for a test."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float Scale = Args.Num() > 0 ? FMath::Clamp(FCString::Atof(*Args[0]), 0.02f, 4.0f) : 1.0f;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Scale](UWorld* W)
+		{
+			if (AWorldSettings* Settings = W ? W->GetWorldSettings() : nullptr)
+			{
+				Settings->SetTimeDilation(Scale);
+				UE_LOG(LogTemp, Log, TEXT("[DCC Dev] game clock x%.2f"), Scale);
+			}
+		});
+	}));
+
+// DCC.HitTest [rounds] [delay] [SkinId]: (dev) your damage numbers over the head of every character within 20 m, as if you
+// hit them, the second one each round a crit. Nobody loses health. Use after DCC.LineUp to see where numbers sit on real
+// bodies (2026-12-06).
+static FAutoConsoleCommandWithWorldAndArgs GDevHitTest(TEXT("DCC.HitTest"), TEXT("DCC.HitTest [rounds] [delay] [SkinId]: (dev) damage numbers over everyone near you, no damage done."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const int32 Rounds = Args.Num() > 0 ? FMath::Clamp(FCString::Atoi(*Args[0]), 1, 60) : 10;
+		const float Delay = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f;
+		const FString SkinId = Args.Num() > 2 ? Args[2] : FString();
+		for (int32 R = 0; R < Rounds; ++R)
+		{
+			After(World, Delay + R * 0.8f, [R, SkinId](UWorld* W)
+			{
+				if (!SkinId.IsEmpty())
+				{
+					if (IConsoleVariable* Preview = IConsoleManager::Get().FindConsoleVariable(TEXT("dcc.DamageSkinPreview")))
+					{
+						Preview->Set(*SkinId);
+					}
+				}
+				ADCCCharacterBase* Me = LocalCrawler(W);
+				if (!Me)
+				{
+					return;
+				}
+				int32 i = 0;
+				for (TActorIterator<ADCCCharacterBase> It(W); It; ++It)
+				{
+					ADCCCharacterBase* Other = *It;
+					if (Other == Me || FVector::Dist(Other->GetActorLocation(), Me->GetActorLocation()) > 2000.0f)
+					{
+						continue;
+					}
+					Other->Multicast_DamageNumber(7 + (R * 13 + i * 31) % 140, Me, i % 3 == 1);
+					++i;
+				}
+			});
+		}
+	}));
+
+// DCC.Turn <yaw> [pitch] [delay]: (dev, tests) turn your view to a compass yaw (0 = +X) and pitch, to photograph what is
+// around you (2026-12-06).
+static FAutoConsoleCommandWithWorldAndArgs GDevTurn(TEXT("DCC.Turn"), TEXT("DCC.Turn <yaw> [pitch] [delay]: (dev) point your view."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float Yaw = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f;
+		const float Pitch = Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f;
+		After(World, Args.Num() > 2 ? FCString::Atof(*Args[2]) : 0.0f, [Yaw, Pitch](UWorld* W)
+		{
+			if (APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr)
+			{
+				PC->SetControlRotation(FRotator(Pitch, Yaw, 0.0f));
+				UE_LOG(LogTemp, Log, TEXT("[DCC Dev] view yaw %.0f pitch %.0f"), Yaw, Pitch);
+			}
 		});
 	}));
 
@@ -1191,6 +1607,23 @@ static FAutoConsoleCommandWithWorldAndArgs GDevBossAct(TEXT("DCC.BossAct"), TEXT
 		});
 	}));
 
+// DCC.AnimReport: (dev) log every character's animation state on THIS machine, to chase guest T-poses (2026-12-05).
+static FAutoConsoleCommandWithWorldAndArgs GDevAnimReport(TEXT("DCC.AnimReport"), TEXT("DCC.AnimReport: (dev) log each character's animation state here."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			USkeletalMeshComponent* M = It->GetMesh();
+			const UAnimSingleNodeInstance* Node = M ? M->GetSingleNodeInstance() : nullptr;
+			UE_LOG(LogTemp, Log, TEXT("[DCC AnimReport] %s (%s) mesh=%s mode=%d animclass=%s instance=%s node=%s playing=%d clip=%s ticking=%d visible=%d idle=%s | %s"),
+				*It->GetName(), *It->DisplayName.ToString().Replace(TEXT("\n"), TEXT(" ")),
+				M ? *GetNameSafe(M->GetSkeletalMeshAsset()) : TEXT("-"), M ? int32(M->GetAnimationMode()) : -1,
+				M ? *GetNameSafe(M->GetAnimClass()) : TEXT("-"), M ? *GetNameSafe(M->GetAnimInstance()) : TEXT("-"),
+				Node ? TEXT("yes") : TEXT("no"), Node ? int32(Node->IsPlaying()) : -1, Node ? *GetNameSafe(Node->GetAnimationAsset()) : TEXT("-"),
+				M ? int32(M->IsComponentTickEnabled()) : -1, M ? int32(M->IsVisible()) : -1, *GetNameSafe(It->IdleAnimation.Get()), *It->DescribeLoopAnimation());
+		}
+	}));
+
 // DCC.Later <seconds> <command ...>: (dev, tests) run any console command after a delay, e.g. "DCC.Later 20 DCC.CenterExposure -1".
 static FAutoConsoleCommandWithWorldAndArgs GDevLater(TEXT("DCC.Later"), TEXT("DCC.Later <seconds> <command ...>: run a console command later."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
@@ -1205,13 +1638,22 @@ static FAutoConsoleCommandWithWorldAndArgs GDevLater(TEXT("DCC.Later"), TEXT("DC
 		{
 			Cmd += (i > 1 ? TEXT(" ") : TEXT("")) + Args[i];
 		}
-		After(World, Delay, [Cmd](UWorld* W)
+		// Real time, and whatever world is up when it fires, so a test script survives a level change (2026-12-05).
+		FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Cmd](float) -> bool
 		{
 			if (GEngine)
 			{
-				GEngine->Exec(W, *Cmd);
+				for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+				{
+					if (Ctx.World() && (Ctx.WorldType == EWorldType::Game || Ctx.WorldType == EWorldType::PIE))
+					{
+						GEngine->Exec(Ctx.World(), *Cmd);
+						break;
+					}
+				}
 			}
-		});
+			return false;
+		}), Delay);
 	}));
 
 static FAutoConsoleCommandWithWorldAndArgs GDevSummonFree(TEXT("DCC.SummonFree"), TEXT("DCC.SummonFree <tube 1-4> [delay]: (dev) a free summon."),
@@ -1258,9 +1700,47 @@ static FAutoConsoleCommandWithWorldAndArgs GDevEquip(TEXT("DCC.Equip"), TEXT("DC
 		});
 	}));
 
+// DCC.Power / DCC.Block (2026-12-06): a full power attack, and the shield raised for a while, for test runs.
+static FAutoConsoleCommandWithWorldAndArgs GDevPower(TEXT("DCC.Power"), TEXT("DCC.Power [delay]: (dev) a fully charged power attack."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		After(World, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f, [](UWorld* W)
+		{
+			if (ADCCCharacterBase* Crawler = LocalCrawler(W)) { Crawler->LocalPowerCharge = 1.0f; Crawler->AttemptAttackNearest(); }
+		});
+	}));
+static FAutoConsoleCommandWithWorldAndArgs GDevBlock(TEXT("DCC.Block"), TEXT("DCC.Block <seconds> [delay]: (dev) raise the shield for a while."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float Hold = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 3.0f;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Hold](UWorld* W)
+		{
+			if (ADCCCharacterBase* Crawler = LocalCrawler(W))
+			{
+				Crawler->SetBlocking(true);
+				UE_LOG(LogTemp, Log, TEXT("[DCC Dev] block %s"), Crawler->IsBlocking() ? TEXT("up") : TEXT("refused (no shield?)"));
+				After(W, Hold, [](UWorld* W2) { if (ADCCCharacterBase* C = LocalCrawler(W2)) { C->SetBlocking(false); } });
+			}
+		});
+	}));
+
+// DCC.SkipIntro: (host) ends Hiss's opening cutscene for everyone at once (2026-12-04, Zoe asked for one mid-session).
+static FAutoConsoleCommandWithWorldAndArgs GDevSkipIntro(TEXT("DCC.SkipIntro"), TEXT("DCC.SkipIntro: (host) end the Mountain intro for everyone."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
+		for (TActorIterator<ADCCArcadeClimb> It(World); It; ++It)
+		{
+			if (It->HasAuthority() && PC)
+			{
+				It->VoteSkipIntro(PC->PlayerState);
+			}
+		}
+	}));
+
 // DCC.Mountain press|skip <s>|gate <0-2> [delay]: (dev) the Mountain's eruption (needs ?Mountain=1). press: the local
 // crawler presses the Big Red Button. skip: the eruption clock jumps on. gate: stand on a door (0 Adit, 1 High Camp, 2 Upper).
-static FAutoConsoleCommandWithWorldAndArgs GDevMountain(TEXT("DCC.Mountain"), TEXT("DCC.Mountain press|skip <s>|gate <0-2>|mine <gate*10+spot>|crew <0-2>|use|talk <0-2>|clear <gate>|cage|cageskip <s>|points <n> [delay]: (dev) the Mountain's eruption and mine."),
+static FAutoConsoleCommandWithWorldAndArgs GDevMountain(TEXT("DCC.Mountain"), TEXT("DCC.Mountain press|skip <s>|gate <0-2>|mine <gate*10+spot>|torch|camp|crew <0-2>|use|talk <0-2>|clear <gate>|cage|cageskip <s>|points <n>|grottokill [delay]: (dev) the Mountain's eruption and mine."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		const FString What = Args.Num() > 0 ? Args[0].ToLower() : FString(TEXT("press"));
@@ -1280,6 +1760,14 @@ static FAutoConsoleCommandWithWorldAndArgs GDevMountain(TEXT("DCC.Mountain"), TE
 			{
 				Arena->PressButton(PC->PlayerState, PC->PlayerState ? PC->PlayerState->GetPlayerName() : FString(TEXT("Someone")));
 			}
+			else if (What == TEXT("grottokill"))
+			{
+				// The hidden boss (DCCMountainGrotto.cpp) falls, to test the payout.
+				if (Arena->GrottoBoss && Arena->GrottoBoss->Stats)
+				{
+					Arena->GrottoBoss->Stats->ApplyDamage(Arena->GrottoBoss->Stats->CurrentHitPoints + 1000);
+				}
+			}
 			else if (What == TEXT("skip"))
 			{
 				Arena->DebugSkipEruption(Value);
@@ -1290,17 +1778,39 @@ static FAutoConsoleCommandWithWorldAndArgs GDevMountain(TEXT("DCC.Mountain"), TE
 				C->ForceReleaseClimb();
 				C->TeleportTo(Arena->GetActorLocation() + FVector(0, 0, Arena->DebugTopZ() + 120.0f), C->GetActorRotation(), false, true);
 			}
+			else if (What == TEXT("summitall"))
+			{
+				// Every crawler on the car, spread out, for a two-copy cage test (2026-12-05).
+				int32 Slot = 0;
+				for (FConstPlayerControllerIterator It = W->GetPlayerControllerIterator(); It; ++It)
+				{
+					ADCCCharacterBase* Each = It->Get() ? Cast<ADCCCharacterBase>(It->Get()->GetPawn()) : nullptr;
+					if (!Each)
+					{
+						continue;
+					}
+					Each->ForceReleaseClimb();
+					const FVector Off((Slot % 2) * 120.0f - 60.0f, (Slot / 2) * 120.0f - 60.0f, Arena->DebugTopZ() + 120.0f);
+					Each->TeleportTo(Arena->GetActorLocation() + Off, Each->GetActorRotation(), false, true);
+					++Slot;
+				}
+			}
 			else if (What == TEXT("npc") && C)
 			{
-				// Face one of Fort Tiner's people from 1.5 m away (0 Dusty, 1 MaOre, 2 Gus, 3 Bea).
+				// Face one of Fort Tiner's people, 3.5 m off and a step to the side, so the chase camera sees them past your
+				// shoulder (from 1.5 m dead ahead your own body hid them). Iterator order, usually 0 Dusty, 1 MaOre, 2 Gus, 3 Bea.
 				int32 n = 0;
 				for (TActorIterator<ADCCFortTinerNPC> It(W); It; ++It, ++n)
 				{
 					if (n != FMath::Clamp(int32(Value), 0, 3)) { continue; }
-					const FVector At = It->GetActorLocation() + It->GetActorForwardVector() * 150.0f;
+					// From the side you are already on (the open side of the fort, usually), 3.5 m back and a step aside.
+					const FVector Away = (C->GetActorLocation() - It->GetActorLocation()).GetSafeNormal2D();
+					const FVector Side(-Away.Y, Away.X, 0.0f);
+					const FVector At = It->GetActorLocation() + Away * 350.0f + Side * 90.0f;
 					const FRotator Face = (It->GetActorLocation() - At).Rotation();
-					C->TeleportTo(FVector(At.X, At.Y, It->GetActorLocation().Z), FRotator(0, Face.Yaw, 0), false, true);
-					PC->SetControlRotation(FRotator(-5.0f, Face.Yaw, 0.0f));
+					// Turned a little, body and view: looking straight at them, you stand in the way.
+					C->TeleportTo(FVector(At.X, At.Y, It->GetActorLocation().Z), FRotator(0, Face.Yaw + 25.0f, 0), false, true);
+					PC->SetControlRotation(FRotator(-5.0f, Face.Yaw + 25.0f, 0.0f));
 					break;
 				}
 			}
@@ -1312,6 +1822,52 @@ static FAutoConsoleCommandWithWorldAndArgs GDevMountain(TEXT("DCC.Mountain"), TE
 				C->ForgetFall(3.0); // a teleport is not a fall
 				C->TeleportTo(Spot.GetLocation(), FRotator(0.0f, Spot.Rotator().Yaw, 0.0f), false, true);
 				PC->SetControlRotation(FRotator(-8.0f, Spot.Rotator().Yaw, 0.0f));
+				// Any ray from here that gets 30 m without hitting rock has found a hole in the mountain (2026-12-05).
+				FCollisionQueryParams Q(SCENE_QUERY_STAT(MineHole), false, C);
+				FString Holes;
+				for (int32 a = 0; a < 16; ++a)
+				{
+					for (float Pitch : { 0.0f, 35.0f, 80.0f })
+					{
+						const FVector From = Spot.GetLocation() + FVector(0, 0, 60.0f);
+						const FVector Dir = FRotator(Pitch, a * 22.5f, 0.0f).Vector();
+						FHitResult Hit;
+						if (!W->LineTraceSingleByChannel(Hit, From, From + Dir * 3000.0f, ECC_Visibility, Q))
+						{
+							Holes += FString::Printf(TEXT(" yaw%.0f/pitch%.0f"), a * 22.5f, Pitch);
+						}
+					}
+				}
+				UE_LOG(LogTemp, Log, TEXT("[DCC Mine] spot %d at %s: open to the sky:%s"), int32(Value), *Spot.GetLocation().ToCompactString(), Holes.IsEmpty() ? TEXT(" none") : *Holes);
+				// Where the camera ends up, and whether rock is between it and the player (the "sky in the tunnel" shots).
+				TWeakObjectPtr<ADCCCharacterBase> WeakC(C);
+				TWeakObjectPtr<APlayerController> WeakPC(PC);
+				FTimerHandle Later;
+				W->GetTimerManager().SetTimer(Later, [WeakC, WeakPC, W]()
+				{
+					ADCCCharacterBase* Body = WeakC.Get();
+					APlayerController* P = WeakPC.Get();
+					if (!Body || !P || !P->PlayerCameraManager) { return; }
+					const FVector Cam = P->PlayerCameraManager->GetCameraLocation();
+					const USpringArmComponent* Boom = Body->FindComponentByClass<USpringArmComponent>();
+					FHitResult Hit;
+					FCollisionQueryParams Q2(SCENE_QUERY_STAT(MineCam), false, Body);
+					const bool bBlocked = W->LineTraceSingleByChannel(Hit, Body->GetActorLocation() + FVector(0, 0, 60), Cam, ECC_Camera, Q2);
+					UE_LOG(LogTemp, Log, TEXT("[DCC Mine] camera %.0f cm from the body, collision test %d, arm %.0f, climbing %d, rock between: %s"),
+						FVector::Dist(Cam, Body->GetActorLocation()), Boom ? int32(Boom->bDoCollisionTest) : -1, Boom ? Boom->TargetArmLength : -1.0f,
+						int32(Body->IsClimbing()), bBlocked ? *GetNameSafe(Hit.GetActor()) : TEXT("no"));
+				}, 2.5f, false);
+			}
+			else if (What == TEXT("torch") && C)
+			{
+				// In front of Fort Tiner's torch rack, facing it (2026-12-05).
+				const FVector Rack = Arena->TorchRackSpot();
+				C->TeleportTo(Rack + FVector(190.0f, 0.0f, 100.0f), FRotator(0.0f, 180.0f, 0.0f), false, true);
+				PC->SetControlRotation(FRotator(-10.0f, 180.0f, 0.0f));
+			}
+			else if (What == TEXT("camp") && C)
+			{
+				Arena->DebugPitchCamp(C); // a ledge camp on High Camp's shelf, to look at (2026-12-05)
 			}
 			else if (What == TEXT("crew"))
 			{
@@ -1336,6 +1892,26 @@ static FAutoConsoleCommandWithWorldAndArgs GDevMountain(TEXT("DCC.Mountain"), TE
 			else if (What == TEXT("center") && C)
 			{
 				Arena->DebugCenter(C, int32(Value)); // down the stairs and start the Resinator fight; the value picks a dev spot 0-3
+			}
+			else if (What == TEXT("evac") && C)
+			{
+				// Gus's hidden quest (2026-12-07): stand by townsperson <n> (EvacIndex: 0 Dusty, 1 Ma, 2 Gus, 3 Bea) and ask or
+				// persuade them, as the NPC menu's row would. Each try is the real roll.
+				for (TActorIterator<ADCCFortTinerNPC> It(W); It; ++It)
+				{
+					if (ADCCArcadeClimb::EvacIndex(It->Who) != int32(Value))
+					{
+						continue;
+					}
+					C->TeleportTo(It->GetActorLocation() + It->GetActorForwardVector() * 200.0f, C->GetActorRotation(), false, true);
+					const int32 Option = Arena->EvacOption(*It);
+					UE_LOG(LogTemp, Log, TEXT("[DCC Evac] dev: %s offers row %d"), *It->Who.ToString(), Option);
+					if (Option > 0)
+					{
+						Arena->TownTalk(C, *It, uint8(Option));
+					}
+					break;
+				}
 			}
 			else if (What == TEXT("box") && C && C->Inventory)
 			{
@@ -1700,6 +2276,69 @@ static FAutoConsoleCommandWithWorldAndArgs GDevTrySkin(TEXT("DCC.TrySkin"), TEXT
 		});
 	}));
 
+// DCC.GrantSkin <SkinId> [wear 0|1] [delay]: (dev, 2026-12-07) earn a costume skin the way the game does (GrantSkin: the
+// crawler must be the skin's own), and put it on if asked. Saved to the profile, like a real unlock.
+static FAutoConsoleCommandWithWorldAndArgs GDevGrantSkin(TEXT("DCC.GrantSkin"), TEXT("DCC.GrantSkin <SkinId> [wear 0|1] [delay]: (dev) earn a costume skin."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		if (Args.Num() < 1) { return; }
+		const FName Id(*Args[0]);
+		const bool bWear = Args.Num() > 1 && FCString::Atoi(*Args[1]) != 0;
+		After(World, Args.Num() > 2 ? FCString::Atof(*Args[2]) : 0.0f, [Id, bWear](UWorld* W)
+		{
+			ADCCCharacterBase* Me = LocalCrawler(W);
+			if (!Me || !Me->Wallet) { return; }
+			const bool bNew = Me->Wallet->GrantSkin(Id);
+			if (bWear) { Me->Wallet->Server_Wear(Id); }
+			UE_LOG(LogTemp, Log, TEXT("[DCC Skins] dev grant %s: %s"), *Id.ToString(), bNew ? TEXT("new") : TEXT("refused or already owned"));
+		});
+	}));
+
+// DCC.Supercan <earn|start|win> [delay]: (dev, 2026-12-07) the Safe Room's Supercan challenge without the Resinator run:
+// earn = mark this profile as having cleared the Resinator with everyone alive (the can appears), start = open the can
+// from wherever you stand, win = knock the Supercan to his last hit point.
+static FAutoConsoleCommandWithWorldAndArgs GDevSupercan(TEXT("DCC.Supercan"), TEXT("DCC.Supercan <earn|start|win> [delay]: (dev) the Supercan challenge."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const FString What = Args.Num() > 0 ? Args[0] : FString(TEXT("start"));
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [What](UWorld* W)
+		{
+			ADCCCharacterBase* Me = LocalCrawler(W);
+			ADCCSupercanFight* Fight = ADCCSupercanFight::Get(W);
+			if (!Me) { return; }
+			if (What == TEXT("earn") && Me->GetPlayerState())
+			{
+				DCCProfile::SetForKey(DCCProfile::KeyFor(Me->GetPlayerState()), TEXT("Supercan"), TEXT("Earned"), 1.0f);
+			}
+			else if (What == TEXT("start") && Fight)
+			{
+				Fight->DevStart(Me);
+			}
+			else if (What == TEXT("win") && Fight && Fight->Boss && Fight->Boss->Stats)
+			{
+				Fight->Boss->Stats->CurrentHitPoints = 1;
+			}
+			UE_LOG(LogTemp, Log, TEXT("[DCC Supercan] dev %s (fight %s)"), *What, Fight ? TEXT("found") : TEXT("missing"));
+		});
+	}));
+
+// DCC.Film [off] [delay]: (dev, 2026-12-07) for filming a test: the local crawler cannot drop below 1 HP and the HUD shows
+// only what a trailer shows (ADCCHUD::bTrailerMinimal). "DCC.Film off" undoes both.
+static FAutoConsoleCommandWithWorldAndArgs GDevFilm(TEXT("DCC.Film"), TEXT("DCC.Film [off] [delay]: (dev) unkillable crawler and a bare HUD, for filming."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const bool bOff = Args.Num() > 0 && Args[0].Equals(TEXT("off"), ESearchCase::IgnoreCase);
+		const int32 DelayArg = bOff ? 1 : 0;
+		After(World, Args.Num() > DelayArg ? FCString::Atof(*Args[DelayArg]) : 0.0f, [bOff](UWorld* W)
+		{
+			ADCCHUD::bTrailerMinimal = !bOff;
+			if (ADCCCharacterBase* Me = LocalCrawler(W); Me && Me->Stats)
+			{
+				Me->Stats->HitPointFloor = bOff ? 0 : 1;
+			}
+		});
+	}));
+
 // DCC.ImportCompare [delay] [mesh A] [mesh B]: (dev, 2026-11-23) the same model imported two ways, side by side in front
 // of you, with a neutral light: on the left the old road (a colour-only material), on the right Unreal's glTF importer
 // with every PBR map (Tools/import_glb_pbr.py --compare).
@@ -1752,6 +2391,154 @@ static FAutoConsoleCommandWithWorldAndArgs GDevImportCompare(TEXT("DCC.ImportCom
 				Key->PointLightComponent->SetIntensity(60000.0f);
 				Key->PointLightComponent->SetAttenuationRadius(1400.0f);
 				Key->PointLightComponent->SetLightColor(FLinearColor::White);
+			}
+		});
+	}));
+
+// DCC.BodyCompare [delay] [old mesh] [new mesh] [view] [turn]: (dev, 2026-12-05) a crawler's current body and a newly imported one,
+// side by side in front of you, both playing the idle, filmed by their own camera with the HUD off. View 0 = both, head to
+// toe; 1 = close on the old one's head and chest; 2 = close on the new one's. The first call makes the pair; later calls
+// only move the camera, so one test run can take all three pictures. For Zoe's "send me a before and after picture".
+static FAutoConsoleCommandWithWorldAndArgs GDevBodyCompare(TEXT("DCC.BodyCompare"), TEXT("DCC.BodyCompare [delay] [old mesh] [new mesh] [view 0-2]: (dev) old body vs new body, filmed."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const FString OldPath = Args.Num() > 1 ? Args[1] : TEXT("/Game/DCC/Characters/HockeyWings/SK_HockeyWings.SK_HockeyWings");
+		const FString NewPath = Args.Num() > 2 ? Args[2] : TEXT("/Game/DCC/Characters/New/CJ/SK_CJ_New.SK_CJ_New");
+		const int32 View = Args.Num() > 3 ? FCString::Atoi(*Args[3]) : 0;
+		const float Turn = Args.Num() > 4 ? FCString::Atof(*Args[4]) : 90.0f; // the bodies face +Y, so a quarter turn faces them at the camera
+		After(World, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f, [OldPath, NewPath, View, Turn](UWorld* W)
+		{
+			ADCCCharacterBase* Me = LocalCrawler(W);
+			APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+			if (!Me || !PC)
+			{
+				return;
+			}
+			static TWeakObjectPtr<ASkeletalMeshActor> Pair[2];
+			static TWeakObjectPtr<ACameraActor> Cam;
+			static FVector Feet, Fwd, Right;
+			static FRotator Facing;
+			if (!Pair[0].IsValid() || !Pair[1].IsValid() || Pair[0]->GetWorld() != W)
+			{
+				Facing = FRotator(0.0f, PC->GetControlRotation().Yaw, 0.0f);
+				Fwd = Facing.Vector();
+				Right = FRotationMatrix(Facing).GetUnitAxis(EAxis::Y);
+				Feet = Me->GetActorLocation() - FVector(0, 0, Me->GetSimpleCollisionHalfHeight()) + Fwd * 230.0f;
+				// A plain backdrop close behind the pair, so whatever stands there (a barrel, a townsperson) stays out of it.
+				if (AStaticMeshActor* Drop = W->SpawnActor<AStaticMeshActor>(Feet + Fwd * 95.0f + FVector(0, 0, 200.0f), Facing))
+				{
+					Drop->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+					Drop->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+					Drop->SetActorScale3D(FVector(0.08f, 9.0f, 4.6f));
+					Drop->GetStaticMeshComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+					if (UMaterialInstanceDynamic* Grey = Drop->GetStaticMeshComponent()->CreateAndSetMaterialInstanceDynamic(0))
+					{
+						Grey->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.16f, 0.17f, 0.2f));
+					}
+				}
+				// The camera for the wide view stands behind where you are, so you (and your torch) step out of the picture.
+				Me->SetActorHiddenInGame(true);
+				TArray<AActor*> Held;
+				Me->GetAttachedActors(Held, true, true);
+				for (AActor* Thing : Held)
+				{
+					Thing->SetActorHiddenInGame(true);
+				}
+				UAnimSequence* Idle = LoadObject<UAnimSequence>(nullptr, TEXT("/Game/DCC/Characters/Shared/AnimsFixed/A_DCC_OA_Alert.A_DCC_OA_Alert")); // AnimsFixed, never Shared/Anims: those twist the hips
+				const FString* Paths[2] = { &OldPath, &NewPath };
+				const TCHAR* Labels[2] = { TEXT("NOW"), TEXT("NEW MODEL") };
+				for (int32 i = 0; i < 2; ++i)
+				{
+					USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, **Paths[i]);
+					if (!Mesh)
+					{
+						UE_LOG(LogTemp, Warning, TEXT("[DCC BodyCompare] missing %s"), **Paths[i]);
+						return;
+					}
+					const FVector At = Feet + Right * (i == 0 ? -95.0f : 95.0f);
+					ASkeletalMeshActor* Actor = W->SpawnActor<ASkeletalMeshActor>(At, Facing + FRotator(0.0f, Turn, 0.0f));
+					if (!Actor || !Actor->GetSkeletalMeshComponent())
+					{
+						return;
+					}
+					USkeletalMeshComponent* Body = Actor->GetSkeletalMeshComponent();
+					Body->SetSkeletalMesh(Mesh);
+					DCCRetarget::EnsureForMesh(Body);
+					if (Idle)
+					{
+						Body->SetAnimationMode(EAnimationMode::AnimationSingleNode);
+						Body->PlayAnimation(Idle, /*bLooping=*/true);
+					}
+					Pair[i] = Actor;
+					if (ATextRenderActor* Sign = W->SpawnActor<ATextRenderActor>(At + FVector(0, 0, 205.0f), Facing + FRotator(0.0f, 180.0f, 0.0f)))
+					{
+						Sign->GetTextRender()->SetText(FText::FromString(Labels[i]));
+						Sign->GetTextRender()->SetHorizontalAlignment(EHTA_Center);
+						Sign->GetTextRender()->SetWorldSize(16.0f);
+						Sign->GetTextRender()->SetTextRenderColor(FColor(255, 230, 160));
+					}
+					UE_LOG(LogTemp, Display, TEXT("[DCC BodyCompare] %s: %s, %d materials, bounds %s"), Labels[i], *Mesh->GetName(), Mesh->GetMaterials().Num(), *Mesh->GetBounds().BoxExtent.ToString());
+				}
+				// A soft white light from the camera's side, so neither body is judged in its own shadow.
+				if (APointLight* Key = W->SpawnActor<APointLight>(Feet - Fwd * 260.0f + FVector(0, 0, 230.0f), FRotator::ZeroRotator))
+				{
+					Key->PointLightComponent->SetIntensity(6000.0f);
+					Key->PointLightComponent->SetAttenuationRadius(1200.0f);
+					Key->PointLightComponent->SetLightColor(FLinearColor::White);
+					Key->PointLightComponent->SetCastShadows(false);
+				}
+			}
+			if (!Cam.IsValid())
+			{
+				Cam = W->SpawnActor<ACameraActor>(Feet, Facing);
+			}
+			if (!Cam.IsValid())
+			{
+				return;
+			}
+			// A close view aims at that body's own head (the two are not the same height), a little below it for the chest.
+			FVector Look = Feet + FVector(0, 0, 92.0f);
+			if (View == 1 || View == 2)
+			{
+				const USkeletalMeshComponent* Body = Pair[View - 1]->GetSkeletalMeshComponent();
+				Look = Body->GetSocketLocation(TEXT("Head")) + FVector(0, 0, -6.0f);
+				Look = FVector(Pair[View - 1]->GetActorLocation().X, Pair[View - 1]->GetActorLocation().Y, Look.Z);
+			}
+			const FVector From = Look - Fwd * (View == 0 ? 420.0f : 135.0f) + FVector(0, 0, View == 0 ? 10.0f : 3.0f);
+			Cam->SetActorLocationAndRotation(From, (Look - From).Rotation());
+			Cam->GetCameraComponent()->SetFieldOfView(View == 0 ? 52.0f : 40.0f);
+			Cam->GetCameraComponent()->SetConstraintAspectRatio(false);
+			// A close view is mostly one face against whatever is behind it; hold the exposure down so a dark backdrop does
+			// not wash the face out.
+			Cam->GetCameraComponent()->PostProcessSettings.bOverride_AutoExposureBias = true;
+			Cam->GetCameraComponent()->PostProcessSettings.AutoExposureBias = View == 0 ? -0.3f : -1.2f;
+			PC->SetViewTarget(Cam.Get());
+			if (AHUD* Hud = PC->GetHUD())
+			{
+				Hud->bShowHUD = false;
+			}
+			UE_LOG(LogTemp, Display, TEXT("[DCC BodyCompare] view %d"), View);
+			// The two bodies play one clip on one skeleton, so their bones should point the same way at the same moment. Where
+			// they do not, the new body's rest pose disagrees with the crawler's (the twisted hips and spine of 2026-11).
+			static const TCHAR* Bones[] = { TEXT("Hips"), TEXT("Spine02"), TEXT("Spine01"), TEXT("Spine"), TEXT("neck"), TEXT("Head"), TEXT("LeftUpLeg"), TEXT("LeftLeg"),
+				TEXT("LeftFoot"), TEXT("RightUpLeg"), TEXT("RightLeg"), TEXT("RightFoot"), TEXT("LeftArm"), TEXT("LeftForeArm") };
+			for (const TCHAR* Bone : Bones)
+			{
+				USkeletalMeshComponent* A = Pair[0]->GetSkeletalMeshComponent();
+				USkeletalMeshComponent* B = Pair[1]->GetSkeletalMeshComponent();
+				const int32 Ia = A->GetBoneIndex(Bone), Ib = B->GetBoneIndex(Bone);
+				if (Ia == INDEX_NONE || Ib == INDEX_NONE)
+				{
+					UE_LOG(LogTemp, Display, TEXT("[DCC BodyCompare] bone %s: old %d new %d"), Bone, Ia, Ib);
+					continue;
+				}
+				const FQuat Qa = A->GetBoneQuaternion(Bone, EBoneSpaces::ComponentSpace), Qb = B->GetBoneQuaternion(Bone, EBoneSpaces::ComponentSpace);
+				const FTransform Ra = A->GetSkeletalMeshAsset()->GetRefSkeleton().GetRefBonePose()[Ia], Rb = B->GetSkeletalMeshAsset()->GetRefSkeleton().GetRefBonePose()[Ib];
+				const FVector Pa = A->GetBoneLocation(Bone, EBoneSpaces::ComponentSpace), Pb = B->GetBoneLocation(Bone, EBoneSpaces::ComponentSpace);
+				UE_LOG(LogTemp, Display, TEXT("[DCC BodyCompare] bone %-11s posed apart %5.1f deg | rest apart %5.1f deg | rest offset old (%.1f %.1f %.1f) new (%.1f %.1f %.1f) | posed at old (%.1f %.1f %.1f) new (%.1f %.1f %.1f)"), Bone,
+					FMath::RadiansToDegrees(Qa.AngularDistance(Qb)), FMath::RadiansToDegrees(Ra.GetRotation().AngularDistance(Rb.GetRotation())),
+					Ra.GetLocation().X, Ra.GetLocation().Y, Ra.GetLocation().Z, Rb.GetLocation().X, Rb.GetLocation().Y, Rb.GetLocation().Z,
+					Pa.X, Pa.Y, Pa.Z, Pb.X, Pb.Y, Pb.Z);
 			}
 		});
 	}));
@@ -2155,5 +2942,292 @@ static FAutoConsoleCommandWithWorldAndArgs GDevZophie(TEXT("DCC.Zophie"),
 					It->Feed(It->Zophie, nullptr);
 				}
 			}
+		});
+	}));
+
+static FAutoConsoleCommandWithWorldAndArgs GDevHurt(TEXT("DCC.Hurt"), TEXT("DCC.Hurt <amount> [delay]: (dev) the local crawler takes this much damage, to test going down and dying."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const int32 Amount = Args.Num() > 0 ? FCString::Atoi(*Args[0]) : 9999;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Amount](UWorld* W)
+		{
+			ADCCCharacterBase* Crawler = LocalCrawler(W);
+			if (Crawler && Crawler->Stats && Crawler->HasAuthority())
+			{
+				Crawler->Stats->ApplyDamage(Amount);
+				UE_LOG(LogTemp, Display, TEXT("[DCC Hurt] %d damage, alive=%d downed=%d"), Amount, Crawler->Stats->IsAlive() ? 1 : 0, Crawler->IsDowned() ? 1 : 0);
+			}
+		});
+	}));
+
+// DCC.Unpainted [radius m] [delay]: (dev) every plain-colour block or shape near the local crawler (still on the engine's
+// BasicShapeMaterial, so never painted) and every mesh drawing the engine's default grey, with where it is and how big.
+// Added 2026-12-05 to find the "giant gray blocks" on the mountain.
+static FAutoConsoleCommandWithWorldAndArgs GDevUnpainted(TEXT("DCC.Unpainted"), TEXT("DCC.Unpainted [radius m] [delay]: (dev) list unpainted blocks near you."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float Radius = (Args.Num() > 0 ? FCString::Atof(*Args[0]) : 40.0f) * 100.0f;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Radius](UWorld* W)
+		{
+			ADCCCharacterBase* Me = LocalCrawler(W);
+			if (!Me)
+			{
+				return;
+			}
+			const FVector At = Me->GetActorLocation();
+			int32 Found = 0;
+			for (TActorIterator<AStaticMeshActor> It(W); It; ++It)
+			{
+				UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
+				if (!Mesh || !Mesh->GetStaticMesh() || !Mesh->IsVisible() || FVector::Dist(It->GetActorLocation(), At) > Radius)
+				{
+					continue;
+				}
+				UMaterialInterface* Mat = Mesh->GetMaterial(0);
+				const UMaterialInterface* Base = Mat;
+				if (const UMaterialInstance* Inst = Cast<UMaterialInstance>(Mat))
+				{
+					Base = Inst->Parent ? Inst->Parent.Get() : Mat;
+				}
+				const FString BaseName = Base ? Base->GetName() : TEXT("none");
+				if (BaseName != TEXT("BasicShapeMaterial") && BaseName != TEXT("WorldGridMaterial") && BaseName != TEXT("DefaultMaterial") && Base)
+				{
+					continue;
+				}
+				FLinearColor Colour = FLinearColor::Black;
+				if (UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Mat))
+				{
+					Mid->GetVectorParameterValue(FHashedMaterialParameterInfo(TEXT("Color")), Colour);
+				}
+				const FBoxSphereBounds B = Mesh->Bounds;
+				UE_LOG(LogTemp, Display, TEXT("[DCC Unpainted] %s mesh %s mat %s at %s (rel %s) size %s colour %s"), *It->GetActorNameOrLabel(),
+					*Mesh->GetStaticMesh()->GetName(), *BaseName, *It->GetActorLocation().ToString(), *(It->GetActorLocation() - At).ToString(),
+					*(B.BoxExtent * 2.0f).ToString(), *Colour.ToString());
+				++Found;
+			}
+			UE_LOG(LogTemp, Display, TEXT("[DCC Unpainted] %d within %.0f m of %s"), Found, Radius / 100.0f, *At.ToString());
+		});
+	}));
+
+// DCC.ZFight [radius m] [delay]: (dev) surfaces that flicker because two things share a plane (2026-12-05, Zoe: "a few
+// elements both in the safe room, and in the mountains that are causing flickering because of overlap"). Every visible,
+// squarely-turned static mesh near the local crawler is taken as its box; two boxes whose same-facing sides lie within a
+// centimetre of one plane and overlap there are drawn on top of each other, which is what flickers. Also lists signs
+// whose text sits inside some other model's box. Biggest overlaps first; places are given relative to the arena.
+static FAutoConsoleCommandWithWorldAndArgs GDevZFight(TEXT("DCC.ZFight"), TEXT("DCC.ZFight [radius m] [delay]: (dev) list surfaces that share a plane (flicker)."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float Radius = (Args.Num() > 0 ? FCString::Atof(*Args[0]) : 60.0f) * 100.0f;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Radius](UWorld* W)
+		{
+			ADCCCharacterBase* Me = LocalCrawler(W);
+			if (!Me)
+			{
+				return;
+			}
+			const FVector At = Me->GetActorLocation();
+			FVector Origin = FVector::ZeroVector;
+			for (TActorIterator<ADCCArcadeArena> It(W); It; ++It)
+			{
+				Origin = It->GetActorLocation();
+				break;
+			}
+			struct FItem { FBox Box; FString Name; bool bCube; bool bSquare; };
+			TArray<FItem> Items;
+			for (TActorIterator<AStaticMeshActor> It(W); It; ++It)
+			{
+				const UStaticMeshComponent* Mesh = It->GetStaticMeshComponent();
+				if (!Mesh || !Mesh->GetStaticMesh() || !Mesh->IsVisible() || It->IsHidden())
+				{
+					continue;
+				}
+				const FBox Box = Mesh->Bounds.GetBox();
+				if (FVector::Dist(Box.GetCenter(), At) > Radius + Box.GetExtent().GetMax())
+				{
+					continue;
+				}
+				const FRotator R = It->GetActorRotation().GetNormalized();
+				const float YawOff = FMath::Abs(FMath::Fmod(FMath::Abs(R.Yaw) + 45.0f, 90.0f) - 45.0f);
+				const UMaterialInterface* Mat = Mesh->GetMaterial(0);
+				const UMaterialInterface* Base = Mat;
+				if (const UMaterialInstance* Inst = Cast<UMaterialInstance>(Mat))
+				{
+					Base = Inst->Parent ? Inst->Parent.Get() : Mat;
+				}
+				FItem Item;
+				Item.Box = Box;
+				Item.bCube = Mesh->GetStaticMesh()->GetName() == TEXT("Cube");
+				Item.bSquare = YawOff < 0.2f && FMath::Abs(R.Pitch) < 0.2f && FMath::Abs(R.Roll) < 0.2f;
+				Item.Name = FString::Printf(TEXT("%s[%s] at (%.0f %.0f %.0f) size (%.0f %.0f %.0f)"), *Mesh->GetStaticMesh()->GetName(), *GetNameSafe(Base),
+					Box.GetCenter().X - Origin.X, Box.GetCenter().Y - Origin.Y, Box.GetCenter().Z - Origin.Z, Box.GetSize().X, Box.GetSize().Y, Box.GetSize().Z);
+				Items.Add(MoveTemp(Item));
+			}
+			struct FFound { float Area; FString Line; };
+			TArray<FFound> Found;
+			static const TCHAR* AxisNames[] = { TEXT("X"), TEXT("Y"), TEXT("Z") };
+			for (int32 i = 0; i < Items.Num(); ++i)
+			{
+				const FItem& A = Items[i];
+				if (!A.bSquare)
+				{
+					continue;
+				}
+				for (int32 j = i + 1; j < Items.Num(); ++j)
+				{
+					const FItem& B = Items[j];
+					if (!B.bSquare || (!A.bCube && !B.bCube) || !A.Box.ExpandBy(1.0f).Intersect(B.Box))
+					{
+						continue;
+					}
+					for (int32 a = 0; a < 3; ++a)
+					{
+						const int32 u = (a + 1) % 3, v = (a + 2) % 3;
+						const float OverU = FMath::Min(A.Box.Max[u], B.Box.Max[u]) - FMath::Max(A.Box.Min[u], B.Box.Min[u]);
+						const float OverV = FMath::Min(A.Box.Max[v], B.Box.Max[v]) - FMath::Max(A.Box.Min[v], B.Box.Min[v]);
+						if (OverU < 3.0f || OverV < 3.0f || OverU * OverV < 150.0f)
+						{
+							continue;
+						}
+						for (int32 Side = 0; Side < 2; ++Side)
+						{
+							const float Pa = Side ? A.Box.Max[a] : A.Box.Min[a], Pb = Side ? B.Box.Max[a] : B.Box.Min[a];
+							if (FMath::Abs(Pa - Pb) < 1.0f)
+							{
+								Found.Add({ float(OverU * OverV), FString::Printf(TEXT("%s%s plane %.1f gap %.2f, %.0f x %.0f cm: %s  |  %s"), AxisNames[a], Side ? TEXT("+") : TEXT("-"),
+									Pa - Origin[a], FMath::Abs(Pa - Pb), OverU, OverV, *A.Name, *B.Name) });
+							}
+						}
+					}
+				}
+			}
+			Found.Sort([](const FFound& L, const FFound& R) { return L.Area > R.Area; });
+			for (int32 i = 0; i < Found.Num() && i < 120; ++i)
+			{
+				UE_LOG(LogTemp, Display, TEXT("[DCC ZFight] %s"), *Found[i].Line);
+			}
+			int32 Signs = 0;
+			for (TActorIterator<ATextRenderActor> It(W); It; ++It)
+			{
+				const FVector P = It->GetActorLocation();
+				if (FVector::Dist(P, At) > Radius || !It->GetTextRender())
+				{
+					continue;
+				}
+				for (const FItem& Item : Items)
+				{
+					// Not its own board (a thin slab right behind it), and well inside: 8 cm or more from every side.
+					const FVector Depth = (Item.Box.GetExtent() - (P - Item.Box.GetCenter()).GetAbs());
+					if (Depth.GetMin() > 8.0f && Item.Box.GetSize().GetMin() > 30.0f)
+					{
+						UE_LOG(LogTemp, Display, TEXT("[DCC ZFight] sign \"%s\" at (%.0f %.0f %.0f) is %.0f cm inside %s"), *It->GetTextRender()->Text.ToString().Left(40).Replace(TEXT("\n"), TEXT(" / ")),
+							P.X - Origin.X, P.Y - Origin.Y, P.Z - Origin.Z, Depth.GetMin(), *Item.Name);
+						++Signs;
+						break;
+					}
+				}
+			}
+			UE_LOG(LogTemp, Display, TEXT("[DCC ZFight] %d shared planes (showing %d), %d buried signs, among %d meshes within %.0f m"), Found.Num(), FMath::Min(Found.Num(), 120), Signs, Items.Num(), Radius / 100.0f);
+		});
+	}));
+
+// DCC.ScreenProbe [cols] [rows] [delay]: (dev) a grid of rays from the camera across the screen; logs the first mesh each
+// one meets, collision or not (a ray against every static mesh's box, not a physics trace), with its material and size.
+// Added 2026-12-05 to name the grey boxes on the mountain from a screenshot.
+static FAutoConsoleCommandWithWorldAndArgs GDevScreenProbe(TEXT("DCC.ScreenProbe"), TEXT("DCC.ScreenProbe [cols] [rows] [delay]: (dev) name what is on screen."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const int32 Cols = Args.Num() > 0 ? FMath::Clamp(FCString::Atoi(*Args[0]), 1, 24) : 8;
+		const int32 Rows = Args.Num() > 1 ? FMath::Clamp(FCString::Atoi(*Args[1]), 1, 16) : 5;
+		After(World, Args.Num() > 2 ? FCString::Atof(*Args[2]) : 0.0f, [Cols, Rows](UWorld* W)
+		{
+			APlayerController* PC = W ? W->GetFirstPlayerController() : nullptr;
+			int32 SX = 0, SY = 0;
+			if (!PC)
+			{
+				return;
+			}
+			PC->GetViewportSize(SX, SY);
+			TArray<UStaticMeshComponent*> Meshes;
+			for (TActorIterator<AActor> It(W); It; ++It)
+			{
+				TArray<UStaticMeshComponent*> Mine;
+				It->GetComponents(Mine);
+				for (UStaticMeshComponent* M : Mine)
+				{
+					if (M && M->GetStaticMesh() && M->IsVisible() && !M->bHiddenInGame)
+					{
+						Meshes.Add(M);
+					}
+				}
+			}
+			for (int32 r = 0; r < Rows; ++r)
+			{
+				for (int32 c = 0; c < Cols; ++c)
+				{
+					const float U = (c + 0.5f) / Cols, V = (r + 0.5f) / Rows;
+					FVector Origin, Dir;
+					if (!PC->DeprojectScreenPositionToWorld(U * SX, V * SY, Origin, Dir))
+					{
+						continue;
+					}
+					UStaticMeshComponent* Best = nullptr;
+					float BestT = 60000.0f;
+					for (UStaticMeshComponent* M : Meshes)
+					{
+						// The ray in the mesh's own space, against its local box (slab test).
+						const FTransform T = M->GetComponentTransform();
+						const FVector LO = T.InverseTransformPosition(Origin);
+						const FVector LD = T.InverseTransformVector(Dir * 60000.0f);
+						const FBox Box = M->GetStaticMesh()->GetBoundingBox();
+						float T0 = 0.0f, T1 = 1.0f;
+						bool bHit = true;
+						for (int32 a = 0; a < 3 && bHit; ++a)
+						{
+							if (FMath::Abs(LD[a]) < KINDA_SMALL_NUMBER)
+							{
+								bHit = LO[a] >= Box.Min[a] && LO[a] <= Box.Max[a];
+								continue;
+							}
+							float Ta = (Box.Min[a] - LO[a]) / LD[a], Tb = (Box.Max[a] - LO[a]) / LD[a];
+							if (Ta > Tb) { Swap(Ta, Tb); }
+							T0 = FMath::Max(T0, Ta);
+							T1 = FMath::Min(T1, Tb);
+							bHit = T0 <= T1;
+						}
+						if (bHit && T0 > 0.0f && T0 * 60000.0f < BestT)
+						{
+							// Skip what the ray starts inside of (the camera in a big volume) and the crawler's own parts.
+							if (M->GetOwner() && M->GetOwner() == PC->GetPawn())
+							{
+								continue;
+							}
+							BestT = T0 * 60000.0f;
+							Best = M;
+						}
+					}
+					if (!Best)
+					{
+						UE_LOG(LogTemp, Display, TEXT("[DCC Probe] (%.2f,%.2f) sky"), U, V);
+						continue;
+					}
+					UMaterialInterface* Mat = Best->GetMaterial(0);
+					const UMaterialInstance* Inst = Cast<UMaterialInstance>(Mat);
+					const FString MatName = Mat ? (Inst && Inst->Parent ? FString::Printf(TEXT("%s<%s>"), *Mat->GetName(), *Inst->Parent->GetName()) : Mat->GetName()) : TEXT("none");
+					UE_LOG(LogTemp, Display, TEXT("[DCC Probe] (%.2f,%.2f) %.0f m: %s mesh %s mat %s size %s at %s"), U, V, BestT / 100.0f,
+						*Best->GetOwner()->GetActorNameOrLabel(), *Best->GetStaticMesh()->GetName(), *MatName,
+						*(Best->Bounds.BoxExtent * 2.0f).ToCompactString(), *Best->GetComponentLocation().ToCompactString());
+				}
+			}
+		});
+	}));
+
+// DCC.CrashSend [delay]: (dev) press SEND CRASH REPORT on the main menu's crash panel (Session/DCCCrashReport).
+static FAutoConsoleCommandWithWorldAndArgs GDevCrashSend(TEXT("DCC.CrashSend"), TEXT("DCC.CrashSend [delay]: (dev) send the pending crash report."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		After(World, Args.Num() > 0 ? FCString::Atof(*Args[0]) : 0.0f, [](UWorld*)
+		{
+			UE_LOG(LogTemp, Log, TEXT("[DCC Crash] dev send (pending: %d)"), DCCCrashReport::HasPending() ? 1 : 0);
+			DCCCrashReport::Send([](bool bOk, const FString& Result) { UE_LOG(LogTemp, Log, TEXT("[DCC Crash] dev send result: %d %s"), bOk ? 1 : 0, *Result); });
 		});
 	}));

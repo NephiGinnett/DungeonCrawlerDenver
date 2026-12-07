@@ -148,6 +148,10 @@ struct FDCCOpenedLootBoxResult
 
 	UPROPERTY(BlueprintReadOnly, Category = "LootBox")
 	TArray<FDCCBoonDef> Boons;
+
+	/** Potions put straight into the opener's pack (2026-12-07, in place of boons). */
+	UPROPERTY(BlueprintReadOnly, Category = "LootBox")
+	TArray<FName> Consumables;
 };
 
 /** What kind of thing one revealed entry is, so the screen can draw it. */

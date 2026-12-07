@@ -71,9 +71,56 @@ namespace DCCSummons
 		return Variant == Shiny ? TEXT("Shiny") : Variant == Shadow ? TEXT("Shadow") : TEXT("");
 	}
 
-	float ShinyChance(uint8 Tier)
+	float ShinyChance(uint8 /*Tier*/)
 	{
-		return 0.08f + 0.06f * FMath::Min<uint8>(Tier, TierCount - 1);
+		return 0.03f;
+	}
+
+	uint8 VariantTier(uint8 Variant)
+	{
+		return Variant == Shiny ? 3 : Variant == Shadow ? 2 : 0;
+	}
+
+	namespace
+	{
+		// Middling gear (2026-12-04): rows tagged Silver or Gold; failing that, a d8 to d10 weapon or armour worth one or two
+		// points. Never the best in the table, never junk.
+		FName MediumGear(const UDataTable* Table, bool bWeapon)
+		{
+			if (!Table)
+			{
+				return NAME_None;
+			}
+			TArray<FName> Tagged, Fallback;
+			for (const TPair<FName, uint8*>& Row : Table->GetRowMap())
+			{
+				const FDCCEquipmentDef* Def = reinterpret_cast<const FDCCEquipmentDef*>(Row.Value);
+				if (!Def)
+				{
+					continue;
+				}
+				const bool bSlot = bWeapon ? Def->Slot == EDCCEquipmentSlot::MainHand
+					: (Def->Slot == EDCCEquipmentSlot::Body || Def->Slot == EDCCEquipmentSlot::Head);
+				if (!bSlot)
+				{
+					continue;
+				}
+				if (Def->Rarity == EDCCLootBoxTier::Silver || Def->Rarity == EDCCLootBoxTier::Gold)
+				{
+					Tagged.Add(Row.Key);
+					continue;
+				}
+				const int32 Points = Def->BonusStrength + Def->BonusIntelligence + Def->BonusConstitution + Def->BonusDexterity
+					+ Def->BonusCharisma + Def->EvadeBonus;
+				if (Def->Rarity == EDCCLootBoxTier::None
+					&& (bWeapon ? (Def->WeaponDamageDie >= 8 && Def->WeaponDamageDie <= 10) : (Points >= 1 && Points <= 2)))
+				{
+					Fallback.Add(Row.Key);
+				}
+			}
+			const TArray<FName>& Pool = Tagged.IsEmpty() ? Fallback : Tagged;
+			return Pool.IsEmpty() ? NAME_None : Pool[FMath::RandRange(0, Pool.Num() - 1)];
+		}
 	}
 
 	void ComputeTiers(TArray<uint8>& OutTiers)
@@ -93,7 +140,7 @@ namespace DCCSummons
 		OutTiers.Init(0, Friends.Num());
 		for (int32 Rank = 0; Rank < Ranked.Num(); ++Rank)
 		{
-			OutTiers[Ranked[Rank].Value] = Rank == 0 ? 3 : Rank == 1 ? 2 : Rank <= 3 ? 1 : 0;
+			OutTiers[Ranked[Rank].Value] = 0; // everyone the same since 2026-12-04; the variant is the rarity
 		}
 	}
 
@@ -147,23 +194,12 @@ namespace DCCSummons
 			}
 		}
 		const float Look = FMath::FRand();
-		Out.Variant = Look < ShinyChance(Out.Tier) ? Shiny : Look < ShinyChance(Out.Tier) + ShadowChance ? Shadow : Plain;
-		if (EquipmentTable && FMath::FRand() < ArmedChance)
+		Out.Variant = Look < ShinyChance(0) ? Shiny : Look < ShinyChance(0) + ShadowChance ? Shadow : Plain;
+		Out.Tier = VariantTier(Out.Variant);
+		if (Out.Variant != Plain)
 		{
-			// Any one-handed or two-handed weapon in the gear table.
-			TArray<FName> Weapons;
-			for (const TPair<FName, uint8*>& Row : EquipmentTable->GetRowMap())
-			{
-				const FDCCEquipmentDef* Def = reinterpret_cast<const FDCCEquipmentDef*>(Row.Value);
-				if (Def && Def->Slot == EDCCEquipmentSlot::MainHand)
-				{
-					Weapons.Add(Row.Key);
-				}
-			}
-			if (!Weapons.IsEmpty())
-			{
-				Out.Weapon = Weapons[FMath::RandRange(0, Weapons.Num() - 1)];
-			}
+			Out.Weapon = MediumGear(EquipmentTable, true);
+			Out.Armour = MediumGear(EquipmentTable, false);
 		}
 		return Out;
 	}
@@ -228,6 +264,10 @@ namespace DCCSummons
 		if (!Summon.Weapon.IsNone() && Ally->Equipment)
 		{
 			Ally->Equipment->Equip(Summon.Weapon);
+		}
+		if (!Summon.Armour.IsNone() && Ally->Equipment)
+		{
+			Ally->Equipment->Equip(Summon.Armour);
 		}
 
 		if (DropHeight > 0.0f)

@@ -70,7 +70,9 @@ def main() -> int:
         wait_for = os.environ.get("DCC_TEST_WAITFOR", "")
         if wait_for:
             started = time.time()
-            while time.time() - started < 600 and game.poll() is None:
+            # DCC_TEST_WAITMAX=<seconds> gives up sooner (a map tour, where one map that never loads must not stall the rest).
+            wait_max = float(os.environ.get("DCC_TEST_WAITMAX", "600"))
+            while time.time() - started < wait_max and game.poll() is None:
                 if wait_for in log.read_text(encoding="utf-8", errors="ignore"):
                     break
                 time.sleep(1)
@@ -78,13 +80,14 @@ def main() -> int:
         for i in range(shots):
             before = set(out.glob("*.png"))
             subprocess.run([sys.executable, str(ROOT / "Tools" / "editor_ctl.py"), "shot", str(out)], capture_output=True, text=True)
-            # editor_ctl shoots every Unreal window (an open editor too). Keep the one that looks like the game: the
-            # 1280-wide window, else the newest.
+            # editor_ctl shoots every Unreal window (an open editor too). Keep this run's own window: its files are
+            # named <stamp>_<pid>_<n>.png. Two test copies at once (another session testing, or a stuck copy) used to
+            # hand back the other game's window (2026-12-05). Else the 1280-wide window, else the newest.
             new = sorted(set(out.glob("*.png")) - before, key=lambda p: p.stat().st_mtime)
-            pick = None
+            pick = next((p for p in new if f"_{game.pid}_" in p.name), None)
             try:
                 from PIL import Image
-                pick = next((p for p in new if 1270 <= Image.open(p).size[0] <= 1320), None)
+                pick = pick or next((p for p in new if 1270 <= Image.open(p).size[0] <= 1320), None)
             except ImportError:
                 pass
             pick = pick or (new[-1] if new else None)

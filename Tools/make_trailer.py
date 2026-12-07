@@ -100,6 +100,102 @@ GACHA = {
 }
 TITLE_FADE = 2.5
 
+# The Training Grounds (2026-12-07): Hiss walks the new hall (Arcade/DCCTrainingTrailer.cpp). His lines come from
+# Tools/make_training_trailer_vo.py, the beat from the Boythrob song, and it ends on the Supercan warning card.
+DOWNLOADS = Path.home() / "Downloads"
+TRAINING = {
+    "game": "/Script/DungeonCrawlerDenver.DCCLobbyGameMode",
+    "command": "DisableAllScreenMessages, DCC.TrainingTrailer",
+    "frames": Path(r"D:\Builds\TrainingTrailerFrames"),
+    "length": 56.0,
+    "title": "DUNGEON CRAWLER DENVER",
+    "subtitle": "THE TRAINING GROUNDS  -  now open, south of the Safe Room",
+    "bed": ROOT / "Content" / "Songs" / "Repo Rally.mp3",
+    "bed_start": 20.0,
+    "beat": ROOT / "SourceArt" / "Boythrob" / "FiveOne_IfTheMountain.m4a",
+    "beat_start": 153.5,   # the build into the last chorus
+    "beat_at": 46.0,       # CJ's pose ends and the boombox drops it
+    "bell_at": 26.1,       # Kyle rings the bell
+    "card": 3.8,           # the title card, on black
+    "warning": DOWNLOADS / "Supercan-Warning.jpg",
+    "warning_sound": DOWNLOADS / "Warning Sound.mp3",
+    "out": Path(r"D:\Builds\TrainingGrounds_Trailer.mp4"),
+    "log": "TrainingTrailer.log",
+    "res": (1920, 1080),
+}
+
+
+def bell_wav(dest):
+    """The Training Grounds' bell, the same struck tone the game makes in code (DCCTraining.cpp BellPcm)."""
+    import numpy as np
+    import soundfile as sf
+    rate = 48000
+    t = np.arange(rate * 3) / rate
+    partials = [(523, 1.0, 1.1), (1046, 0.5, 1.6), (1250, 0.35, 2.2), (1572, 0.3, 2.8), (2093, 0.18, 3.6)]
+    v = sum(a * np.sin(2 * np.pi * f * t) * np.exp(-d * t) for f, a, d in partials)
+    v = v * np.minimum(1.0, t * 400.0) * 0.33
+    sf.write(str(dest), v.astype(np.float32), rate)
+
+
+def encode_training(spec, out):
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from make_training_trailer_vo import LINES, OUT as VO_DIR
+    frames = sorted(spec["frames"].glob("frame_*.png"))
+    if not frames:
+        sys.exit("no frames; run without --encode-only first")
+    first = int(frames[0].stem.split("_")[1])
+    length = len(frames) / FPS
+    card = spec["card"]
+    warn_len = float(subprocess.run([str(FFMPEG.with_name("ffprobe.exe")), "-v", "error", "-show_entries", "format=duration",
+                                     "-of", "csv=p=0", str(spec["warning_sound"])], capture_output=True, text=True, check=True).stdout) + 0.4
+    bell = spec["frames"] / "bell.wav"
+    bell_wav(bell)
+    inputs = ["-framerate", str(FPS), "-start_number", str(first), "-i", str(spec["frames"] / "frame_%05d.png"),
+              "-loop", "1", "-framerate", str(FPS), "-t", f"{warn_len:.2f}", "-i", str(spec["warning"]),
+              "-ss", str(spec["bed_start"]), "-t", f"{length + card:.2f}", "-i", str(spec["bed"]),
+              "-ss", str(spec["beat_start"]), "-t", "9", "-i", str(spec["beat"]),
+              "-i", str(bell), "-i", str(spec["warning_sound"])]
+    for i in range(len(LINES)):
+        inputs += ["-i", str(VO_DIR / f"VO_{i}.wav")]
+    t_in = 0.6
+    title_alpha = f"if(lt(t,{t_in}),0,min(1,(t-{t_in})/1.4))"
+    sub_alpha = f"if(lt(t,{t_in + 1.0}),0,min(1,(t-{t_in + 1.0})/1.4))"
+    beat_at = spec["beat_at"]
+    video = (
+        f"[0:v]scale=1920:1080:flags=lanczos,drawbox=x=0:y=0:w=iw:h={BAR}:color=black:t=fill,"
+        f"drawbox=x=0:y=ih-{BAR}:w=iw:h={BAR}:color=black:t=fill,fade=t=in:st=0:d=1.2,"
+        f"fade=t=out:st={length - 1.0:.2f}:d=1.0,setsar=1,format=yuv420p[foot];"
+        f"color=c=black:s=1920x1080:r={FPS}:d={card},"
+        f"drawtext=fontfile='{TITLE_FONT}':text='{spec['title']}':fontsize=120:fontcolor=white:alpha='{title_alpha}'"
+        f":x=(w-text_w)/2:y=(h-text_h)/2-50:shadowcolor=black@0.6:shadowx=4:shadowy=4,"
+        f"drawtext=fontfile='{SUB_FONT}':text='{spec['subtitle']}':fontsize=40:fontcolor=0xFFD27A:alpha='{sub_alpha}'"
+        f":x=(w-text_w)/2:y=(h/2)+50,fade=t=out:st={card - 0.5:.2f}:d=0.5,setsar=1,format=yuv420p[card];"
+        # The warning lands hard (no fade in), with a quick punch-in, and goes out to black at the very end.
+        f"[1:v]scale=1920:1080:flags=lanczos,zoompan=z='if(lt(on,4),1.12-0.03*on,1.0)':d=1:s=1920x1080:fps={FPS},"
+        f"fade=t=out:st={warn_len - 0.35:.2f}:d=0.35,setsar=1,format=yuv420p[warn];"
+        f"[foot][card][warn]concat=n=3:v=1:a=0[vout]"
+    )
+    # Audio: a low bed under Hiss (out before the beat), the boombox, the bell, his lines, then the warning sound.
+    vo = len(LINES)
+    parts = [
+        f"[2:a]volume=0.16,afade=t=in:st=0:d=1.5,afade=t=out:st={beat_at - 2.0:.2f}:d=1.8,atrim=0:{beat_at:.2f}[bed]",
+        f"[3:a]volume=0.95,afade=t=in:st=0:d=0.15,afade=t=out:st=5.4:d=1.4,atrim=0:6.9,adelay=delays={int(beat_at * 1000)}:all=1[beat]",
+        f"[4:a]volume=0.8,adelay=delays={int(spec['bell_at'] * 1000)}:all=1[bell]",
+        f"[5:a]volume=1.0,adelay=delays={int((length + card) * 1000)}:all=1[warn]",
+    ]
+    for i, (at, _) in enumerate(LINES):
+        parts.append(f"[{6 + i}:a]volume=1.15,adelay=delays={int(at * 1000)}:all=1[vo{i}]")
+    mix = "[bed][beat][bell][warn]" + "".join(f"[vo{i}]" for i in range(vo))
+    parts.append(f"{mix}amix=inputs={4 + vo}:normalize=0:duration=longest,atrim=0:{length + card + warn_len:.2f}[aout]")
+    graph = video + ";" + ";".join(parts)
+    cmd = [str(FFMPEG), "-y", "-hide_banner", "-loglevel", "error", *inputs, "-filter_complex", graph,
+           "-map", "[vout]", "-map", "[aout]", "-c:v", "libx264", "-preset", "slow", "-crf", "17", "-pix_fmt", "yuv420p",
+           "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)]
+    Path(out).parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(cmd, check=True)
+    print(f"wrote {out} ({length + card + warn_len:.1f} s)")
+    drive_copy(Path(out))
+
 
 def render(spec):
     frames_dir = spec["frames"]
@@ -197,12 +293,18 @@ def main():
     ap.add_argument("--rally", action="store_true", help="Repo Rally ad instead of Fourteener")
     ap.add_argument("--haunt", action="store_true", help="Dead Air ad instead of Fourteener")
     ap.add_argument("--gacha", action="store_true", help="the F.I.A.T. ad (Marcel in the Den)")
+    ap.add_argument("--training", action="store_true", help="the Training Grounds video (Hiss in the Safe Room)")
     ap.add_argument("--seed", type=int, default=None, help="Dead Air: mine layout seed")
     ap.add_argument("--song", default=None)
     ap.add_argument("--start", type=float, default=None, help="where in the song the ad's audio starts, seconds")
     ap.add_argument("--out", default=None)
     ap.add_argument("--encode-only", action="store_true")
     args = ap.parse_args()
+    if args.training:
+        if not args.encode_only:
+            render(TRAINING)
+        encode_training(TRAINING, args.out or TRAINING["out"])
+        return
     spec = RALLY if args.rally else HAUNT if args.haunt else GACHA if args.gacha else CLIMB
     if args.seed is not None:
         spec["extra"] = [f"-MineSeed={args.seed}"]

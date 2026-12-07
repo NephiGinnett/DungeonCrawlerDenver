@@ -5,6 +5,17 @@
 #include "DCCCasino.generated.h"
 
 class ADCCArcadeLobby;
+
+/** A floor piece the casino animates: reads like a raw pointer, but is weak, so a piece that has gone reads as null
+ *  instead of freed memory (2026-12-05: guests crashed in AnimateFloor as the party left the Den). */
+template <class T>
+struct TDCCFloorPiece
+{
+	TWeakObjectPtr<T> Ptr;
+	TDCCFloorPiece& operator=(T* In) { Ptr = In; return *this; }
+	operator T*() const { return Ptr.Get(); }
+	T* operator->() const { return Ptr.Get(); }
+};
 class ADCCCharacterBase;
 class APlayerState;
 class APointLight;
@@ -349,7 +360,10 @@ private:
 		TWeakObjectPtr<ADCCCharacterBase> Who;
 		int32 Pay = 0;
 		FString Text;
+		bool bBox = false;   // the prize wheel's BOX wedge: a Bronze loot box instead of tickets
 	};
+	/** The prize wheel is free, one spin a player every few minutes (keyed by crawler name; server only). */
+	TMap<FString, double> WheelNextSpin;
 	TArray<FPendingPay> PendingPays[TableCount];
 	FString PendingLine[TableCount];
 	double RevealAt[TableCount] = {};
@@ -361,17 +375,19 @@ private:
 	bool SpendFor(ADCCCharacterBase* Who, int32 Price);
 
 	// Reels and levers (every screen).
-	AActor* SlotSymbolActors[SlotCount][3][6] = {};
-	AActor* SlotLevers[SlotCount][2] = {};
-	AActor* SlotTops[SlotCount] = {};
-	ATextRenderActor* SlotSigns[SlotCount] = {};
+	// Weak, not raw (2026-12-05): a raw pointer to a piece that had gone crashed guests as the party left the Den
+	// (AActor::SetActorRotation on freed memory, from AnimateFloor). A weak pointer reads as empty instead.
+	TDCCFloorPiece<AActor> SlotSymbolActors[SlotCount][3][6];
+	TDCCFloorPiece<AActor> SlotLevers[SlotCount][2];
+	TDCCFloorPiece<AActor> SlotTops[SlotCount];
+	TDCCFloorPiece<ATextRenderActor> SlotSigns[SlotCount];
 	float ReelAngle[SlotCount][3] = {};
 	float ReelFrom[SlotCount][3] = {};
 	float ReelTo[SlotCount][3] = {};
 	float SlotAge[SlotCount] = {};
 	bool SlotLive[SlotCount] = {};
 	uint8 SlotSeen[SlotCount] = {};
-	AActor* WheelLever[2] = {};
+	TDCCFloorPiece<AActor> WheelLever[2];
 	float WheelLeverAge = 99.0f;
 	float BallT[SeatCount] = {};
 	int32 BallPts[SeatCount] = {};
@@ -386,26 +402,26 @@ private:
 	/** 1 sends the puck to the north goal, -1 to the south goal. */
 	int32 PuckSide = 0;
 
-	AActor* PrizeDisc = nullptr;
+	TDCCFloorPiece<AActor> PrizeDisc;
 	/** Four bands per slice, narrow at the hub and wide at the rim. Twelve slices, each pay twice. */
-	AActor* PrizeParts[12][4] = {};
-	ATextRenderActor* WheelLabels[12] = {};
-	AActor* WheelPegs[12] = {};
-	AActor* WheelBulbs[24] = {};
-	AActor* WheelFlapper = nullptr;
-	AActor* RouletteDisc = nullptr;
-	AActor* RoulettePockets[37] = {};
-	AActor* RouletteFrets[37] = {};
-	AActor* RouletteCross[2] = {};
-	AActor* RouletteBallActor = nullptr;
-	AActor* Puck = nullptr;
-	AActor* Mallets[2] = {};
-	AActor* SkeeBalls[SeatCount] = {};
-	AActor* SkeeRings[SeatCount][5] = {};
-	AActor* Cards[7][5] = {};
-	AActor* Chase[10] = {};
-	ATextRenderActor* Marquees[TableCount] = {};
-	APointLight* PitLights[TableCount] = {};
+	TDCCFloorPiece<AActor> PrizeParts[12][4];
+	TDCCFloorPiece<ATextRenderActor> WheelLabels[12];
+	TDCCFloorPiece<AActor> WheelPegs[12];
+	TDCCFloorPiece<AActor> WheelBulbs[24];
+	TDCCFloorPiece<AActor> WheelFlapper;
+	TDCCFloorPiece<AActor> RouletteDisc;
+	TDCCFloorPiece<AActor> RoulettePockets[37];
+	TDCCFloorPiece<AActor> RouletteFrets[37];
+	TDCCFloorPiece<AActor> RouletteCross[2];
+	TDCCFloorPiece<AActor> RouletteBallActor;
+	TDCCFloorPiece<AActor> Puck;
+	TDCCFloorPiece<AActor> Mallets[2];
+	TDCCFloorPiece<AActor> SkeeBalls[SeatCount];
+	TDCCFloorPiece<AActor> SkeeRings[SeatCount][5];
+	TDCCFloorPiece<AActor> Cards[7][5];
+	TDCCFloorPiece<AActor> Chase[10];
+	TDCCFloorPiece<ATextRenderActor> Marquees[TableCount];
+	TDCCFloorPiece<APointLight> PitLights[TableCount];
 	int32 FindSeat(const APlayerState* State, int32& Table, int32& Seat) const;
 	bool Near(const FRoom& Layout, int32 Table, const FVector& At) const;
 	void Sit(ADCCCharacterBase* Who, const FRoom& Layout, int32 Table, int32 Seat);

@@ -546,6 +546,17 @@ void UDCCGearBenchWidget::RemoveWorn(FName Key)
 			}
 			Body->Wallet->ApplyOutfit(BenchCosmetics);
 		}
+		// Prize Counter pieces are equipment now (2026-12-05): take it out of its slot too.
+		if (Body->Equipment && Body->HasAuthority())
+		{
+			for (int32 i = 0; i < int32(EDCCEquipmentSlot::MAX); ++i)
+			{
+				if (Body->Equipment->GetEquippedId(EDCCEquipmentSlot(i)) == Id)
+				{
+					Body->Equipment->Unequip(EDCCEquipmentSlot(i));
+				}
+			}
+		}
 	}
 	else if (Body->Equipment)
 	{
@@ -592,7 +603,10 @@ void UDCCGearBenchWidget::RebuildWornList()
 			}
 			FDCCEquipmentDef Def;
 			const FString Name = Body->Equipment->FindItem(Id, Def) && !Def.DisplayName.IsEmpty() ? Def.DisplayName.ToString() : Id.ToString();
-			Rows.Add({ Id, FString::Printf(TEXT("%s  (%s)"), *Name, *UEnum::GetDisplayValueAsText(GearSlot).ToString()) });
+			// A Prize Counter piece keeps its old grip key, so the nudges already in DCCBench.json still apply.
+			const bool bShapes = DCCCosmetics::Find(Id) != nullptr;
+			Rows.Add({ bShapes ? FName(*(FString(TEXT("Cosmetic.")) + Id.ToString())) : Id,
+				FString::Printf(TEXT("%s  (%s)"), *Name, *UEnum::GetDisplayValueAsText(GearSlot).ToString()) });
 		}
 	}
 	if (Body && Body->Wallet)

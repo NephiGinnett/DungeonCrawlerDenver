@@ -14,6 +14,7 @@
 // The rock round each corridor is rebuilt as blocks (BuildMine), at most 6 m a side so the cliff texture repeats at
 // rock scale. BuildMountain hollows the rest of the mountain round the shaft as before.
 
+#include "Classes/DCCBasicClasses.h"
 #include "Arcade/DCCArcadeGames.h"
 #include "Characters/DCCEnemyCharacter_Cave.h"
 #include "Characters/DCCCharacterBase.h"
@@ -32,8 +33,13 @@
 #include "Stats/DCCStatsComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/BoxComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Rooms/DCCClimbPoint.h"
 #include "Session/DCCProfile.h"
+#include "Session/DCCIntegrity.h"
+#include "Items/DCCInventoryComponent.h"
+#include "Items/DCCPickup_Equipment.h"
+#include "Equipment/DCCEquipmentComponent.h"
 #include "Dialogue/DCCVoiceLines.h"
 #include "UI/DCCHUD.h"
 #include "Camera/PlayerCameraManager.h"
@@ -41,6 +47,7 @@
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Engine/TextRenderActor.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
@@ -123,27 +130,6 @@ namespace
 				C.Levels.Add(FVector(Mid, Z));
 				C.Spine.Add(FVector(B, Z));
 
-				// Side branches (2026-12-03, Zoe: "Make cave entrances have a few different branches"): a short drift in
-				// from the level's inner wall either side of the stope, ending in a dead-end gallery. Only where the
-				// spiral leaves room between it and the shaft (the wide lower block; the upper gates are too tight).
-				const float Wall = R - HalfW;
-				if (Wall >= 900.0f) // the gallery stays clear of the shaft: it sits 520+ cm to one side of it
-				{
-					for (float SideSign : { -1.0f, 1.0f })
-					{
-						const float Ac = SideSign * 740.0f;
-						auto Rect = [&](float A0, float A1, float D0, float D1, float Height)
-						{
-							const FVector2D P0 = Along * A0 + Out * D0, P1 = Along * A1 + Out * D1;
-							return FBoxL{ FVector(FMath::Min(P0.X, P1.X), FMath::Min(P0.Y, P1.Y), Z),
-								FVector(FMath::Max(P0.X, P1.X), FMath::Max(P0.Y, P1.Y), Z + Height) };
-						};
-						C.Carve.Add(Rect(Ac - 200.0f, Ac + 200.0f, Wall - 440.0f, Wall + 40.0f, TunnelHt));      // the drift
-						C.Carve.Add(Rect(Ac - 220.0f, Ac + 220.0f, Wall - 740.0f, Wall - 380.0f, TunnelHt + 60.0f)); // the gallery
-						C.Galleries.Add(FVector(Along * Ac + Out * (Wall - 560.0f), Z));
-						C.GalleryIn.Add(FVector(-Out, 0.0f));
-					}
-				}
 				++Side;
 
 				// A ramp down the next side, between its corner squares (those belong to the flat sides). Carved as six
@@ -200,6 +186,224 @@ namespace
 	}
 }
 
+namespace
+{
+	/**
+	 * Branching hallways (2026-12-05, Zoe: "the interior rooms in the mountain need to be more like long branching
+	 * hallways. Right now they're just kind of random rooms that barely branch off the main line").
+	 *
+	 * Each level gets a maze of 4 m drifts on a 6 m grid, grown from wherever the level's own tunnel, stope or rooms
+	 * already are, into every grid point at that height that is still solid rock: not the shaft, not a ramp passing
+	 * through, not another level's tunnel (levels are 6 m apart, so a drift may run right over or under one). A
+	 * backtracking walk makes long winding runs with side branches; the deepest dead ends become galleries (a camp and
+	 * a pack, MineDressing). Seeded per gate and level, so every machine carves the same mine. Only the wide lower block
+	 * has room; the upper gates' 22 m block is all spiral already.
+	 */
+	void AddBranches(ADCCArcadeClimb::FMineCorridor& C, float Half, int32 GalleriesPerLevel)
+	{
+		using namespace DCCMineArt;
+		constexpr float Pitch = 600.0f;   // 4 m drift, 2 m of rock to the next one
+		constexpr float Gap = 40.0f;      // the least rock left between a new drift and another level's rooms beside it
+		const int32 N = FMath::FloorToInt((Half - HalfW - 250.0f) / Pitch);
+		if (N < 2 || FParse::Param(FCommandLine::Get(), TEXT("NoMineBranches")))
+		{
+			return;
+		}
+		const int32 Dim = 2 * N + 1;
+		int32 Carved = 0;
+		for (int32 k = 0; k < C.Levels.Num(); ++k)
+		{
+			const float Z = C.Levels[k].Z;
+			const int32 Mark = C.Carve.Num();
+			auto SameLevel = [&](const FBoxL& B) { return B.bFloor && FMath::Abs(B.Min.Z - Z) < 1.0f; };
+			auto Inside = [](const FBoxL& B, const FVector2D& P) { return P.X > B.Min.X && P.X < B.Max.X && P.Y > B.Min.Y && P.Y < B.Max.Y; };
+			auto Hits = [&](const FBoxL& Box, const FVector2D* EndA, const FVector2D* EndB)
+			{
+				(void)EndA; (void)EndB;
+				const float S = Shaft + 150.0f;
+				if (Box.Min.X < S && Box.Max.X > -S && Box.Min.Y < S && Box.Max.Y > -S)
+				{
+					return true;
+				}
+				if (C.Gate == 0 && k == 1)
+				{
+					// The middle of the stope's back wall stays rock: the Safe Room door hangs there (SafeDoors).
+					const FVector2D P(C.Levels[k].X, C.Levels[k].Y), Out = P.GetSafeNormal(), Along(-Out.Y, Out.X);
+					const FBoxL Keep = Around(P - Out * (HalfW + C.StopeIn), Along, Out, 300.0f, 350.0f, 0.0f, Z, TunnelHt);
+					if (Box.Min.X < Keep.Max.X && Box.Max.X > Keep.Min.X && Box.Min.Y < Keep.Max.Y && Box.Max.Y > Keep.Min.Y)
+					{
+						return true;
+					}
+				}
+				for (int32 i = 0; i < Mark; ++i)
+				{
+					const FBoxL& B = C.Carve[i];
+					if (B.Max.Z <= Z - 60.0f || B.Min.Z >= Z + TunnelHt + 60.0f)
+					{
+						continue;
+					}
+					if (SameLevel(B))
+					{
+						continue; // the level's own tunnel, stope and rooms: a drift that meets them just opens into them
+					}
+					if (Box.Min.X < B.Max.X + Gap && Box.Max.X > B.Min.X - Gap && Box.Min.Y < B.Max.Y + Gap && Box.Max.Y > B.Min.Y - Gap)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			auto At = [&](int32 Idx) { return FVector2D(((Idx / Dim) - N) * Pitch, ((Idx % Dim) - N) * Pitch); };
+
+			// 0 rock we may not touch, 1 already open (the level), 2 rock a drift may take.
+			TArray<uint8> State;
+			State.SetNumZeroed(Dim * Dim);
+			TArray<int32> Starts;
+			for (int32 Idx = 0; Idx < Dim * Dim; ++Idx)
+			{
+				const FVector2D P = At(Idx);
+				bool bOpen = false;
+				for (int32 i = 0; i < Mark && !bOpen; ++i)
+				{
+					bOpen = SameLevel(C.Carve[i]) && Inside(C.Carve[i], P);
+				}
+				if (bOpen)
+				{
+					State[Idx] = 1;
+					Starts.Add(Idx);
+				}
+				else if (!Hits(SegmentBox(P, P, Z, TunnelHt), nullptr, nullptr))
+				{
+					State[Idx] = 2;
+				}
+			}
+
+			FRandomStream R(7100 + C.Gate * 131 + k * 17);
+			for (int32 i = Starts.Num() - 1; i > 0; --i)
+			{
+				Starts.Swap(i, R.RandRange(0, i));
+			}
+			TArray<int32> Parent, Depth;
+			Parent.Init(-1, Dim * Dim);
+			Depth.Init(0, Dim * Dim);
+			TArray<bool> Seen, HasChild;
+			Seen.Init(false, Dim * Dim);
+			HasChild.Init(false, Dim * Dim);
+			for (int32 S : Starts)
+			{
+				Seen[S] = true;
+			}
+			const int32 Steps[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
+			for (int32 S : Starts)
+			{
+				TArray<int32> Stack = { S };
+				TArray<int32> LastDir;
+				LastDir.Init(-1, Dim * Dim);
+				while (Stack.Num())
+				{
+					const int32 Cur = Stack.Last();
+					const int32 Ci = Cur / Dim, Cj = Cur % Dim;
+					TArray<int32> Options;
+					for (int32 d = 0; d < 4; ++d)
+					{
+						const int32 Ni = Ci + Steps[d][0], Nj = Cj + Steps[d][1];
+						if (Ni < 0 || Nj < 0 || Ni >= Dim || Nj >= Dim)
+						{
+							continue;
+						}
+						const int32 Nb = Ni * Dim + Nj;
+						if (State[Nb] != 2 || Seen[Nb])
+						{
+							continue;
+						}
+						const FVector2D A = At(Cur), B = At(Nb);
+						if (Hits(SegmentBox(A, B, Z, TunnelHt), &A, &B))
+						{
+							continue;
+						}
+						Options.Add(d);
+						if (d == LastDir[Cur])
+						{
+							Options.Add(d); // a bias toward carrying straight on: long runs, not a zigzag
+						}
+					}
+					if (Options.Num() == 0)
+					{
+						Stack.Pop();
+						continue;
+					}
+					const int32 d = Options[R.RandRange(0, Options.Num() - 1)];
+					const int32 Nb = (Ci + Steps[d][0]) * Dim + (Cj + Steps[d][1]);
+					C.Carve.Add(SegmentBox(At(Cur), At(Nb), Z, TunnelHt));
+					++Carved;
+					Seen[Nb] = true;
+					Parent[Nb] = Cur;
+					Depth[Nb] = Depth[Cur] + 1;
+					HasChild[Cur] = true;
+					LastDir[Nb] = d;
+					Stack.Add(Nb);
+				}
+			}
+
+			// A map of the level in the log: # rock, o the level itself, + a new drift.
+			for (int32 j = Dim - 1; j >= 0; --j)
+			{
+				FString Row;
+				for (int32 i = 0; i < Dim; ++i)
+				{
+					const int32 Idx = i * Dim + j;
+					Row += State[Idx] == 1 ? TEXT("o") : Parent[Idx] >= 0 ? TEXT("+") : TEXT("#");
+				}
+				UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s level %d  %s"), C.Name, k + 1, *Row);
+			}
+
+			// The deepest dead ends get a gallery: a little wider, somebody's camp in it.
+			TArray<int32> Ends;
+			for (int32 Idx = 0; Idx < Dim * Dim; ++Idx)
+			{
+				if (Parent[Idx] >= 0 && !HasChild[Idx] && Depth[Idx] >= 2)
+				{
+					Ends.Add(Idx);
+				}
+			}
+			Ends.Sort([&Depth](int32 A, int32 B) { return Depth[A] > Depth[B]; });
+			for (int32 e = 0; e < Ends.Num() && e < GalleriesPerLevel; ++e)
+			{
+				const FVector2D P = At(Ends[e]);
+				const FVector2D In = (P - At(Parent[Ends[e]])).GetSafeNormal();
+				const FBoxL Room{ FVector(P.X - 270.0f, P.Y - 270.0f, Z), FVector(P.X + 270.0f, P.Y + 270.0f, Z + TunnelHt) };
+				const int32 Before = C.Carve.Num();
+				// Widen only where every neighbouring drift keeps its wall, and nothing else at this height is near.
+				bool bClear = !Hits(Room, &P, nullptr);
+				for (int32 i = Mark; i < Before && bClear; ++i)
+				{
+					const FBoxL& B = C.Carve[i];
+					const bool bOwn = Inside(B, P);
+					if (!bOwn && Room.Min.X < B.Max.X + 60.0f && Room.Max.X > B.Min.X - 60.0f && Room.Min.Y < B.Max.Y + 60.0f && Room.Max.Y > B.Min.Y - 60.0f)
+					{
+						bClear = false;
+					}
+				}
+				if (bClear)
+				{
+					C.Carve.Add(Room);
+				}
+				C.Galleries.Add(FVector(P, Z));
+				C.GalleryIn.Add(FVector(In, 0.0f));
+			}
+		}
+		float Lo = TNumericLimits<float>::Max(), Hi = -TNumericLimits<float>::Max();
+		for (const FBoxL& Box : C.Carve)
+		{
+			Lo = FMath::Min(Lo, Box.Min.Z);
+			Hi = FMath::Max(Hi, Box.Max.Z);
+		}
+		C.BandMin = Lo - 150.0f;
+		C.BandMax = Hi + 150.0f;
+		UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s: %d branch drifts, %d galleries"), C.Name, Carved, C.Galleries.Num());
+	}
+}
+
 const TArray<ADCCArcadeClimb::FMineCorridor>& ADCCArcadeClimb::MineCorridors()
 {
 	// Gates as GatePad numbers them: 0 Lucky Tuesday (25%), 1 High Camp (50%), 2 Upper Workings (75%). The two upper
@@ -216,6 +420,7 @@ const TArray<ADCCArcadeClimb::FMineCorridor>& ADCCArcadeClimb::MineCorridors()
 			const FVector2D Along(-OutDir.Y, OutDir.X);
 			const float R = FVector2D(P.X, P.Y).Size();
 			Lucky.Carve.Add(Around(FVector2D(P.X, P.Y), Along, OutDir, 400.0f, R - 450.0f, -(R - 900.0f) , P.Z, 520.0f));
+			AddBranches(Lucky, WideHalf, 3);
 		}
 		Out.Add(MakeCorridor(1, TEXT("HIGH CAMP"), MidZ + 40.0f, 3, 650.0f, 450.0f, NarrowHalf, 800.0f, 125.0f, 125.0f));
 		Out.Add(MakeCorridor(2, TEXT("UPPER WORKINGS"), TopZ * 0.75f, 2, 650.0f, 450.0f, NarrowHalf, 800.0f, 125.0f, 125.0f));
@@ -388,11 +593,7 @@ void ADCCArcadeClimb::BuildMine()
 
 		// 4. Dressing. The mouth: a timber frame on the face, the name over it, and a lamp just inside.
 		const FVector Mouth = O + C.Portal;
-		for (float Side : { -1.0f, 1.0f })
-		{
-			Paint(Block(Mouth + FVector(25.0f, Side * 225.0f, TunnelHt * 0.5f + 10.0f), FVector(40, 40, TunnelHt + 20.0f), Timber, 0.0f, false), Wood);
-		}
-		Paint(Block(Mouth + FVector(25.0f, 0.0f, TunnelHt + 30.0f), FVector(50, 520, 45), Timber, 0.0f, false), Wood);
+		TimberSet(Mouth + FVector(25.0f, 0.0f, 0.0f), FVector(0, 1, 0), 245.0f, TunnelHt + 52.0f, 42.0f);
 		Sign(Mouth + FVector(-150.0f, 0.0f, 330.0f), 0.0f, FString::Printf(TEXT("%d LEVEL%s TO THE JUNCTION"), C.Levels.Num(), C.Levels.Num() == 1 ? TEXT("") : TEXT("S")),
 			FColor(235, 220, 190), 18.0f);
 		Light(Mouth + FVector(-250.0f, 0.0f, 360.0f), FLinearColor(1.0f, 0.62f, 0.32f), 3000.0f, 1200.0f);
@@ -413,12 +614,8 @@ void ADCCArcadeClimb::BuildMine()
 				FString::Printf(TEXT("LEVEL %d"), k + 1), FColor(255, 214, 120), 26.0f);
 			for (float Side : { -1.0f, 1.0f })
 			{
-				const FVector Set = P + Along * Side * 520.0f;
-				for (float Wall : { -1.0f, 1.0f })
-				{
-					Paint(Block(Set + Out * Wall * (HalfW - 25.0f) + FVector(0, 0, TunnelHt * 0.5f), FVector(34, 34, TunnelHt), Timber, 0.0f, false), Wood);
-				}
-				Paint(Block(Set + FVector(0, 0, TunnelHt - 25.0f), FVector(FMath::Abs(Out.X) * HalfW * 2.0f + 40.0f, FMath::Abs(Out.Y) * HalfW * 2.0f + 40.0f, 40.0f), Timber, 0.0f, false), Wood);
+				// Worn Old Mine beams since the graphics pass (2026-12-05); painted blocks before.
+				TimberSet(P + Along * Side * 520.0f, Out, HalfW - 8.0f, TunnelHt, 34.0f);
 			}
 		}
 
@@ -441,9 +638,65 @@ void ADCCArcadeClimb::BuildMine()
 				Paint(Rail, Metal);
 				StopGateParts[C.Gate].Add(Rail);
 			}
-			Sign(S + Out * 230.0f + FVector(0, 0, 470.0f), (-Out).Rotation().Yaw, TEXT("CAGE STOP"), FColor(255, 214, 120), 26.0f);
-			Sign(S + Out * 230.0f + FVector(0, 0, 420.0f), (-Out).Rotation().Yaw, TEXT("Opens when the cage comes up. Six to a cage. Up to the summit, then down."),
-				FColor(235, 230, 220), 14.0f);
+			// No sign here (2026-12-07, Zoe: "another useless sign. Just get rid of this sign in front of the cage"). The numbered
+			// circles and the gate say it.
+			// The line: person-sized circles along the left wall, numbered, front at the cage.
+			for (int32 k = 0; k < MineLineLength; ++k)
+			{
+				FVector Spot = O + MineLineSpot(C.Gate, k);
+				{
+					// On the floor as built (its tiles stand above the stop's own height; the first circles were under them).
+					FHitResult Floor;
+					FCollisionQueryParams Down(SCENE_QUERY_STAT(DCCLineCircle), false);
+					const bool bFloor = GetWorld()->LineTraceSingleByChannel(Floor, Spot + FVector(0, 0, 150.0f), Spot - FVector(0, 0, 150.0f), ECC_Visibility, Down);
+					if (bFloor)
+					{
+						Spot.Z = Floor.ImpactPoint.Z;
+					}
+					// The ground tiles (step 2 above) lie over the rock with no collision, up to ~12 cm higher by stacking order.
+					int32 TileOrder = 0;
+					for (int32 i = 0; i < C.Carve.Num(); ++i)
+					{
+						const FMineBox& B = C.Carve[i];
+						const FVector L = Spot - O;
+						if (B.bFloor && L.X >= B.Min.X && L.X <= B.Max.X && L.Y >= B.Min.Y && L.Y <= B.Max.Y && FMath::Abs(B.Min.Z - L.Z) < 40.0f)
+						{
+							TileOrder = FMath::Max(TileOrder, i);
+						}
+					}
+					Spot.Z += 2.5f + TileOrder * 0.2f;
+					UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s line circle %d at %s (floor %s)"), C.Name, k + 1, *(Spot - O).ToCompactString(), bFloor && Floor.GetActor() ? *Floor.GetActor()->GetName() : TEXT("none"));
+				}
+				Shape(TEXT("Cylinder"), Spot + FVector(0, 0, 1.5f), FVector(78.0f, 78.0f, 2.0f), FLinearColor(0.95f, 0.72f, 0.12f), FRotator::ZeroRotator, false);
+				Shape(TEXT("Cylinder"), Spot + FVector(0, 0, 2.0f), FVector(64.0f, 64.0f, 2.0f), FLinearColor(0.07f, 0.06f, 0.05f), FRotator::ZeroRotator, false);
+				if (ATextRenderActor* Num = Sign(Spot + FVector(0, 0, 4.0f), 0.0f, FString::FromInt(k + 1), FColor(255, 200, 90), 34.0f, false))
+				{
+					Num->SetActorRotation(FRotator(90.0f, (-Out).Rotation().Yaw, 0.0f)); // flat on the floor, read from behind it
+				}
+			}
+			// The threshold (2026-12-07, Zoe: numbers over heads "as they cross the threshold"): a painted line across the
+			// landing behind the last circle. Over it, you have a number in the line (TickCageQueue).
+			{
+				FVector T = S + Out * CageQueueDepth;
+				FHitResult Floor;
+				FCollisionQueryParams Down(SCENE_QUERY_STAT(DCCLineThreshold), false);
+				if (GetWorld()->LineTraceSingleByChannel(Floor, T + FVector(0, 0, 150.0f), T - FVector(0, 0, 150.0f), ECC_Visibility, Down))
+				{
+					T.Z = Floor.ImpactPoint.Z;
+				}
+				int32 TileOrder = 0;
+				for (int32 i = 0; i < C.Carve.Num(); ++i)
+				{
+					const FMineBox& B = C.Carve[i];
+					const FVector L = T - O;
+					if (B.bFloor && L.X >= B.Min.X && L.X <= B.Max.X && L.Y >= B.Min.Y && L.Y <= B.Max.Y && FMath::Abs(B.Min.Z - L.Z) < 40.0f)
+					{
+						TileOrder = FMath::Max(TileOrder, i);
+					}
+				}
+				T.Z += 3.0f + TileOrder * 0.2f;
+				Shape(TEXT("Cube"), T, FVector(12.0f, HalfW * 2.0f - 30.0f, 2.0f), FLinearColor(0.95f, 0.72f, 0.12f), FRotator(0.0f, Out.Rotation().Yaw, 0.0f), false);
+			}
 			Light(S + FVector(0, 0, 560.0f), FLinearColor(1.0f, 0.7f, 0.4f), 4000.0f, 1500.0f);
 		}
 	}
@@ -670,6 +923,7 @@ void ADCCArcadeClimb::SpawnCanteenDrinkers()
 		Body->DisplayName = FText::FromString(FString::Printf(TEXT("%s\n%s"), D.Name, D.Tag));
 		Body->FinishSpawning(Where);
 		Body->SetRivalLook(D.Seed, DCCRivalLook::ClassForRole(D.Role, D.Seed));
+		ToughenRival(Body);
 		if (UCharacterMovementComponent* Move = Body->GetCharacterMovement())
 		{
 			// Walking, so they settle onto the floor (frozen, one spawned on the bar). Nothing tells them to go anywhere.
@@ -745,7 +999,8 @@ void ADCCArcadeClimb::TickCanteen()
 		Body->SetActorRotation(FRotator(0.0f, FMath::FixedTurn(Body->GetActorRotation().Yaw, Want, 4.0f), 0.0f));
 		if (Near && !Body->bRivalHostile)
 		{
-			RivalSay(Body, TEXT("CANTEEN"));
+			// Half the time, why they are sitting in a mine at all (2026-12-04, Zoe: NPCs "could have dialogue about why they're there").
+			RivalSay(Body, FMath::FRand() < 0.5f ? TEXT("CANTEEN_WHY") : TEXT("CANTEEN"));
 		}
 	}
 }
@@ -897,7 +1152,7 @@ namespace DCCMineFoes
 	const int32 KillPoints[3] = { 15, 10, 6 };
 	const float CrewChance[3] = { 0.25f, 0.40f, 0.60f };
 	const int32 TalkDC[3] = { 11, 13, 15 };    // the top crews want the fast door most
-	const int32 Bribe[3] = { 30, 45, 60 };
+	const int32 Bribe[3] = { 250, 250, 250 }; // gold a head, per person in line (2026-12-06, Zoe)
 	const TCHAR* CrewBosses[] = { TEXT("Dutch"), TEXT("Marlowe"), TEXT("Ida Bell"), TEXT("Kessler"), TEXT("Sunny Okafor") };
 
 	// Each kind of slot draws from a few bodies (2026-12-03, Zoe: "a wider variety"), so no two levels look alike.
@@ -1127,6 +1382,165 @@ int32 ADCCArcadeClimb::MineGateAtStop(const ADCCCharacterBase* Who) const
 	return -1;
 }
 
+FVector ADCCArcadeClimb::MineLineSpot(int32 Gate, int32 Index) const
+{
+	if (!MineCorridors().IsValidIndex(Gate))
+	{
+		return FVector::ZeroVector;
+	}
+	// Single file along the left wall, front at the cage, so crawlers walk past on the right (2026-12-06, Zoe: a queue,
+	// person-sized circles). Past the marked six the rest bunch up behind.
+	const FMineCorridor& C = MineCorridors()[Gate];
+	const FVector Across(-C.StationOut.Y, C.StationOut.X, 0.0f);
+	return C.Station + C.StationOut * (150.0f + FMath::Min(Index, MineLineLength + 1) * 105.0f) - Across * 105.0f;
+}
+
+void ADCCArcadeClimb::MineLine(int32 Gate, TArray<FMineFoe*>& Out)
+{
+	Out.Reset();
+	for (FMineFoe& Foe : MineFoes)
+	{
+		const ADCCEnemyCharacter* Body = Foe.Body.Get();
+		if (Foe.bCrew && Foe.Gate == Gate && Foe.bArrived && !Foe.bAside && Body && Body->IsAlive() && !IsCageRider(Body))
+		{
+			Out.Add(&Foe);
+		}
+	}
+}
+
+bool ADCCArcadeClimb::InCageQueue(int32 Gate, const FVector& Local, float Slack) const
+{
+	if (!MineCorridors().IsValidIndex(Gate))
+	{
+		return false;
+	}
+	const FMineCorridor& C = MineCorridors()[Gate];
+	const FVector Across(-C.StationOut.Y, C.StationOut.X, 0.0f);
+	const FVector D = Local - C.Station;
+	const FVector Flat(D.X, D.Y, 0.0f);
+	const float Out = FVector::DotProduct(Flat, C.StationOut);
+	const float Side = FVector::DotProduct(Flat, Across);
+	return Out >= -60.0f && Out <= CageQueueDepth + Slack && FMath::Abs(Side) <= DCCMineArt::HalfW + 60.0f + Slack && FMath::Abs(D.Z) < 250.0f;
+}
+
+int32 ADCCArcadeClimb::CageQueuePlace(int32 Gate, const ADCCCharacterBase* Who) const
+{
+	if (Gate < 0 || Gate >= 3 || !Who)
+	{
+		return 0;
+	}
+	return CageQueue[Gate].IndexOfByPredicate([Who](const TWeakObjectPtr<ADCCCharacterBase>& W) { return W.Get() == Who; }) + 1;
+}
+
+bool ADCCArcadeClimb::CrawlerAheadInQueue(int32 Gate, const ADCCCharacterBase* Who) const
+{
+	if (Gate < 0 || Gate >= 3)
+	{
+		return false;
+	}
+	const int32 Mine = CageQueuePlace(Gate, Who);
+	const TArray<TWeakObjectPtr<ADCCCharacterBase>>& Q = CageQueue[Gate];
+	for (int32 i = 0; i < (Mine > 0 ? Mine - 1 : Q.Num()); ++i)
+	{
+		const ADCCCharacterBase* Ahead = Q[i].Get();
+		if (Ahead && Ahead->IsPlayerControlled())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ADCCArcadeClimb::TickCageQueue()
+{
+	if (!HasAuthority())
+	{
+		return;
+	}
+	const FVector O = GetActorLocation();
+	auto LocalOf = [&O](const ADCCCharacterBase* C) { return C->GetActorLocation() - O - FVector(0, 0, 90.0f); };
+	TArray<APlayerController*> Players;
+	GetPlayers(Players);
+	TArray<ADCCCharacterBase*> Numbered;
+	for (int32 g = 0; g < 3 && g < MineCorridors().Num(); ++g)
+	{
+		TArray<TWeakObjectPtr<ADCCCharacterBase>>& Q = CageQueue[g];
+		TArray<FMineFoe*> Crew;
+		if (!(MineCrewAngry & uint8(1 << g)))
+		{
+			MineLine(g, Crew); // a crew that is fighting has left the line
+		}
+		auto InCrew = [&Crew](const ADCCCharacterBase* Who) { return Crew.ContainsByPredicate([Who](const FMineFoe* F) { return F->Body.Get() == Who; }); };
+		auto Queued = [&Q](const ADCCCharacterBase* Who) { return Q.ContainsByPredicate([Who](const TWeakObjectPtr<ADCCCharacterBase>& W) { return W.Get() == Who; }); };
+		// Out of the line: gone, down, aboard, or back over the threshold (with a step of slack); a rival talked or paid out.
+		for (int32 i = Q.Num() - 1; i >= 0; --i)
+		{
+			const ADCCCharacterBase* Who = Q[i].Get();
+			bool bKeep = Who && Who->IsAlive() && !IsCageRider(Who) && InCageQueue(g, LocalOf(Who), 150.0f);
+			if (bKeep && !Who->IsPlayerControlled())
+			{
+				bKeep = InCrew(Who);
+			}
+			if (!bKeep)
+			{
+				if (Who && Who->IsPlayerControlled())
+				{
+					const FVector D = LocalOf(Who) - MineCorridors()[g].Station;
+					UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s leaves the %s line (alive %d, rider %d, out %.0f, z %.0f)"),
+						*Who->GetActorNameOrLabel(), MineCorridors()[g].Name, Who->IsAlive() ? 1 : 0, IsCageRider(Who) ? 1 : 0,
+						FVector::DotProduct(FVector(D.X, D.Y, 0.0f), MineCorridors()[g].StationOut), D.Z);
+				}
+				Q.RemoveAt(i);
+			}
+		}
+		// Into the line, at the back: the crew holding this stop (front first), then any crawler over the threshold.
+		for (FMineFoe* F : Crew)
+		{
+			ADCCEnemyCharacter* Body = F->Body.Get();
+			if (Body && !Queued(Body) && InCageQueue(g, LocalOf(Body)))
+			{
+				Q.Add(Body);
+			}
+		}
+		for (APlayerController* PC : Players)
+		{
+			ADCCCharacterBase* Crawler = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+			if (Crawler && Crawler->IsAlive() && !IsCageRider(Crawler) && !Queued(Crawler) && InCageQueue(g, LocalOf(Crawler)))
+			{
+				Q.Add(Crawler);
+				UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s takes number %d in the %s line"), *Crawler->GetActorNameOrLabel(), Q.Num(), MineCorridors()[g].Name);
+				if (Crawler->Wallet)
+				{
+					Crawler->Wallet->Tell(Q.Num() == 1
+						? FString(TEXT("You're first in line for the cage."))
+						: FString::Printf(TEXT("You're number %d in line for the cage."), Q.Num()));
+				}
+			}
+		}
+		for (int32 i = 0; i < Q.Num(); ++i)
+		{
+			if (ADCCCharacterBase* Who = Q[i].Get())
+			{
+				Who->SetLinePlace(i + 1);
+				Numbered.Add(Who);
+			}
+		}
+	}
+	// A number comes off whoever left every line.
+	for (const TWeakObjectPtr<ADCCCharacterBase>& W : CageQueueNumbered)
+	{
+		if (ADCCCharacterBase* Who = W.Get(); Who && !Numbered.Contains(Who))
+		{
+			Who->SetLinePlace(0);
+		}
+	}
+	CageQueueNumbered.Reset();
+	for (ADCCCharacterBase* Who : Numbered)
+	{
+		CageQueueNumbered.Add(Who);
+	}
+}
+
 void ADCCArcadeClimb::RemoveMineCrew(int32 Gate)
 {
 	for (int32 i = MineFoes.Num() - 1; i >= 0; --i)
@@ -1167,16 +1581,18 @@ void ADCCArcadeClimb::SpawnMineCrew(int32 Gate)
 	};
 	const TCHAR* Boss = CrewBosses[FMath::RandRange(0, UE_ARRAY_COUNT(CrewBosses) - 1)];
 	const int32 Level = FMath::Clamp(MinePartyLevel() + 1, 1, 20);
-	const FVector Across(-C.StationOut.Y, C.StationOut.X, 0.0f);
 	const int32 First = FMath::RandRange(0, UE_ARRAY_COUNT(Bodies) - 1);
 	const int32 Size = DebugCrewSize > 0 ? FMath::Clamp(DebugCrewSize, 1, 5) : FMath::RandRange(3, 5);
 	DebugCrewSize = 0;
-	// The boss in front of the cage, the crew round the landing behind.
-	const FVector2D Spots[5] = { { 160.0f, 0.0f }, { 320.0f, -230.0f }, { 320.0f, 230.0f }, { 470.0f, -110.0f }, { 470.0f, 110.0f } };
+	// In line: the boss at the front of the queue by the cage, the crew behind, one to a circle (2026-12-06). Each has a
+	// name of their own now, since each is talked to on their own.
+	static const TCHAR* CrewFirst[] = { TEXT("Rook"), TEXT("Patsy"), TEXT("Gil"), TEXT("Moxie"), TEXT("Tash"), TEXT("Bartholomew"),
+		TEXT("Wren"), TEXT("Dolores"), TEXT("Augie"), TEXT("Cass"), TEXT("Lefty"), TEXT("June") };
+	const int32 NameAt = FMath::RandRange(0, UE_ARRAY_COUNT(CrewFirst) - 1);
 	int32 Spawned = 0;
 	for (int32 i = 0; i < Size; ++i)
 	{
-		const FVector Local = C.Station + C.StationOut * Spots[i].X + Across * Spots[i].Y;
+		const FVector Local = MineLineSpot(Gate, i);
 		const FVector At = O + Local + FVector(0, 0, 110.0f);
 		const FTransform Where(FRotator(0.0f, C.StationOut.Rotation().Yaw, 0.0f), At);
 		ADCCEnemyCharacter* Body = World->SpawnActorDeferred<ADCCEnemyCharacter>(Bodies[(First + i) % UE_ARRAY_COUNT(Bodies)], Where, nullptr, nullptr,
@@ -1191,7 +1607,8 @@ void ADCCArcadeClimb::SpawnMineCrew(int32 Gate)
 		Body->AggroRadius = 500.0f;
 		Body->LeashRadius = 4000.0f;
 		Body->CorpseLifeSpan = 8.0f;
-		Body->DisplayName = FText::FromString(i == 0 ? FString::Printf(TEXT("%s\nCREW BOSS"), Boss) : FString::Printf(TEXT("%s's crew"), Boss));
+		const FString Own = i == 0 ? FString(Boss) : FString(CrewFirst[(NameAt + i) % UE_ARRAY_COUNT(CrewFirst)]);
+		Body->DisplayName = FText::FromString(Own); // one line (2026-12-06, Zoe: the floating text overlapped); TickMineLine numbers them
 		Body->FinishSpawning(Where);
 		if (Body->Stats)
 		{
@@ -1204,6 +1621,7 @@ void ADCCArcadeClimb::SpawnMineCrew(int32 Gate)
 		Foe.Body = Body;
 		Foe.Gate = Gate;
 		Foe.bCrew = true;
+		Foe.Name = Own;
 		Foe.Worth = 25;
 		Foe.Speed = 380.0f;
 		Foe.LastHp = Body->Stats ? Body->Stats->CurrentHitPoints : 0;
@@ -1320,6 +1738,10 @@ bool ADCCArcadeClimb::CanUse(const ADCCCharacterBase* Who) const
 	{
 		return true;
 	}
+	if (NearTorchRack(Who))
+	{
+		return true;
+	}
 	if (SafeDoorNear(Who) >= 0)
 	{
 		return true; // a Safe Room door
@@ -1353,11 +1775,81 @@ void ADCCArcadeClimb::Use(ADCCCharacterBase* Who)
 		CenterBrief(Who);
 		return;
 	}
+	if (NearTorchRack(Who))
+	{
+		TakeTorch(Who);
+		return;
+	}
 	const int32 Gate = MineGateAtStop(Who);
 	if (Who && Who->Wallet && Gate >= 0 && MineCrewHolds(Gate))
 	{
 		Who->Wallet->Client_OpenMineTalk(Gate); // the talk panel: Intimidate, Persuade, Bribe
 	}
+}
+
+bool ADCCArcadeClimb::NearTorchRack(const AActor* Who) const
+{
+	const ADCCCharacterBase* Body = Cast<ADCCCharacterBase>(Who);
+	if (!Body || Body->IsClimbing())
+	{
+		return false;
+	}
+	const FVector D = Body->GetActorLocation() - TorchRackSpot();
+	return D.Size2D() < 230.0f && FMath::Abs(D.Z) < 250.0f;
+}
+
+void ADCCArcadeClimb::DebugPitchCamp(ADCCCharacterBase* Who)
+{
+	if (!HasAuthority() || !Who)
+	{
+		return;
+	}
+	// On the fort side of High Camp's shelf, near the narrow peak, clear of the sign and the flag.
+	const FVector At = GetActorLocation() + FVector(NarrowHalf + 220.0f, -420.0f, MidZ);
+	Camps.Add(At);
+	Who->ForceReleaseClimb();
+	Who->TeleportTo(At + FVector(520.0f, 0.0f, 100.0f), FRotator(0.0f, 180.0f, 0.0f), false, true);
+	if (APlayerController* PC = Cast<APlayerController>(Who->GetController()))
+	{
+		PC->SetControlRotation(FRotator(-15.0f, 180.0f, 0.0f));
+	}
+}
+
+void ADCCArcadeClimb::TakeTorch(ADCCCharacterBase* Who)
+{
+	if (!HasAuthority() || !Who || !Who->Equipment || !Who->Inventory || !DCCIntegrity::Allow(Who, TEXT("TorchRack"), 0.5f, 2.0f))
+	{
+		return;
+	}
+	auto Tell = [Who](const FString& Text)
+	{
+		if (Who->Wallet)
+		{
+			Who->Wallet->Tell(Text);
+		}
+	};
+	FDCCEquipmentDef Def;
+	if (!Who->Equipment->FindItem(TEXT("Torch"), Def))
+	{
+		return;
+	}
+	// Two to a crawler: one to burn and a spare. Counts what is lit in the hand as well as the bag.
+	int32 Have = Who->Equipment->GetEquippedId(EDCCEquipmentSlot::OffHand) == FName(TEXT("Torch")) ? 1 : 0;
+	for (const FDCCInventoryItem& Row : Who->Inventory->Items)
+	{
+		Have += Row.EquipmentItemId == FName(TEXT("Torch")) ? 1 : 0;
+	}
+	if (Have >= 2)
+	{
+		Tell(TEXT("Two torches is the limit. The quartermaster has opinions about fire."));
+		return;
+	}
+	if (Who->Inventory->IsFull() || !Who->Inventory->AddItemRecord(ADCCPickup_Equipment::StaticClass(), Def.DisplayName, Def.MassKilograms, TEXT("Torch")))
+	{
+		Tell(TEXT("Your bag is full. Drop something first."));
+		return;
+	}
+	Tell(Have == 0 ? TEXT("You take a torch. It is on your belt: press its number to light it.") : TEXT("You take a spare torch."));
 }
 
 void ADCCArcadeClimb::MineTalk(ADCCCharacterBase* Who, uint8 Choice)
@@ -1413,6 +1905,86 @@ void ADCCArcadeClimb::MineTalk(ADCCCharacterBase* Who, uint8 Choice)
 	uint8& Tried = MineTalkTried.FindOrAdd(PS);
 	const int32 DC = MineTalkDC(Gate);
 	const FString Me = PS->GetPlayerName();
+	// Charm and the bribe work on one person at a time, whoever is at the front of the line (2026-12-06, Zoe: "persuade each
+	// person in line one by one ... buy off 250 gold each"). Out of the line, they stand aside and ride after you if it fits.
+	if (Choice == 1 || Choice == 2)
+	{
+		TArray<FMineFoe*> Line;
+		MineLine(Gate, Line);
+		if (Line.Num() == 0)
+		{
+			Who->Wallet->Tell(TEXT("Nobody is left in line ahead of you."));
+			return;
+		}
+		FMineFoe& Front = *Line[0];
+		ADCCEnemyCharacter* FrontBody = Front.Body.Get();
+		// Ahead of the whole crew in the shared line already (2026-12-07): nobody to talk past.
+		const int32 MyPlace = CageQueuePlace(Gate, Who);
+		const int32 FrontPlace = CageQueuePlace(Gate, FrontBody);
+		if (MyPlace > 0 && (FrontPlace == 0 || MyPlace < FrontPlace))
+		{
+			Who->Wallet->Tell(FString::Printf(TEXT("You're number %d, ahead of them already. You get on first."), MyPlace));
+			return;
+		}
+		auto StepAside = [&]()
+		{
+			Front.bAside = true;
+			const int32 Left = Line.Num() - 1;
+			if (Left > 0)
+			{
+				TellStop(FString::Printf(TEXT("%s steps out of line. %d still ahead of you: %s is next."), *Front.Name, Left, *Line[1]->Name));
+			}
+			else
+			{
+				TellStop(TEXT("The last of them steps aside. You get in first; they squeeze in after if there is room."));
+				HissSoon(TEXT("MC_TALK_WIN"));
+			}
+		};
+		if (Choice == 1)
+		{
+			if (Front.Charmed.Contains(PS))
+			{
+				Who->Wallet->Tell(FString::Printf(TEXT("%s has had your charm already. Somebody else can try, or pay."), *Front.Name));
+				return;
+			}
+			Front.Charmed.Add(PS);
+			const FDCCCheckResult Roll = Who->Stats->ResolveCheck(EDCCAbility::Charisma, DC, 0);
+			const FString Sum = FString::Printf(TEXT("d20 %d + %d = %d vs %d"), Roll.Roll, Roll.Modifier, Roll.Total, DC);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s charms %s: %s %s"), *Me, *Front.Name, *Sum, Roll.bSuccess ? TEXT("success") : TEXT("fail"));
+			if (Roll.bSuccess)
+			{
+				TellStop(FString::Printf(TEXT("%s charms %s (%s)."), *Me, *Front.Name, *Sum));
+				if (FrontBody)
+				{
+					RivalSay(FrontBody, TEXT("YIELD_CHARM"), true);
+				}
+				StepAside();
+			}
+			else
+			{
+				TellStop(FString::Printf(TEXT("%s turns on the charm for %s (%s). \"Get in line.\""), *Me, *Front.Name, *Sum));
+			}
+			return;
+		}
+		const int32 Price = MineBribe(Gate);
+		const FString Key = DCCProfile::KeyFor(PS);
+		const int32 Have = Key.IsEmpty() ? 0 : DCCProfile::GetTickets(Key);
+		if (Have < Price || !DCCProfile::SpendTickets(Key, Price))
+		{
+			Who->Wallet->Tell(FString::Printf(TEXT("%s wants %d gold to give up their place. You have %d."), *Front.Name, Price, Have));
+			return;
+		}
+		Who->Wallet->Tickets = DCCProfile::GetTickets(Key);
+		MineCrewPurse[Gate] += Price;
+		UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s paid %s %d gold"), *Me, *Front.Name, Price);
+		TellStop(FString::Printf(TEXT("%s pays %s %d gold."), *Me, *Front.Name, Price));
+		if (FrontBody)
+		{
+			RivalSay(FrontBody, TEXT("YIELD_PAID"), true);
+		}
+		StepAside();
+		return;
+	}
 	if (Choice == 0 || Choice == 1)
 	{
 		const uint8 Mark = uint8(1 << (Gate * 2 + Choice));
@@ -1472,17 +2044,19 @@ void ADCCArcadeClimb::MineTalk(ADCCCharacterBase* Who, uint8 Choice)
 	if (Choice == 2)
 	{
 		const int32 Price = MineBribe(Gate);
-		int32& Have = Points.FindOrAdd(PS);
-		if (Have < Price)
+		// Paid in gold since the points went (2026-12-05).
+		const FString Key = DCCProfile::KeyFor(PS);
+		const int32 Have = Key.IsEmpty() ? 0 : DCCProfile::GetTickets(Key);
+		if (Have < Price || !DCCProfile::SpendTickets(Key, Price))
 		{
-			Who->Wallet->Tell(FString::Printf(TEXT("%s wants %d points to step aside. You have %d."), *Boss, Price, Have));
+			Who->Wallet->Tell(FString::Printf(TEXT("%s wants %d gold to step aside. You have %d."), *Boss, Price, Have));
 			return;
 		}
-		Have -= Price;
+		Who->Wallet->Tickets = DCCProfile::GetTickets(Key);
 		MineCrewPurse[Gate] += Price;
 		LetUsFirst();
-		UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s paid %s %d points"), *Me, *Boss, Price);
-		TellStop(FString::Printf(TEXT("%s pays %s %d points. The crew steps aside: you get in first."), *Me, *Boss, Price));
+		UE_LOG(LogTemp, Log, TEXT("[DCC Mine] %s paid %s %d gold"), *Me, *Boss, Price);
+		TellStop(FString::Printf(TEXT("%s pays %s %d gold. The crew steps aside: you get in first."), *Me, *Boss, Price));
 		RivalSay(MineCrewSpeaker(Gate), TEXT("YIELD_PAID"), true);
 		HissSoon(TEXT("MC_BRIBE"));
 	}
@@ -1556,12 +2130,61 @@ void ADCCArcadeClimb::TickMineFoes(float DeltaSeconds)
 				{
 					continue;
 				}
-				const FMineFoe* Mate = MineFoes.FindByPredicate([Rider](const FMineFoe& F) { return F.Body.Get() == Rider; });
-				SeatsTaken += Rider->IsPlayerControlled() || (Mate && Mate->bCrew) || IsSummitRival(Rider) ? 1 : 0;
+				SeatsTaken += TakesCageSeat(Rider) ? 1 : 0;
 			}
 		}
 		return SeatsTaken >= MineCageCapacity;
 	};
+
+	// The line at each stop (2026-12-06): who is at the front for the talk panel, numbered nameplates, and once the last one
+	// in it has been talked or paid aside, the crew lets the crawlers in first and squeezes in after.
+	TickCageQueue();
+	MineLineFront.SetNum(3);
+	MineLineLeft.SetNum(3);
+	for (int32 g = 0; g < 3; ++g)
+	{
+		TArray<FMineFoe*> Line;
+		MineLine(g, Line);
+		const uint8 Bit = uint8(1 << g);
+		const bool bHolding = (MineCrewMask & Bit) && !(MineCrewAngry & Bit);
+		const FString Front = bHolding && Line.Num() > 0 ? Line[0]->Name : FString();
+		if (MineLineFront[g] != Front)
+		{
+			MineLineFront[g] = Front;
+		}
+		const uint8 Left = uint8(bHolding ? FMath::Min(Line.Num(), 255) : 0);
+		if (MineLineLeft[g] != Left)
+		{
+			MineLineLeft[g] = Left;
+		}
+		for (FMineFoe& Foe : MineFoes)
+		{
+			ADCCEnemyCharacter* Body = Foe.Body.Get();
+			if (!Foe.bCrew || Foe.Gate != g || !Body || Foe.Name.IsEmpty())
+			{
+				continue;
+			}
+			// The number in the line is drawn from LinePlace now (TickCageQueue), shared with the crawlers in it.
+			const FString Want = Foe.Name;
+			if (!Body->DisplayName.ToString().Equals(Want))
+			{
+				Body->DisplayName = FText::FromString(Want);
+			}
+		}
+		if (bHolding && Line.Num() == 0 && MineCrewCount(g) > 0 && !(MineCrewYield & Bit))
+		{
+			bool bAnyAside = false;
+			for (const FMineFoe& Foe : MineFoes)
+			{
+				bAnyAside |= Foe.bCrew && Foe.Gate == g && Foe.bAside;
+			}
+			if (bAnyAside)
+			{
+				MineCrewYield |= Bit;
+				MineCrewShare |= Bit;
+			}
+		}
+	}
 
 	for (int32 i = MineFoes.Num() - 1; i >= 0; --i)
 	{
@@ -1630,7 +2253,7 @@ void ADCCArcadeClimb::TickMineFoes(float DeltaSeconds)
 					if (Crawler->Wallet)
 					{
 						Crawler->Wallet->Tell(Share > 0
-							? FString::Printf(TEXT("%s's crew is down. Their purse is yours: %d points. The cage is free."), *Boss, Share)
+							? FString::Printf(TEXT("%s's crew is down. Their purse is yours: %d gold. The cage is free."), *Boss, Share)
 							: FString::Printf(TEXT("%s's crew is down. The cage is free."), *Boss));
 					}
 				}
@@ -1685,6 +2308,19 @@ void ADCCArcadeClimb::TickMineFoes(float DeltaSeconds)
 			{
 				RivalSay(Body, TEXT("BEG_RIDE"));
 			}
+			else if (Cage.Dock != Foe.Gate && LavaS < 0.0f && !(MineCrewAngry & Bit) && !Body->bRivalHostile)
+			{
+				// Quiet at the stop and a crawler walks up: why they are down here at all (2026-12-04, Zoe).
+				for (const APlayerController* PC : Players)
+				{
+					const APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+					if (Pawn && FVector::Dist(Pawn->GetActorLocation(), Body->GetActorLocation()) < 700.0f)
+					{
+						RivalSay(Body, TEXT("CREW_WHY"));
+						break;
+					}
+				}
+			}
 		}
 		// A rival who came in through the gate walks the corridor to the cage stop, and joins whoever is waiting there.
 		if (Foe.bCrew && !Foe.bArrived && !(MineCrewAngry & Bit) && MineCorridors().IsValidIndex(Foe.Gate))
@@ -1705,7 +2341,6 @@ void ADCCArcadeClimb::TickMineFoes(float DeltaSeconds)
 				{
 					MineCrewNames[Foe.Gate] = Foe.Name;
 					MineCrewPurse[Foe.Gate] = 0;
-					Body->DisplayName = FText::FromString(FString::Printf(TEXT("%s\nCREW BOSS"), *Foe.Name));
 					CageHiss(TEXT("MC_CREW"));
 					RivalSay(Body, TEXT("CREW_WAIT"), true);
 				}
@@ -1771,18 +2406,73 @@ void ADCCArcadeClimb::TickMineFoes(float DeltaSeconds)
 		{
 			bPlayersIn |= IsCageRider(W.Crawler);
 		}
-		const bool bMayBoard = !bPlayersIn || (MineCrewShare & Bit);
-		if (bHolds && Foe.bArrived && (bRiding || (bMayBoard && Cage.Dock == Foe.Gate && StopGateOpen(Foe.Gate, Cage) && (!(MineCrewYield & Bit) || (MineCrewShare & Bit)))))
+		bool bMayBoard = !bPlayersIn || (MineCrewShare & Bit);
+		bool bTheirTurn = !(MineCrewYield & Bit) || (MineCrewShare & Bit);
+		// A crawler ahead of them in the shared line gets on first (2026-12-07).
+		if (!Foe.bAside && CrawlerAheadInQueue(Foe.Gate, Body))
+		{
+			bMayBoard = false;
+		}
+		if (Foe.bAside)
+		{
+			// Talked or paid out of the line: in after the crawlers, or late in the stop if no crawler wants the ride.
+			bMayBoard = bTheirTurn = bPlayersIn || (Cage.Dock == Foe.Gate && Cage.LegT > Cage.LegLen * 0.6f);
+		}
+		if (bHolds && Foe.bArrived && (bRiding || (bMayBoard && Cage.Dock == Foe.Gate && StopGateOpen(Foe.Gate, Cage) && bTheirTurn)))
 		{
 			Body->bSiegeFight = false;
 			Body->ForgetTarget();
 			const FVector In = FVector(0.0f, 0.0f, Cage.Z) - Here;
-			if (!bRiding || In.Size2D() > 110.0f)
+			// Riding, they keep the spot they were put on (CageDeparts marks one each, 2026-12-06) instead of crowding the middle.
+			if (!bRiding)
 			{
 				const FVector Dir = FVector(In.X, In.Y, 0.0f).GetSafeNormal();
 				Body->SetMovementSpeedOverride(Foe.Speed);
 				Body->AddMovementInput(Dir, 1.0f);
 				Body->SetActorRotation(FRotator(0.0f, Dir.Rotation().Yaw, 0.0f));
+			}
+			continue;
+		}
+		// Waiting at the stop (2026-12-06, Zoe: a queue with person-sized circles): on its circle in the line, or, once talked
+		// or paid out of it, against the other wall further back, clear of the walk to the cage.
+		if (bHolds && Foe.bArrived && !bRiding && MineCorridors().IsValidIndex(Foe.Gate))
+		{
+			const FMineCorridor& C = MineCorridors()[Foe.Gate];
+			Body->bSiegeFight = false;
+			Body->ForgetTarget();
+			FVector Spot;
+			if (Foe.bAside)
+			{
+				int32 K = 0;
+				for (const FMineFoe& Other : MineFoes)
+				{
+					if (&Other == &Foe)
+					{
+						break;
+					}
+					K += Other.bCrew && Other.Gate == Foe.Gate && Other.bAside ? 1 : 0;
+				}
+				const FVector Across(-C.StationOut.Y, C.StationOut.X, 0.0f);
+				Spot = C.Station + C.StationOut * (470.0f + K * 100.0f) + Across * 140.0f;
+			}
+			else
+			{
+				// On the circle of their own number in the shared line; not numbered yet, behind everyone in it.
+				TArray<FMineFoe*> Line;
+				MineLine(Foe.Gate, Line);
+				const int32 Place = CageQueuePlace(Foe.Gate, Body);
+				Spot = MineLineSpot(Foe.Gate, Place > 0 ? Place - 1 : CageQueue[Foe.Gate].Num() + FMath::Max(0, Line.IndexOfByKey(&Foe)));
+			}
+			const FVector To = FVector(Spot.X - Here.X, Spot.Y - Here.Y, 0.0f);
+			if (To.Size() > 35.0f)
+			{
+				Body->SetMovementSpeedOverride(FMath::Min(Foe.Speed, 260.0f));
+				Body->AddMovementInput(To.GetSafeNormal(), 1.0f);
+				Body->SetActorRotation(FRotator(0.0f, To.Rotation().Yaw, 0.0f));
+			}
+			else
+			{
+				Body->SetActorRotation(FRotator(0.0f, (-C.StationOut).Rotation().Yaw, 0.0f)); // facing the cage
 			}
 			continue;
 		}
@@ -2081,12 +2771,30 @@ bool ADCCArcadeClimb::NearMinerNote(const AActor* Who) const
 
 int32 ADCCArcadeClimb::CageSeatsTaken() const
 {
-	int32 N = 0;
-	for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
+	return CageSeatsNet;
+}
+
+bool ADCCArcadeClimb::TakesCageSeat(const ADCCCharacterBase* Body) const
+{
+	if (!Body)
 	{
-		N += (It->IsCrawler() && DCCCage::Seated(*It) && IsCageRider(*It)) ? 1 : 0;
+		return false;
 	}
-	return N;
+	if (Body->IsPlayerControlled() || IsSummitRival(Body))
+	{
+		return true;
+	}
+	if (const ADCCEnemyCharacter* Npc = Cast<ADCCEnemyCharacter>(Body); Npc && Npc->PartyLeader)
+	{
+		return true; // a recruit rides with their crawler
+	}
+	const FMineFoe* Mate = MineFoes.FindByPredicate([Body](const FMineFoe& F) { return F.Body.Get() == Body; });
+	return Mate && Mate->bCrew;
+}
+
+bool ADCCArcadeClimb::CageInService() const
+{
+	return DCCCage::MountainRun(GetWorld());
 }
 
 bool ADCCArcadeClimb::NearCage(const AActor* Who) const
@@ -2158,8 +2866,19 @@ bool ADCCArcadeClimb::PlayersMayFight(const ADCCCharacterBase* A, const ADCCChar
 void ADCCArcadeClimb::CageHiss(const TCHAR* Tag, bool bForce)
 {
 	const double Now = ServerTime();
-	if (!bForce && Now < HissQuietUntil)
+	// While the Resinator fight is on, it is the only show: cage, crew and lava calls stay quiet (2026-12-04, Zoe).
+	const FString TagName(Tag);
+	if (bCenterEngaged && CenterResult == 0 && !TagName.StartsWith(TEXT("MC_BOSS")) && !TagName.StartsWith(TEXT("MC_CENTER")))
 	{
+		return;
+	}
+	if (Now < HissQuietUntil)
+	{
+		// He is mid-line. A line that matters waits its turn; anything else is simply not said.
+		if (bForce && HissQueue.Num() < 3 && !HissQueue.ContainsByPredicate([&TagName](const FHissQueued& Q) { return Q.Tag == TagName; }))
+		{
+			HissQueue.Add({ TagName, Now });
+		}
 		return;
 	}
 	TArray<const DCCCage::FHissLine*> Pool;
@@ -2188,9 +2907,30 @@ void ADCCArcadeClimb::CageHiss(const TCHAR* Tag, bool bForce)
 	}
 	const DCCCage::FHissLine* Line = Pool[FMath::RandRange(0, Pool.Num() - 1)];
 	HissUsed.Add(Line->Row);
-	HissQuietUntil = Now + DCCCage::LineSeconds(Line->Text);
+	// As long as the take really is, when there is one: a recorded line often runs longer than its words suggest.
+	float Seconds = DCCCage::LineSeconds(Line->Text);
+	const FString Take = DCCVoice::FindLine(TEXT("Hiss"), FName(*Line->Row));
+	if (!Take.IsEmpty())
+	{
+		Seconds = FMath::Max(Seconds, DCCVoice::LineSeconds(Take) + 0.4f);
+	}
+	HissQuietUntil = Now + Seconds;
 	UE_LOG(LogTemp, Log, TEXT("[DCC Cage] Hiss %s: %s"), *Line->Row, *Line->Text);
 	Multicast_CageHiss(Line->Row, Line->Text);
+}
+
+void ADCCArcadeClimb::DrainHissQueue()
+{
+	const double Now = ServerTime();
+	while (!HissQueue.IsEmpty() && Now >= HissQuietUntil)
+	{
+		const FHissQueued Next = HissQueue[0];
+		HissQueue.RemoveAt(0);
+		if (Now - Next.At <= 10.0) // older than that and the moment has passed
+		{
+			CageHiss(*Next.Tag, true);
+		}
+	}
 }
 
 void ADCCArcadeClimb::Multicast_CageHiss_Implementation(const FString& Row, const FString& Text)
@@ -2243,6 +2983,7 @@ void ADCCArcadeClimb::StartCage(APlayerState* Who, const FString& RivalName)
 
 void ADCCArcadeClimb::TickCage()
 {
+	DrainHissQueue();
 	UWorld* World = GetWorld();
 	if (!World || bPaidOut)
 	{
@@ -2254,6 +2995,36 @@ void ADCCArcadeClimb::TickCage()
 	GetPlayers(Players);
 
 	TickSummitRivals(Cage);
+	// The car is built on every machine and each moves its own copy, so a guest stands on a car the host cannot see
+	// under them. While it runs, the host takes a rider's own position (2026-12-05: CJ fell through it).
+	if (Cage.bRunning)
+	{
+		for (APlayerController* PC : Players)
+		{
+			ADCCCharacterBase* Rider = PC ? Cast<ADCCCharacterBase>(PC->GetPawn()) : nullptr;
+			// Anyone in the shaft's column, not just at the car's height: when the host hitches (a mine level spawning its
+			// foes), a guest's last report falls behind the car, and judging them by height dropped them (two-copy test).
+			const FVector L = Rider ? Rider->GetActorLocation() - GetActorLocation() : FVector::ZeroVector;
+			const bool bInShaft = FMath::Abs(L.X) < DCCMineArt::Shaft && FMath::Abs(L.Y) < DCCMineArt::Shaft && L.Z > -200.0f && L.Z < TopZ + 600.0f;
+			if (Rider && (IsCageRider(Rider) || (Cage.Dock < 0 && bInShaft)))
+			{
+				Rider->TrustGuestPosition(3.0); // long enough to ride out a host hitch (a mine level spawning its foes)
+				Rider->ForgetFall(1.0); // riding down the shaft is not a fall
+			}
+		}
+	}
+	{
+		int32 Seats = 0;
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			Seats += DCCCage::Seated(*It) && IsCageRider(*It) && TakesCageSeat(*It) ? 1 : 0;
+		}
+		if (CageSeatsNet != uint8(FMath::Min(Seats, 255)))
+		{
+			CageSeatsNet = uint8(FMath::Min(Seats, 255));
+			ForceNetUpdate();
+		}
+	}
 	if (CageStartedAt > -1.0e8 && !Cage.bRunning)
 	{
 		return; // a rival just started it
@@ -2430,10 +3201,10 @@ void ADCCArcadeClimb::CageDeparts(int32 Dock, int32 Leg)
 		const bool bSummitRival = IsSummitRival(Body);
 		if (!DCCCage::Seated(Body))
 		{
-			Unseated += bPlayer || (Foe && Foe->bCrew) || bSummitRival ? 1 : 0;
+			Unseated += TakesCageSeat(Body) ? 1 : 0;
 			continue;
 		}
-		if (!bPlayer && !(Foe && Foe->bCrew) && !bSummitRival)
+		if (!TakesCageSeat(Body))
 		{
 			Body->TeleportTo(CageLanding(Dock, Slot++), Body->GetActorRotation(), false, true);
 			continue;
@@ -2476,6 +3247,27 @@ void ADCCArcadeClimb::CageDeparts(int32 Dock, int32 Leg)
 			UE_LOG(LogTemp, Log, TEXT("[DCC Cage] full at %s: %d put back"), DCCCage::DockName(Dock), Put);
 		}
 	}
+	// Everyone riding onto a marked spot, crawlers first (2026-12-06, Zoe: "assigned spots on the elevator"), so nobody rides
+	// on the edge or in someone else's body. Only the feet move sideways; the car's floor height is kept.
+	{
+		Aboard.StableSort([](const FAboard& A, const FAboard& B) { return A.bPlayer && !B.bPlayer; });
+		const FVector O = GetActorLocation();
+		int32 Spot = 0;
+		for (const FAboard& A : Aboard)
+		{
+			if (Spot >= MineCageCapacity || !IsCageRider(A.Body))
+			{
+				continue;
+			}
+			const FVector Local = CageSpot(Spot++);
+			const FVector At = A.Body->GetActorLocation();
+			A.Body->TeleportTo(FVector(O.X + Local.X, O.Y + Local.Y, At.Z), A.Body->GetActorRotation(), false, true);
+			if (A.bPlayer && A.Body->Wallet)
+			{
+				A.Body->Wallet->Tell(FString::Printf(TEXT("Spot %d. Hold on."), Spot));
+			}
+		}
+	}
 	// A crew talked out of this ride gets in next time round.
 	if (Dock < 3)
 	{
@@ -2503,12 +3295,57 @@ void ADCCArcadeClimb::ClientTickCage()
 {
 	const FCageNow Cage = CageNow();
 	const FVector O = GetActorLocation();
+	// Where a rider is on their own machine, every 2 s while it runs, to read guest falls from a log (2026-12-05).
+	if (Cage.bRunning && GetWorld())
+	{
+		const APlayerController* LocalPC = GetWorld()->GetFirstPlayerController();
+		const APawn* Me = LocalPC ? LocalPC->GetPawn() : nullptr;
+		const double Real = GetWorld()->GetRealTimeSeconds();
+		if (Me && Real - LastCageRideLog > 2.0 && FVector::Dist2D(Me->GetActorLocation() - O, FVector::ZeroVector) < 600.0f)
+		{
+			LastCageRideLog = Real;
+			UE_LOG(LogTemp, Log, TEXT("[DCC CageRide] %s feet %.0f, car floor %.0f (%s)"), GetNetMode() == NM_Client ? TEXT("guest") : TEXT("host"),
+				Me->GetActorLocation().Z - O.Z - 90.0f, Cage.Z, IsCageRider(Me) ? TEXT("riding") : TEXT("NOT riding"));
+		}
+	}
 	if (AActor* Car = ElevatorCar.Get())
 	{
 		const FVector Want = O + FVector(0.0f, 0.0f, Cage.Z - 20.0f);
 		if (!Car->GetActorLocation().Equals(Want, 0.5f))
 		{
 			Car->SetActorLocation(Want);
+		}
+	}
+	// Riders stay on the floor while it moves (2026-12-05). It drops faster than a body falls, so riders floated off it, out
+	// of the host's "riding" box, got corrected, and dropped through (a two-copy test, and CJ on the night). Each body is
+	// held down by the one machine that drives it: a crawler by their own player's machine, everyone else by the host.
+	if (Cage.bRunning && Cage.Dock < 0 && GetWorld())
+	{
+		const bool bServer = HasAuthority();
+		for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
+		{
+			ADCCCharacterBase* Body = *It;
+			const bool bMine = Body->IsLocallyControlled() || (bServer && !Body->IsPlayerControlled());
+			UCapsuleComponent* Cap = Body->GetCapsuleComponent();
+			UCharacterMovementComponent* Move = Body->GetCharacterMovement();
+			if (!bMine || !Cap || !Move || !DCCCage::Seated(Body) || Body->IsClimbing())
+			{
+				continue;
+			}
+			const FVector At = Body->GetActorLocation();
+			const FVector L = At - O;
+			const float Half = Cap->GetScaledCapsuleHalfHeight();
+			const float Feet = L.Z - Half;
+			const bool bInShaft = FMath::Abs(L.X) < DCCMineArt::Shaft - 5.0f && FMath::Abs(L.Y) < DCCMineArt::Shaft - 5.0f;
+			if (bInShaft && Feet > Cage.Z - 350.0f && Feet < Cage.Z + 700.0f && (Feet > Cage.Z + 4.0f || Feet < Cage.Z - 1.0f))
+			{
+				Body->SetActorLocation(FVector(At.X, At.Y, O.Z + Cage.Z + Half + 1.0f));
+				Move->Velocity.Z = 0.0f;
+				if (Move->IsFalling())
+				{
+					Move->SetMovementMode(MOVE_Walking);
+				}
+			}
 		}
 	}
 	auto Show = [](AActor* Part, bool bOn)
@@ -3066,4 +3903,16 @@ void ADCCArcadeClimb::TickJunctionWalkers()
 			JunctionWalkers.RemoveAt(i);
 		}
 	}
+}
+
+void ADCCArcadeClimb::ToughenRival(ADCCEnemyCharacter* Body) const
+{
+	if (!Body || !Body->Stats || !HasAuthority())
+	{
+		return;
+	}
+	Body->Stats->Level = FMath::Max(Body->Stats->Level, MinePartyLevel());
+	Body->Stats->bCrawlerToughness = true;
+	Body->Stats->RefreshDerivedStats(true);
+	DCCBasicClasses::ApplyLearned(Body, false);
 }

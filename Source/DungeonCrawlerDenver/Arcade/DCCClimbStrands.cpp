@@ -49,7 +49,7 @@ void ADCCArcadeClimb::BuildStrands()
 			const FVector Center = O + FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Z + SegH * 0.5f);
 			if (AActor* Seg = Block(Center, FVector(Strand.Size * Taper, Strand.Size * Taper, SegH), Rock * (0.85f + 0.05f * (k % 3)), Strand.StartAngle + Strand.Turn * k))
 			{
-				Paint(Seg, CliffMat);
+				PaintTiled(Seg, CliffMat);
 			}
 			// A boulder on every third segment's outer edge: something to aim for.
 			if (k % 3 == 1)
@@ -80,7 +80,7 @@ void ADCCArcadeClimb::BuildStrands()
 			const FVector Center = O + Dir * (Edge + 250.0f) + FVector(0, 0, Layer.Z);
 			if (AActor* Shelf = Block(Center, FVector(900, 700, 360), Rock * 1.1f, FMath::RadiansToDegrees(A)))
 			{
-				Paint(Shelf, CliffMat);
+				PaintTiled(Shelf, CliffMat);
 			}
 			if (p % 2 == 0)
 			{

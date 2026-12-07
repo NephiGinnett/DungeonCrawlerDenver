@@ -212,6 +212,10 @@ public:
 	UPROPERTY(BlueprintReadOnly, Replicated, Category = "Stats")
 	bool bIsAllyCharacter = false;
 
+	/** A rival crawler (2026-12-04, Zoe: "higher hp pools like ours"): the player's cushion, not a mob's. Server only;
+	 *  health replicates. */
+	bool bCrawlerToughness = false;
+
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	void SetIsAllyCharacter(bool bNewIsAlly);
 
@@ -224,6 +228,12 @@ public:
 	 */
 	UPROPERTY(BlueprintReadOnly, Replicated, Category = "Stats")
 	bool bInvulnerable = false;
+
+	/** Server only. Damage never takes hit points below this (a sparring rule; 0 = off). Set by whatever starts the bout. */
+	int32 HitPointFloor = 0;
+
+	/** Server only. Places where damage is switched off (DCCNoDamage) do not protect this one while set. */
+	bool bIgnoreNoDamageZones = false;
 
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	void SetInvulnerable(bool bNewInvulnerable);
@@ -374,6 +384,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	bool IsAlive() const { return CurrentHitPoints > 0; }
+	/** Server: back on their feet from down (0 hit points) with this many. Heal refuses the fallen on purpose (a corpse must
+	 *  not be healed back up), so the three ways up from down (a revive, a quiet revive, three good death saves) use this.
+	 *  2026-12-04: they used Heal, so a crawler stood up at 0 hit points and the HUD showed GAME OVER for good. */
+	void RaiseFromDown(int32 HitPoints);
 
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	int32 GetAbilityModifier(EDCCAbility Ability) const;

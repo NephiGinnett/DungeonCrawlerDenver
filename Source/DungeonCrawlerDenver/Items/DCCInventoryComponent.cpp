@@ -446,8 +446,9 @@ bool UDCCInventoryComponent::LootAllFromStowed(int32 RemainsIndex, const FVector
 	FVector At = WorldLocation + FVector(0.0f, 0.0f, 20.0f);
 	if (OwnerChar)
 	{
-		At = OwnerChar->GetActorLocation() + OwnerChar->GetActorForwardVector() * 180.0f;
-		At.Z = OwnerChar->GetActorLocation().Z - 40.0f;
+		// Where you stand, not 180 in front (2026-12-04, Zoe: bodies dumped on a mountain ledge "none of them really appeared":
+		// the spot in front was over the edge, and they fell). A little ahead, at your own height, so it lands at your feet.
+		At = OwnerChar->GetActorLocation() + OwnerChar->GetActorForwardVector() * 50.0f;
 	}
 	// A body comes back as itself: the same kind of character, lying there dead with what was left on it (looted
 	// with E, as at the first kill). Only when the body cannot be made (a chest, or a class that no longer loads) do
@@ -457,7 +458,7 @@ bool UDCCInventoryComponent::LootAllFromStowed(int32 RemainsIndex, const FVector
 	{
 		FActorSpawnParameters Params;
 		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
-		const FVector BodyAt = At + FVector(0.0f, 0.0f, 100.0f);
+		const FVector BodyAt = At + FVector(0.0f, 0.0f, 10.0f);
 		const FRotator Facing = OwnerChar ? FRotator(0.0f, OwnerChar->GetActorRotation().Yaw + 180.0f, 0.0f) : FRotator::ZeroRotator;
 		// Deferred, so it is the same person (its look) before BeginPlay dresses it, and it never runs a frame alive.
 		if (ADCCCharacterBase* Body = GetWorld()->SpawnActorDeferred<ADCCCharacterBase>(BodyClass, FTransform(Facing, BodyAt), nullptr, nullptr,
@@ -483,7 +484,7 @@ bool UDCCInventoryComponent::LootAllFromStowed(int32 RemainsIndex, const FVector
 	if (OwnerChar)
 	{
 		OwnerChar->ShowLocalNotice(FText::Format(
-			NSLOCTEXT("DCC", "DumpedBody", "{0} is on the ground in front of you."),
+			NSLOCTEXT("DCC", "DumpedBody", "{0} is on the ground at your feet."),
 			Remains.DisplayName));
 	}
 	return true;
@@ -632,6 +633,9 @@ bool UDCCInventoryComponent::TryOpenLootBox(EDCCLootBoxTier Tier, const FVector&
 	// it null on purpose.
 	const ADCCCharacterBase* Opener = Looter ? Looter : Cast<ADCCCharacterBase>(GetOwner());
 	TArray<FDCCLootDrop> Entries = Row->ItemEntries;
+	// The Supercan is no longer loot (2026-12-07, Zoe: "remove the supercan item, and just make it a skin for vaughn"). It is
+	// won in the Safe Room (Arcade/DCCSupercanFight.h). The row may still be in the table asset; this keeps it out of every box.
+	Entries.RemoveAll([](const FDCCLootDrop& Drop) { return Drop.EquipmentItemId == FName(TEXT("Supercan")); });
 	BiasLootBoxForSkills(Entries, Opener, LootBoxLeanSkill, LootBoxLeanRank);
 	DCCLoot::RollLootTable(Entries, OutResult.Items);
 	// A box gives 1-3 things (2026-11-29, Zoe: five to eight was convoluted). Independent rolls can overshoot, so trim
@@ -649,11 +653,27 @@ bool UDCCInventoryComponent::TryOpenLootBox(EDCCLootBoxTier Tier, const FVector&
 		}
 		OutResult.Items.RemoveAt(Gear.Num() > 0 ? Gear[FMath::RandRange(0, Gear.Num() - 1)] : OutResult.Items.Num() - 1);
 	}
+	// Zoe's fix list #13 (2026-12-07): boons are gone from boxes. In their place, things you use: a torch in about a
+	// third of boxes (it goes in the bag like any gear), and a health or mana potion in more than half (into the pack).
+	if (FMath::FRand() < 0.35f)
+	{
+		FDCCRolledLoot Torch;
+		Torch.EquipmentItemId = FName(TEXT("Torch"));
+		OutResult.Items.Add(Torch);
+	}
+	if (FMath::FRand() < 0.6f)
+	{
+		const FName Potion(FMath::RandBool() ? TEXT("HealthPotionCounter") : TEXT("ManaPotionCounter"));
+		AddConsumable(Potion, 1);
+		OutResult.Consumables.Add(Potion);
+	}
+
 	// With a looter, gear goes into their bag and gold into their purse (the
 	// loot box screen); without one, everything lands on the floor as before.
 	SpawnLootBoxItems(OutResult.Items, WorldLocation, Looter);
 
-	if (BoonTable)
+	constexpr bool bBoonsInBoxes = false;
+	if (bBoonsInBoxes && BoonTable)
 	{
 		static const FString BoonContext(TEXT("UDCCInventoryComponent::TryOpenLootBox::Boon"));
 		for (const FDCCBoonEntry& Entry : Row->BoonEntries)

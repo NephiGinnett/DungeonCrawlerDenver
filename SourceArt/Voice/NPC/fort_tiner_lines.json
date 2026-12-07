@@ -23,6 +23,12 @@
       "name": "Banjo Bea",
       "body": "/Game/DCC/Characters/Townsfolk/Bea/SK_Town_603.SK_Town_603",
       "hat": "TenGallon"
+    },
+    {
+      "id": "Wren",
+      "name": "Wren the Forager",
+      "body": "/Game/DCC/Characters/Townsfolk/Merchant/SK_Town_604.SK_Town_604",
+      "hat": ""
     }
   ],
   "lines": [
@@ -64,7 +70,7 @@
     {
       "speaker": "MaOre",
       "row": "FT_MaOre_01",
-      "text": "Prize counter's back in the Safe Room, sugar. Win yourself some tickets up that rock and go treat yourself."
+      "text": "Prize counter's back in the Safe Room, sugar. Win yourself some gold up that rock and go treat yourself."
     },
     {
       "speaker": "MaOre",
@@ -79,7 +85,7 @@
     {
       "speaker": "MaOre",
       "row": "FT_MaOre_04",
-      "text": "Every inch you climb earns you points. Get to the top with everybody and the whole crew gets a bonus. Teamwork, darlin'."
+      "text": "Every inch you climb earns you gold. Get to the top with everybody and the whole crew gets a bonus. Teamwork, darlin'."
     },
     {
       "speaker": "MaOre",
@@ -149,7 +155,7 @@
     {
       "speaker": "Bea",
       "row": "FT_Bea_04",
-      "text": "Beat the clock to the summit and there's extra tickets in it for ya. Daylight's wastin', crawler!"
+      "text": "Beat the clock to the summit and there's extra gold in it for ya. Daylight's wastin', crawler!"
     },
     {
       "speaker": "Bea",
@@ -165,6 +171,36 @@
       "speaker": "Bea",
       "row": "FT_Bea_Summit_01",
       "text": "I'm writin' it into the song so it's on the record. Vaughn found the Lucky Tuesday under the pasture. The drones were just the ushers."
+    },
+    {
+      "speaker": "Wren",
+      "row": "FT_Wren_01",
+      "text": "Mind the purple flowers by the water. Wild sage grows under them. Chew a leaf and the cuts close up."
+    },
+    {
+      "speaker": "Wren",
+      "row": "FT_Wren_02",
+      "text": "Herbs are free out here. Which, on this show, makes them the most suspicious thing on the mountain."
+    },
+    {
+      "speaker": "Wren",
+      "row": "FT_Wren_03",
+      "text": "River's been running warm. Fish floating belly-up. Nobody upstairs seems worried."
+    },
+    {
+      "speaker": "Wren",
+      "row": "FT_Wren_04",
+      "text": "Snakes in the long grass. They don't want you. They want the shade you're standing in."
+    },
+    {
+      "speaker": "Wren",
+      "row": "FT_Wren_05",
+      "text": "Gus says the mountain's grumbling. Gus also says the goat can read. Half the time I believe him."
+    },
+    {
+      "speaker": "Wren",
+      "row": "FT_Wren_06",
+      "text": "If the sky goes red, run east. Past the fort. Don't stop for the flowers."
     }
   ]
 }

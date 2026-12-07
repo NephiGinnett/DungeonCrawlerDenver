@@ -44,7 +44,9 @@ private:
 
 	FText GetStatusText() const;
 	FText GetPartyText() const;
-	FText GetStartRunLabel() const;
+	/** Host tools: who dropped and whether they are back (Session/DCCHold). */
+	FText GetHoldText() const;
+	FText GetHoldLabel() const;
 
 	void PickCrawler(FName CrawlerId);
 	/** Sends the host a password change for the crawler you are (hashes only). */
@@ -55,7 +57,11 @@ private:
 	void Host();
 	void JoinFromBox();
 	void JoinFromClipboard();
-	void StartRun();
+	/** First click asks. The second takes everyone to Fort Tiner on a fresh Floor One, past Hiss's intro. */
+	void GoToFortTiner();
+	double FortArmedUntil = 0.0;
+	/** Host: freeze the game until RESUME, for a friend who crashed. */
+	void ToggleHold();
 	void Leave();
 	/** First click asks. The second click quits the program. */
 	void QuitGame();

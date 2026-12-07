@@ -17,6 +17,10 @@ class UDataTable;
  *  - Who comes down: one of the friends (DCCSession::Roster), never yourself. Each friend has a rarity from their
  *    popularity on the host's profiles (Dead Air views plus wins): the most popular is Legendary, then Epic, two Rare,
  *    the rest Common. A pull rolls the rarity first (TierWeights), then a friend of that rarity.
+ *    CHANGED 2026-12-04 (Zoe: "make all the players the same rarity in the FIAT, and just make their variants show up as
+ *    more rare with medium tier equipment"): every friend is equally likely. The rarity of a pull is its VARIANT now:
+ *    plain is Common, a Shadow is Epic, a Shiny is Legendary, and both variants come wearing middling gear (a weapon and
+ *    a piece of armour, MediumGear). ComputeTiers gives everyone Common; Tier on a summon is the variant's rarity.
  *  - Variants (2026-11-17, Zoe: "shining variants and shadow versions, just the regular models but with a shiny
  *    overlay"): Shiny (a glowing overlay in the rarity's colour; likelier the rarer the friend), Shadow (a dark overlay
  *    with lit edges and a violet light), and, on top of either, Armed (comes holding a weapon).
@@ -37,24 +41,29 @@ namespace DCCSummons
 	/** 0 plain, 1 Shiny, 2 Shadow. */
 	enum EVariant : uint8 { Plain = 0, Shiny = 1, Shadow = 2 };
 	const TCHAR* VariantName(uint8 Variant);
-	constexpr float ShadowChance = 0.10f;
+	constexpr float ShadowChance = 0.06f;
+	/** The rarity a variant counts as: plain Common, Shadow Epic, Shiny Legendary. */
+	uint8 VariantTier(uint8 Variant);
 
 	struct FSummon
 	{
 		FName Friend;
 		uint8 Tier = 0;
 		uint8 Variant = Plain;
-		/** A weapon it carries (the Armed variant), or none. */
+		/** A weapon it carries (every variant), or none. */
 		FName Weapon;
+		/** A piece of armour it wears (every variant), or none. Not shown in the pull's reveal. */
+		FName Armour;
 	};
 
 	/** Each friend's rarity, in DCCSession::Roster() order, from the host's profiles. Server. */
 	void ComputeTiers(TArray<uint8>& OutTiers);
 	/** The chance of each friend in a pull by Summoner (0 for the summoner), in Roster() order. */
 	TArray<float> FriendOdds(const TArray<uint8>& Tiers, const FString& Summoner);
-	/** The Shiny chance for a friend of this rarity, and the Armed chance. */
+	/** The Shiny chance (the same for every friend since 2026-12-04; Tier is ignored). */
 	float ShinyChance(uint8 Tier);
-	constexpr float ArmedChance = 0.18f;
+	/** Plain pulls never come armed now; the variants always do. Kept for the panel's text. */
+	constexpr float ArmedChance = 0.0f;
 
 	/** Server: roll one pull. */
 	FSummon Roll(const TArray<uint8>& Tiers, const FString& Summoner, const UDataTable* EquipmentTable);

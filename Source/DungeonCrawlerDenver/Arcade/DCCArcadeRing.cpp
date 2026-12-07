@@ -429,7 +429,7 @@ void ADCCArcadeRing::OnStageClear()
 	{
 		Multicast_Announce(TEXT("Win"));
 	}
-	UE_LOG(LogTemp, Log, TEXT("[DCC Ring] cleared stage %d. Tickets %d each.%s"), Stage, Tickets,
+	UE_LOG(LogTemp, Log, TEXT("[DCC Ring] cleared stage %d. Gold %d each.%s"), Stage, Tickets,
 		Stage == 50 ? TEXT(" Title and a mallet.") : TEXT(""));
 	(void)Step;
 	RefreshStatus();
@@ -717,7 +717,7 @@ void ADCCArcadeRing::EndTournament(int32 WinnerSeed)
 		DCCLoot::SpawnRolledLoot(GetWorld(), Belt,
 			(ChampionPawn ? ChampionPawn->GetActorLocation() : GetActorLocation()) + FVector(0, 150, 20), nullptr);
 		Multicast_Announce(TEXT("Win"));
-		StatusLines = { TEXT("CHAMPION OF THE RING."), TEXT("750 tickets and the Undisputed Title Belt.") };
+		StatusLines = { TEXT("CHAMPION OF THE RING."), TEXT("750 gold and the Undisputed Title Belt.") };
 	}
 	else
 	{
@@ -730,7 +730,7 @@ void ADCCArcadeRing::EndTournament(int32 WinnerSeed)
 		Rolled.EquipmentItemId = TEXT("FlareGunEmergency");
 		DCCLoot::SpawnRolledLoot(GetWorld(), Rolled, GetActorLocation() + FVector(0, 220, 40), nullptr);
 		Multicast_Announce(TEXT("Win"));
-		StatusLines = { TEXT("Exhibition closed."), TEXT("200 tickets and a flare gun.") };
+		StatusLines = { TEXT("Exhibition closed."), TEXT("200 gold and a flare gun.") };
 	}
 	UE_LOG(LogTemp, Log, TEXT("[DCC Ring] tournament won by %s. humans %d."), *Seeds[WinnerSeed].Name, Humans);
 }

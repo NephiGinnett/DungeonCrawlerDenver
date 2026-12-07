@@ -121,7 +121,7 @@ const TCHAR* ADCCEnemyCharacter_RedGolem::DamageTypeName(EDCCDamageType Type)
 void ADCCEnemyCharacter_RedGolem::BeginPlay()
 {
 	Super::BeginPlay();
-	BodyScale = bBossGolem ? 2.4f : 1.0f;
+	BodyScale = (bBossGolem || bClassicBody) ? 2.4f : 1.0f;
 
 	if (HasAuthority() && Stats)
 	{
@@ -155,6 +155,7 @@ void ADCCEnemyCharacter_RedGolem::BuildBody()
 		return;
 	}
 	// The Meshy bodies (2026-11-30): the Crimson Colossus for the golems, the Amethyst Crystalline Colossus for the boss.
+	if (!bClassicBody)
 	{
 		const TCHAR* Path = bBossGolem
 			? TEXT("/Game/DCC/Characters/Golems/Amethyst/Amethyst_Game/StaticMeshes/Amethyst_Game.Amethyst_Game")
@@ -270,7 +271,7 @@ void ADCCEnemyCharacter_RedGolem::BuildBody()
 	{
 		Add(TEXT("Cube"), FVector::ZeroVector, FRotator(20 * i, 30 * i, 45), FVector(28, 28, 64), 3, 215.0f, 70.0f, i * 120.0f, 20.0f);
 	}
-	if (bBossGolem)
+	if (bBossGolem || bClassicBody)
 	{
 		// The hard hat, with its lamp, and a back full of platinum: this is, after all, a platinum mine.
 		Add(TEXT("Cone"), FVector(35, 0, 238), FRotator::ZeroRotator, FVector(150, 150, 60), 4);
@@ -467,6 +468,10 @@ void ADCCEnemyCharacter_RedGolem::Tick(float DeltaSeconds)
 		GlowLight->SetIntensity(Crumble <= 0.0f ? 0.0f : (1800.0f + 70000.0f * ChannelGlow) * Crumble);
 		GlowLight->SetLightColor(FLinearColor::LerpUsingHSV(FLinearColor(1.0f, 0.45f, 0.12f), FLinearColor(1.0f, 0.85f, 0.55f), ChannelGlow));
 	}
+	if (bClassicBody)
+	{
+		TickBossMusic(); // his old theme, the amethyst one, for whoever is in the cave with him
+	}
 }
 
 ADCCEnemyCharacter_Resinator::ADCCEnemyCharacter_Resinator()
@@ -493,6 +498,31 @@ ADCCEnemyCharacter_Resinator::ADCCEnemyCharacter_Resinator()
 	CorpseLifeSpan = 8.0f;
 }
 
+ADCCEnemyCharacter_PilotResinator::ADCCEnemyCharacter_PilotResinator()
+{
+	DisplayName = NSLOCTEXT("DCC", "PilotResinatorName", "The Red Rock Resinator (Pilot)");
+	bClassicBody = true;
+	FightHitPoints = 2400; // the grotto sets it for the party's size before he finishes spawning
+	HumRadius = 1300.0f;
+	BreakFraction = 0.12f;
+	if (UCapsuleComponent* Capsule = GetCapsuleComponent())
+	{
+		Capsule->InitCapsuleSize(260.0f, 480.0f);
+	}
+	if (Stats)
+	{
+		Stats->Level = 8;
+		Stats->AbilityScores.SetScore(EDCCAbility::Strength, 7);
+		Stats->AbilityScores.SetScore(EDCCAbility::Constitution, 8);
+	}
+	WeaponDamageDie = 16;
+	AttackCooldownSeconds = 3.2f;
+	AttackRange = 430.0f;
+	bThrowsRocks = true; // so a crawler out of reach is not safe
+	AggroRadius = 2800.0f;
+	LeashRadius = 2600.0f;
+	CorpseLifeSpan = 10.0f;
+}
 
 float ADCCEnemyCharacter_RedGolem::SharedNow() const
 {
@@ -1243,7 +1273,7 @@ void ADCCEnemyCharacter_RedGolem::TickBossMusic()
 	UWorld* World = GetWorld();
 	const APlayerController* PC = World ? World->GetFirstPlayerController() : nullptr;
 	const APawn* Me = PC ? PC->GetPawn() : nullptr;
-	const bool bNear = Me && FVector::Dist2D(Me->GetActorLocation(), GetActorLocation()) < 9000.0f
+	const bool bNear = Me && FVector::Dist2D(Me->GetActorLocation(), GetActorLocation()) < (bClassicBody ? 3000.0f : 9000.0f)
 		&& FMath::Abs(Me->GetActorLocation().Z - GetActorLocation().Z) < 1800.0f;
 	auto Start = [&](const TCHAR* Path, int32 State, float Volume)
 	{
@@ -1412,11 +1442,27 @@ void ADCCEnemyCharacter_RedGolem::PoseBeast(float DeltaSeconds, float Time, floa
 	{
 		const float E = Ease(SinceRoar / 0.55f) * Ease((RoarSeconds - SinceRoar) / 0.7f);
 		const float Tremble = 3.0f * FMath::Sin(Time * 38.0f) * E;
-		Pitch(TEXT("Spine02"), -12.0f * E);
-		Pitch(TEXT("Spine01"), -12.0f * E);
-		Pitch(TEXT("Spine"), -10.0f * E + Tremble);
-		Pitch(TEXT("neck"), -14.0f * E);
-		Pitch(TEXT("Head"), -26.0f * E + Tremble);
+		if (bMolten)
+		{
+			// The molten body's face sits low in its chest, so bending the spine and throwing the head back tore the chest
+			// open (2026-12-07, Zoe: "When it raises its arms the body is still cut into"). It rears from the hips instead,
+			// the whole torso one rigid block, the legs turned back so the feet stay down; the spine and head barely bend.
+			Pitch(TEXT("Hips"), -10.0f * E + Tremble * 0.5f);
+			Pitch(TEXT("LeftUpLeg"), 10.0f * E);
+			Pitch(TEXT("RightUpLeg"), 10.0f * E);
+			Pitch(TEXT("Spine02"), -3.0f * E);
+			Pitch(TEXT("Spine01"), -2.0f * E);
+			Pitch(TEXT("neck"), -2.0f * E);
+			Pitch(TEXT("Head"), -5.0f * E + Tremble * 0.5f);
+		}
+		else
+		{
+			Pitch(TEXT("Spine02"), -12.0f * E);
+			Pitch(TEXT("Spine01"), -12.0f * E);
+			Pitch(TEXT("Spine"), -10.0f * E + Tremble);
+			Pitch(TEXT("neck"), -14.0f * E);
+			Pitch(TEXT("Head"), -26.0f * E + Tremble);
+		}
 		Roll(TEXT("LeftArm"), -48.0f * E);
 		Roll(TEXT("RightArm"), 48.0f * E);
 		Pitch(TEXT("LeftArm"), -28.0f * E);
@@ -1489,12 +1535,37 @@ void ADCCEnemyCharacter_RedGolem::PoseBeast(float DeltaSeconds, float Time, floa
 				}
 			}
 		}
-		Pitch(Arm, Q[0]);
+		if (bMolten && StrikeKind == 2)
+		{
+			// The overhead throw: a full 150 degrees at the arm webbed the armpit into the chest (2026-12-07). The molten arm
+			// goes up to about 120, a fifth of it from the shoulder, which stretches the join far less.
+			Pitch(StrikeArm == 0 ? TEXT("LeftShoulder") : TEXT("RightShoulder"), Q[0] * 0.13f);
+			Pitch(Arm, Q[0] * 0.67f);
+		}
+		else
+		{
+			Pitch(Arm, Q[0]);
+		}
 		Roll(Arm, Q[1]);
 		Pitch(Fore, Q[4]);
-		Yaw(TEXT("Spine02"), Q[2] * 0.6f);
-		Yaw(TEXT("Spine"), Q[2] * 0.4f);
-		Pitch(TEXT("Spine01"), Q[3]);
+		if (bMolten)
+		{
+			// Molten: the twist and the rear come from the hips, the torso one block (see the roar), legs turned back.
+			Yaw(TEXT("Hips"), Q[2] * 0.8f);
+			Yaw(TEXT("LeftUpLeg"), -Q[2] * 0.8f);
+			Yaw(TEXT("RightUpLeg"), -Q[2] * 0.8f);
+			Yaw(TEXT("Spine02"), Q[2] * 0.2f);
+			Pitch(TEXT("Hips"), Q[3] * 0.8f);
+			Pitch(TEXT("LeftUpLeg"), -Q[3] * 0.8f);
+			Pitch(TEXT("RightUpLeg"), -Q[3] * 0.8f);
+			Pitch(TEXT("Spine01"), Q[3] * 0.2f);
+		}
+		else
+		{
+			Yaw(TEXT("Spine02"), Q[2] * 0.6f);
+			Yaw(TEXT("Spine"), Q[2] * 0.4f);
+			Pitch(TEXT("Spine01"), Q[3]);
+		}
 		if (StrikeKind == 1)
 		{
 			Pitch(TEXT("LeftUpLeg"), -12.0f * Ease(SinceStrike / Wind) * (SinceStrike < Wind + Swing ? 1.0f : 1.0f - Ease((SinceStrike - Wind - Swing) / Recover)));
@@ -1629,7 +1700,7 @@ void ADCCEnemyCharacter_RedGolem::StartTransform(float Now)
 	EmergeAt = FVector(Goal.X, Goal.Y, GetActorLocation().Z);
 	BurrowAt = Now;
 	NextBurrowAt = Now + TransformUnder + 40.0f;
-	TellCavern(TEXT("The Resinator sinks into the floor and starts drinking the golems' heat. Every golem still standing when it comes back up heals it. Break them NOW!"));
+	TellCavern(TEXT("The Resinator sinks into the floor. It's coming back molten. Use the time: break the golems while it's under!"));
 	UE_LOG(LogTemp, Log, TEXT("[DCC Center] the Resinator goes under to transform"));
 }
 
@@ -1646,10 +1717,8 @@ void ADCCEnemyCharacter_RedGolem::FinishTransform(float Now)
 	{
 		Standing += (*It != this && It->IsAlive()) ? 1 : 0;
 	}
-	if (Stats && Standing > 0)
-	{
-		Stats->CurrentHitPoints = FMath::Min(Stats->MaxHitPoints, Stats->CurrentHitPoints + FMath::RoundToInt(Stats->MaxHitPoints * 0.07f * Standing));
-	}
+	// No healing (2026-12-04, Zoe: "the resonator shouldn't heal back up. He's already so tanky compared to what we can
+	// do"). It used to heal 7% for each golem still standing.
 	StrikeKind = 1;
 	StrikeArm = FMath::RandBool() ? 1 : 0;
 	StrikeAt = Now + 0.15f;
@@ -1659,8 +1728,7 @@ void ADCCEnemyCharacter_RedGolem::FinishTransform(float Now)
 	StrikeTimes(1, Wind, Swing, Recover);
 	PendingRoarAt = Now + 0.15f + Wind + Swing + Recover;
 	NextThrowAt = Now + 8.0f;
-	TellCavern(Standing > 0 ? FString::Printf(TEXT("It's back, and it's MOLTEN. %d golem%s fed it. Jump the swipe! Dodge the rocks!"), Standing, Standing == 1 ? TEXT("") : TEXT("s"))
-		: FString(TEXT("It's back, and it's MOLTEN, but there was nothing left to feed it. Jump the swipe! Dodge the rocks!")));
+	TellCavern(TEXT("It's back, and it's MOLTEN. Jump the swipe! Dodge the rocks!"));
 	UE_LOG(LogTemp, Log, TEXT("[DCC Center] the Resinator comes up molten (%d golems fed it)"), Standing);
 }
 
@@ -2040,4 +2108,10 @@ void ADCCLavaRock::Tick(float DeltaSeconds)
 			}
 		}
 	}
+}
+
+bool ADCCEnemyCharacter_RedGolem::IsWindingUp() const
+{
+	const UWorld* W = GetWorld();
+	return W && W->GetTimeSeconds() - StrikeAt < StrikeWindup + StrikeSweep;
 }

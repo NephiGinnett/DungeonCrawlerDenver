@@ -1,0 +1,18 @@
+[INFO ] services.locationservice ...............: Not adding link to MakeHuman user data, since neither explicit path nor auto-discovery is set in preferences.
+[INFO ] mpfb.init ..............................: Build info 20261010
+[INFO ] mpfb.init ..............................: Online access preference is not enabled. Not checking if MakeHuman is online.
+[INFO ] mpfb.init ..............................: MPFB initialization has finished.
+19:02:08 | INFO: Data are loaded, start creating Blender stuff
+19:02:08 | INFO: Blender create Mesh node 0
+19:02:12 | INFO: glTF import finished in 3.74s
+[decimate] 1972462 -> 80000 triangles
+INFO Draco mesh compression is available, use library at D:\Blender\5.1\scripts\addons_core\io_scene_gltf2\extern_draco.dll
+19:02:43 | INFO: Starting glTF 2.0 export
+19:02:43 | INFO: Extracting primitive: Mesh_0
+19:02:43 | WARNING: More than one shader node tex image used for a texture. The resulting glTF sampler will behave like the first shader node tex image.
+19:02:43 | INFO: Primitives created: 1
+19:02:43 | INFO: Finished glTF 2.0 export in 0.37670040130615234 s
+
+Blender 5.1.2 (hash ec6e62d40fa9 built 2026-05-19 01:37:34)
+
+Blender quit

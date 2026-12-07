@@ -19,7 +19,7 @@ DOCS = ROOT / "Docs"
 CONTENT = ROOT / "Content"
 
 SOCKET = {"MainHand": "hand_rSocket", "OffHand": "hand_lSocket", "Head": "headSocket",
-          "Body": "spine_03Socket", "Trinket": "spine_03Socket"}
+          "Body": "spine_03Socket", "Trinket": "spine_03Socket", "Back": "spine_03Socket"}
 
 M = {  # short names for meshes that exist in installed packs
     # Zoe's Meshy armour, epic tier (2026-11-30): each in its own folder, sized to wear, full PBR (Tools/import_glb_pbr.py).
@@ -84,6 +84,8 @@ M = {  # short names for meshes that exist in installed packs
     "staff_grave": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Gravehold",
     "staff_lunar": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Lunar_Wizard_Staff",
     "staff_golden": "/Game/RPG_Magic_Staff_Pack/Meshes/SM_Staff_Winged_Golden_Staff",
+    # Zoe's Meshy Supercan (2026-12-05), slimmed with Tools/slim_glb.py to 40k triangles and 48 cm, worn on the back.
+    "supercan": "/Game/DCC/Equipment/Supercan/SM_Supercan/StaticMeshes/SM_Supercan",
 }
 
 GOLD_LIGHT = {"R": 1.0, "G": 0.78, "B": 0.30, "A": 1.0}
@@ -635,6 +637,16 @@ SKILL_GEAR += [
     gear("StaffOfMandatoryFun", "Golden Staff of Mandatory Fun", "MainHand", "Celestial",
          "Attendance is compulsory. Enjoyment is measured. Targets report feeling a deep, team-building dread.",
          "staff_golden", int_=4, cha=3, die=16, dmg="Psychic", gold=1100, kg=2.0, skill="Staff"),
+    # The Supercan (2026-12-05, Zoe: "a celestial tier equipment that lets you fly, and gives you resistance to quite a
+    # bit of damage types"). Worn on the back; flight is a belt slot (ADCCCharacterBase::bGearFlying). Resists everything
+    # but blows: Physical, Bludgeoning and Piercing still land.
+    dict(gear("Supercan", "The Supercan", "Back", "Celestial",
+              "A sponsor's mascot, retired after one focus group. It still believes in you. Strap it on and it flies you "
+              "anywhere the floor allows, and takes the fire, the frost, the shocks, the poison, the rot and the voices "
+              "for you. Punches remain your problem.",
+              "supercan", con=2, cha=2, gold=1500, kg=2.0, resist=("Fire", "Resistant")),
+         AlsoResists=["Cold", "Electric", "Poison", "Necrotic", "Psychic"], bGrantsFlight=True,
+         GroundMesh="/Game/DCC/Equipment/Supercan/SM_Supercan/StaticMeshes/SM_Supercan.SM_Supercan"),
 ]
 
 # Skill gear in the boxes too: explosives are the loudest thing a sponsor can send. Torches and more dynamite since
@@ -656,6 +668,7 @@ _BOX_EXTRAS = {
                  ("GraveholdCompanyPension", 0.14), ("ClaimJumpersDuster", 0.08), ("NightShiftLunarStaff", 0.04)],
     "Legendary": [("GoblinSatchelDoNotShake", 0.12), ("NightShiftLunarStaff", 0.14), ("ResinatorHeartstone", 0.10),
                   ("GraveholdCompanyPension", 0.10), ("StaffOfMandatoryFun", 0.03)],
+    # The Supercan left the boxes on 2026-12-07: it is Vaughn's skin now, won in the Safe Room (Arcade/DCCSupercanFight.h).
     "Celestial": [("StaffOfMandatoryFun", 0.22), ("ResinatorHeartstone", 0.15)],
 }
 for _t in BOX_TABLES:
@@ -677,7 +690,9 @@ def stats_line(r):
     if r["AttackRangeOverride"]:
         parts.append(f"reach {r['AttackRangeOverride'] / 100:.0f} m")
     if r.get("ResistanceLevel"):
-        parts.append(f"{r['ResistanceLevel']} to {r['ResistanceDamageType']}")
+        parts.append(f"{r['ResistanceLevel']} to {', '.join([r['ResistanceDamageType']] + r.get('AlsoResists', []))}")
+    if r.get("bGrantsFlight"):
+        parts.append("flight (belt slot)")
     if r["bIsCursed"]:
         parts.append("CURSED")
     if r.get("SplashRadius"):

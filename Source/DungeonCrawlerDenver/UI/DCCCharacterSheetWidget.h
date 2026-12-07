@@ -57,7 +57,7 @@ public:
 
 	/** True when the page is a Canvas one: where to draw it, in viewport pixels. Valid after the first paint. */
 	bool GetCanvasHole(FVector2D& OutPixelPos, FVector2D& OutPixelSize) const;
-	static bool IsCanvasPage(int32 InPage) { return InPage == 10 || InPage == 11 || InPage == 12; }
+	static bool IsCanvasPage(int32 InPage) { return InPage == 10 || InPage == 11 || InPage == 12 || InPage == 13 || InPage == 14; }
 
 protected:
 	virtual TSharedRef<SWidget> RebuildWidget() override;
@@ -89,6 +89,9 @@ private:
 	FName SelectedSkill;
 	int32 ClassPreview = -1;    // a class card shown in full before picking
 	FName SelectedAchievement;
+	/** What the last claim paid, shown on the rewards panel for a few seconds (2026-12-06, Zoe: "was there even anything in there?"). */
+	FString LastClaimSummary;
+	double LastClaimAt = -100.0;
 	/** INVENTORY: clicking bag gear gives it to this ally instead of equipping it. */
 	TWeakObjectPtr<ADCCCharacterBase> GiveTo;
 	FString QuickSignature;     // the quick buttons change the nav (OLD LOBBY / GO NOW)

@@ -66,6 +66,12 @@ enum class EDCCInteractionOption : uint8
 	/** Pick a downed crawler back up before they bleed out. */
 	Revive       UMETA(DisplayName = "Help Them Up"),
 
+	/** Another player: challenge them to a duel (UDCCChallengeComponent). */
+	ChallengeDuel     UMETA(DisplayName = "Challenge To A Duel"),
+
+	/** Another player: a game of Look Away. */
+	ChallengeLookAway UMETA(DisplayName = "Play Look Away"),
+
 	/** Close the menu. Always last, always available. */
 	Leave        UMETA(DisplayName = "Leave"),
 

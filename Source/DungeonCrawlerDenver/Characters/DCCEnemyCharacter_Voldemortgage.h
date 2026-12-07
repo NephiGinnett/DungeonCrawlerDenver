@@ -5,6 +5,10 @@
 #include "DCCEnemyCharacter_Voldemortgage.generated.h"
 
 class UDCCBossComponent;
+class USceneComponent;
+class UStaticMeshComponent;
+class UPointLightComponent;
+class UNiagaraComponent;
 
 /**
  * Lord Voldemortgage, Floor One's boss, from `Docs/DT_DCCEnemies.json` and
@@ -79,6 +83,54 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss")
 	float BalloonBaseHeight = 220.0f;
 
+	// ---- The 2026-12-05 model and its paper halo (Zoe: "could we make his ring of floating papers around his head
+	// rotate slowly or work as a channel for his casting"). Tools/split_voldemortgage.py cut the Meshy model into a body
+	// and a level halo. The body is a static mesh: he floats and never walks, so it needs no skeleton. The old skeletal
+	// mesh stays on the character, hidden, for whatever reads a skeleton. ----
+
+	/** Under his feet. Bobs him while he floats, and tips him over when he dies. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss")
+	TObjectPtr<USceneComponent> BodyRig;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss")
+	TObjectPtr<UStaticMeshComponent> BodyMesh;
+
+	/** Where the halo sits on his head, tilted the way the model has it. The halo spins about this one's up. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss")
+	TObjectPtr<USceneComponent> HaloPivot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss")
+	TObjectPtr<UStaticMeshComponent> HaloMesh;
+
+	/** The halo's glow while he casts. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Boss")
+	TObjectPtr<UPointLightComponent> HaloLight;
+
+	/** Degrees a second the halo turns at rest, and while he casts. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss")
+	float HaloIdleSpin = 20.0f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Boss")
+	float HaloCastSpin = 600.0f;
+
 protected:
 	virtual void BeginPlay() override;
+	/** A cast starts: the halo spins up, lifts, widens and glows, and a burst goes off inside it. */
+	virtual void OnCastFx(float HoldSeconds, FName SkillId) override;
+
+private:
+	void TickHalo(float DeltaSeconds);
+
+	float HaloAngle = 0.0f;
+	float HaloSpin = 20.0f;
+	float HaloLift = 0.0f;
+	float HaloFlare = 0.0f;
+	double CastFxUntil = 0.0;
+	double DiedAt = -1.0;
+	float DeathDrop = 0.0f;
+	// The height he hovers at: where he first ticked. A hit's stagger is a launch, which would otherwise carry him off.
+	float HomeZ = 0.0f;
+	bool bHomeZSet = false;
+	void KeepHover(float DeltaSeconds);
+	TWeakObjectPtr<UNiagaraComponent> CastBurst;
 };

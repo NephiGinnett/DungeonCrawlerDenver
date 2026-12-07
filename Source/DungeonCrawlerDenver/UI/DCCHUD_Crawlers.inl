@@ -316,10 +316,20 @@ float ADCCHUD::DrawCrawlers(float X, float Y, ADCCCharacterBase* Crawler)
 	int32 Flags = 0xFF;
 	int32 Warmth = 0;
 	FString KitLine;
+	// The party's own current body (2026-12-07): the rival list's index is their OLD body, which only rivals still wear.
+	USkeletalMesh* PartyMesh = nullptr;
 	if (Pick->Code == 0)
 	{
 		DCCDossier::ForParty(Pick->PartyName, Dossier);
 		BodyIndex = FMath::Max(0, DCCDossier::PartyBody(Pick->PartyName));
+		const ADCCCharacterBase* Me = Cast<ADCCCharacterBase>(GetOwningPawn());
+		if (Me && Me->Onboarding)
+		{
+			if (const TSoftObjectPtr<USkeletalMesh>* Wanted = Me->Onboarding->CrawlerMeshes.Find(FName(*Pick->PartyName)))
+			{
+				PartyMesh = Wanted->LoadSynchronous();
+			}
+		}
 	}
 	else
 	{
@@ -347,7 +357,14 @@ float ADCCHUD::DrawCrawlers(float X, float Y, ADCCCharacterBase* Crawler)
 		if (PortraitShownKey != Key)
 		{
 			PortraitShownKey = Key;
-			Stage->Show(BodyIndex, Height, Girth, FLinearColor::White);
+			if (PartyMesh)
+			{
+				Stage->ShowMesh(PartyMesh, Height, Girth, false);
+			}
+			else
+			{
+				Stage->Show(BodyIndex, Height, Girth, FLinearColor::White);
+			}
 		}
 		Stage->SetActive(true);
 		DrawRect(FLinearColor(0.42f, 0.44f, 0.52f, 0.55f), DX - 2.0f, DY - 2.0f, 212.0f, 264.0f);

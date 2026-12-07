@@ -2,6 +2,7 @@
 Joint positions for a person in a T-pose, measured from the mesh itself (2026-12-02, the Boythrob skins).
 
     blender --background --python Tools/fit_tpose_joints.py -- <in.glb> <out_joints.json> <out_prepped.glb> [--height 1.8]
+        [--centre span] [--crotch 0.46]
 
 Normalises the model (one mesh, transforms applied, feet at z=0, centred on x and y, scaled to --height, facing -Y), then
 measures it: arm span and hand tips from the widest verts, the torso's width under the arms, where the legs part, each leg's
@@ -24,6 +25,11 @@ from mathutils import Matrix, Vector
 argv = sys.argv[sys.argv.index("--") + 1:]
 src, out_json, out_glb = argv[0], argv[1], argv[2]
 height = float(argv[argv.index("--height") + 1]) if "--height" in argv else 1.8
+# --centre span: centre on the middle of the arm span, not the torso's median vert (a cut-down mesh keeps more verts on
+# one side, which pulls the median off the middle; CJ Take 2 came out 7 cm off). --crotch 0.46: say where the legs part,
+# as a fraction of the height, for a body whose shirt or coat hides it.
+centre_span = "--centre" in argv and argv[argv.index("--centre") + 1] == "span"
+crotch_arg = float(argv[argv.index("--crotch") + 1]) if "--crotch" in argv else 0.0
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.gltf(filepath=src)
@@ -49,6 +55,8 @@ P = np.array([(body.matrix_world @ v.co)[:] for v in body.data.vertices], dtype=
 lo, hi = P.min(axis=0), P.max(axis=0)
 k = height / (hi[2] - lo[2])
 cx = float(np.median(P[(P[:, 2] > lo[2] + 0.55 * (hi[2] - lo[2])) & (P[:, 2] < lo[2] + 0.75 * (hi[2] - lo[2]))][:, 0]))
+if centre_span:
+    cx = float((lo[0] + hi[0]) / 2)
 centre = Vector((cx, (lo[1] + hi[1]) / 2, lo[2]))
 body.data.transform(Matrix.Scale(k, 4) @ Matrix.Translation(-centre))
 body.data.update()
@@ -80,6 +88,8 @@ for z in np.arange(0.62 * H, 0.30 * H, -0.004 * H):
     if not (len(sl) and np.sum(np.abs(sl[:, 0]) < 0.012 * H) > 8):
         crotch = float(z + 0.012 * H)
         break
+if crotch_arg > 0.0:
+    crotch = crotch_arg * H
 print("[fit] crotch at %.2f of the height" % (crotch / H))
 leg_sl = P[(P[:, 2] > crotch - 0.12 * H) & (P[:, 2] < crotch - 0.04 * H)]
 leg_x = float(np.median(np.abs(leg_sl[(leg_sl[:, 0] > 0)][:, 0])))

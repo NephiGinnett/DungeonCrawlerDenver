@@ -216,7 +216,7 @@ void ADCCArcadeHaunt::BuildReel()
 		Post.Rank = r + 1;
 		Post.Tickets = r < 3 ? RankTickets[r] : 6;
 		Post.Credits = r < 3 ? RankCredits[r] : 3;
-		Post.Card += FString::Printf(TEXT("\n%d likes    +%d tickets"), Post.Likes, Post.Tickets);
+		Post.Card += FString::Printf(TEXT("\n%d likes    +%d gold"), Post.Likes, Post.Tickets);
 		for (APlayerController* PC : Players)
 		{
 			if (PC && PC->PlayerState && PC->PlayerState->GetPlayerName() == Post.Cams[0])
@@ -278,7 +278,7 @@ void ADCCArcadeHaunt::TickReelServer()
 				*ADCCArcadeHaunt::CompactCount(Post.Likes));
 		}
 		StatusLines.Add(Board);
-		StatusLines.Add(TEXT("Tickets and credits for your rank are in your wallet."));
+		StatusLines.Add(TEXT("Gold and credits for your rank are in your wallet."));
 		ReelPhase = 3;
 		ReturnToLobbyIn(20.0f);
 		ForceNetUpdate();

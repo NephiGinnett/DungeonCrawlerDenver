@@ -376,8 +376,8 @@ void ADCCZophieLair::Win()
 		{
 			Crawler->Wallet->Tickets = DCCProfile::GetTickets(Key);
 			Crawler->Wallet->Tell(bHad
-				? FString::Printf(TEXT("Zophie is full and happy again. Your kitten looks smug. +%d tickets and a Gold loot box."), TicketPrize)
-				: FString::Printf(TEXT("Zophie is full. She rolls over, purrs, and nudges a kitten toward you. LIL' ZOPHIE now follows you everywhere. +%d tickets and a Gold loot box."), TicketPrize));
+				? FString::Printf(TEXT("Zophie is full and happy again. Your kitten looks smug. +%d gold and a Gold loot box."), TicketPrize)
+				: FString::Printf(TEXT("Zophie is full. She rolls over, purrs, and nudges a kitten toward you. LIL' ZOPHIE now follows you everywhere. +%d gold and a Gold loot box."), TicketPrize));
 		}
 		if (Crawler->Inventory)
 		{

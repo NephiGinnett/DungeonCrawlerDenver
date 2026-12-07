@@ -3,6 +3,7 @@
 #include "Session/DCCSession.h"
 #include "Session/DCCProfile.h"
 #include "Session/DCCBuildStamp.h"
+#include "Session/DCCHold.h"
 #include "Engine/NetConnection.h"
 #include "GameFramework/PlayerState.h"
 
@@ -235,6 +236,32 @@ void ADCCGameMode::DCCWhoAmI()
 // Crawler identity
 // ---------------------------------------------------------------------------
 
+void ADCCGameMode::PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage)
+{
+	Super::PreLogin(Options, Address, UniqueId, ErrorMessage);
+	if (!ErrorMessage.IsEmpty())
+	{
+		return;
+	}
+	// Everyone has to run the same build. A "dev" host (the editor) lets anyone in for testing.
+	const FString TheirBuild = UGameplayStatics::ParseOption(Options, TEXT("Build"));
+	if (!DCCBuildStamp::IsDev() && TheirBuild != DCCBuildStamp::Get())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DCC Crawlers] Refused %s: build %s, host is %s."), *Address,
+			TheirBuild.IsEmpty() ? TEXT("(older than stamps)") : *TheirBuild, *DCCBuildStamp::Get());
+		ErrorMessage = FString::Printf(TEXT("Your game is a different version from the host's (yours: %s, host: %s). Update in the itch app, then join again."),
+			TheirBuild.IsEmpty() ? TEXT("older") : *TheirBuild, *DCCBuildStamp::Get());
+		return;
+	}
+	// The crawler password is checked here too, but only logged for now (2026-12-05): it has never been enforced (see
+	// InitNewPlayer), and turning it on mid-week could lock a friend out over a stale saved hash. Zoe decides when.
+	const FString Requested = UGameplayStatics::ParseOption(Options, TEXT("Crawler"));
+	if (!Requested.IsEmpty() && !DCCProfile::CheckPassword(Requested, UGameplayStatics::ParseOption(Options, TEXT("Pw"))))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DCC Crawlers] %s joined as %s with a password that does not match (not enforced)."), *Address, *Requested);
+	}
+}
+
 FString ADCCGameMode::InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 	const FString& Options, const FString& Portal)
 {
@@ -311,6 +338,11 @@ void ADCCGameMode::Logout(AController* Exiting)
 	if (const APlayerState* State = Exiting ? Exiting->PlayerState.Get() : nullptr)
 	{
 		DCCSession::Note(FString::Printf(TEXT("leave %s"), *State->GetPlayerName()));
+		// F2's HOLD FOR REJOIN lists who dropped (Session/DCCHold). Remote players only: the host leaving ends the game.
+		if (!Exiting->IsLocalController())
+		{
+			DCCHold::NoteLeft(GetWorld(), State->GetPlayerName());
+		}
 	}
 	OnboardingByController.Remove(Exiting);
 

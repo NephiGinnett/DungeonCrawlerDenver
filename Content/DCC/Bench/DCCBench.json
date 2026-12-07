@@ -2,24 +2,6 @@
 	"note": "Written by the gear bench (F3). grips: item id, or mesh|item id. sockets and bones: per body.",
 	"grips":
 	{
-		"Boombox":
-		{
-			"loc": [
-				1,
-				17.75,
-				-34.5
-			],
-			"rot": [
-				0,
-				0,
-				0
-			],
-			"scale": [
-				1,
-				1,
-				1
-			]
-		},
 		"CastIronSkillet":
 		{
 			"loc": [
@@ -336,7 +318,7 @@
 			"rot": [
 				472.5,
 				891,
-				-79
+				2
 			],
 			"scale": [
 				1,
@@ -397,11 +379,86 @@
 				1,
 				1
 			]
+		},
+		"Torch":
+		{
+			"loc": [
+				-21,
+				0,
+				0
+			],
+			"rot": [
+				100,
+				0,
+				0
+			],
+			"scale": [
+				0.23999999463558197,
+				0.23999999463558197,
+				0.23999999463558197
+			]
+		},
+		"MaceOfRegulatoryCompliance":
+		{
+			"loc": [
+				0,
+				-4,
+				5
+			],
+			"rot": [
+				-100,
+				0,
+				0
+			],
+			"scale": [
+				1,
+				1,
+				1
+			]
+		},
+		"ChieftainsHelmRental":
+		{
+			"loc": [
+				-2,
+				-24,
+				0
+			],
+			"rot": [
+				0,
+				0,
+				0
+			],
+			"scale": [
+				1,
+				1,
+				1
+			]
 		}
 	},
 	"sockets":
 	{
 		"/Game/DCC/Characters/Zoe/SK_Zoe_Rebound.SK_Zoe_Rebound":
+		{
+			"wraithEyesSocket":
+			{
+				"loc": [
+					-2.25,
+					-11.25,
+					8.75
+				],
+				"rot": [
+					-2.1750751268881303,
+					176.49907503471979,
+					116.30565096235165
+				],
+				"scale": [
+					1,
+					1,
+					1
+				]
+			}
+		},
+		"/Game/DCC/Characters/New/Zoe/SK_Zoe_New.SK_Zoe_New":
 		{
 			"wraithEyesSocket":
 			{

@@ -111,7 +111,7 @@ namespace DCCChopShop
 		{
 			if (!DCCProfile::SpendTickets(Key, Price))
 			{
-				OutMessage = FString::Printf(TEXT("%s level %d costs %d tickets. You have %d. Every game pays tickets."), Upgrade->Name, Level + 1, Price, DCCProfile::GetTickets(Key));
+				OutMessage = FString::Printf(TEXT("%s level %d costs %d gold. You have %d. Every game pays gold."), Upgrade->Name, Level + 1, Price, DCCProfile::GetTickets(Key));
 				return false;
 			}
 			DCCProfile::SetForKey(Key, TEXT("Chop"), UpgradeId, float(Level + 1));

@@ -48,6 +48,9 @@ public:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
+	/** The wallet's balance as the HUD and the Prize Counter show it. Since 2026-12-05 (Zoe: "remove tickets. switch
+	 *  every ticket item to gold values instead") this is the crawler's GOLD, mirrored from the stats component: the
+	 *  name stayed so the many readers did not all have to change. DCCProfile's ticket calls spend and pay gold. */
 	UPROPERTY(Replicated)
 	int32 Tickets = 0;
 
@@ -137,6 +140,19 @@ public:
 	UFUNCTION(Server, Reliable)
 	void Server_Spray(FVector At, FVector Normal, FVector ViewDir, const TArray<uint8>& RGB);
 
+	/** The boombox (Arcade/DCCBoombox, 2026-12-07): set it down playing this song, move it here, or pick it up. */
+	UFUNCTION(Server, Reliable)
+	void Server_Boombox(const FString& SongKey, const FString& Title);
+	/** The owner's PC sends its song up to the host, a chunk at a time. */
+	UFUNCTION(Server, Reliable)
+	void Server_BoomboxChunk(const FString& SongKey, int32 Offset, int32 Total, const TArray<uint8>& Data);
+	/** This PC does not have a boombox's song yet: send it, please. */
+	UFUNCTION(Server, Reliable)
+	void Server_BoomboxWant(const FString& SongKey);
+	/** A chunk of a boombox's song, for this PC. */
+	UFUNCTION(Client, Reliable)
+	void Client_BoomboxChunk(const FString& SongKey, int32 Offset, int32 Total, const TArray<uint8>& Data);
+
 	/** Dead Air: send the cage up early (everyone still standing must agree). */
 	UFUNCTION(Server, Reliable)
 	void Server_CageVote(bool bUp);
@@ -148,6 +164,10 @@ public:
 	/** The Mountain's cage stops (2026-11-29): talk a rival crew out of the cage. 0 intimidate, 1 persuade, 2 bribe. */
 	UFUNCTION(Server, Reliable)
 	void Server_MineTalk(uint8 Choice);
+
+	/** Fort Tiner (2026-12-07): ask Gus why he doesn't leave (1), or talk a townsperson into going (2). */
+	UFUNCTION(Server, Reliable)
+	void Server_TownTalk(class ADCCFortTinerNPC* Who, uint8 Choice);
 
 	/** Floor 2's lane duel (2026-12-04): rent kiosk item Index with lane points. The duel checks you are at your kiosk. */
 	UFUNCTION(Server, Reliable)
@@ -229,6 +249,10 @@ public:
 	/** Hiss's opening on the Mountain: this crawler votes to skip it (held SPACE). */
 	UFUNCTION(Server, Reliable)
 	void Server_SkipIntro();
+	/** This machine has finished preparing shaders and streaming textures: the intro may start (2026-12-06, Zoe: a loading
+	 *  screen before the cutscene, so it does not play half-loaded). */
+	UFUNCTION(Server, Reliable)
+	void Server_IntroReady();
 	/** BOYTHROB: this crawler talked to Hiss while his "!" was up; the host starts the event for the room. */
 	UFUNCTION(Server, Reliable)
 	void Server_StartFiveOne();
@@ -335,12 +359,31 @@ public:
 private:
 	UFUNCTION()
 	void OnRep_Worn();
+	/** Looks (2026-12-04): swap the whole body for a worn Look cosmetic, and put the crawler's own back when it comes off. */
+	void ApplyLook();
+	class USkeletalMesh* LookMesh(FName LookId) const;
+	TWeakObjectPtr<class USkeletalMesh> OwnMesh;
+	TWeakObjectPtr<class USkeletalMesh> LookSwapped;
+public:
+	/** Server: Hiss's suit quest. Grants the Boythrob outfit once the profile's Fame level reaches DCCCosmetics::SuitFame. */
+	bool GrantSuitIfEarned(const FString& Key);
 
-	/** One thing on your head (2026-11-15): Head gear going on takes the cosmetic hat off. Server. */
+	/** Server: give this crawler a skin (DCCCosmetics::Skins) if it is theirs to have and they lack it. Never worn for
+	 *  them (Zoe: "Don't auto assign it"); the SKINS page shows a red dot until they have looked. True if it was new. */
+	bool GrantSkin(FName SkinId);
+private:
+
+	/** The crawler's equipment changed (every machine): redraw the Prize Counter pieces it wears. Since 2026-12-05
+	 *  those are equipment, so a hat and a helmet share the Head slot on their own. */
 	UFUNCTION()
 	void OnGearChanged(UDCCEquipmentComponent* Changed);
-	/** The other way round: a cosmetic hat going on puts Head gear in the bag. Server. */
-	void StowHeadGear();
+	/** Server, once the crawler save is loaded: every Prize Counter piece this player bought is on the body or in the
+	 *  bag (older buys lived only on the profile), and old tickets become gold. */
+	void EnsureCounterPieces();
+	/** Server: put bought piece Id on, from the bag (re-adding it first if the save lacks it). */
+	bool WearPiece(FName Id);
+	FTimerHandle PieceTimer;
+	int32 PieceAttempts = 0;
 
 	UFUNCTION(Client, Reliable)
 	void Client_Message(const FString& Message, bool bNotice);
@@ -355,6 +398,10 @@ public:
 
 	/** Server: a notice on the owner's screen. */
 	void Tell(const FString& Message) { Client_Message(Message, true); }
+
+	/** Play Content/Movies/<Name>.mp4 full screen on the owner's machine (ADCCMoviePlayer). The Supercan's win video. */
+	UFUNCTION(Client, Reliable)
+	void Client_PlayMovie(const FString& Name);
 
 private:
 

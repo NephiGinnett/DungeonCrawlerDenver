@@ -505,6 +505,14 @@ namespace DCCArcade
 		{
 			GameId = TEXT("Mountain");
 		}
+		// F2's FORT TINER button (2026-12-06, Zoe: a reliable way past the cutscene if it ever breaks): a fresh Floor One
+		// run with Hiss's intro skipped, everyone standing in the fort.
+		bool bSkipIntro = false;
+		if (GameId == TEXT("FortTiner"))
+		{
+			GameId = TEXT("Mountain");
+			bSkipIntro = true;
+		}
 		// CONTINUE THE CRAWL (2026-11-30): back to the saved game, with everyone put where they stood.
 		bool bResume = false;
 		if (GameId == TEXT("Continue"))
@@ -569,6 +577,10 @@ namespace DCCArcade
 			if (bResume)
 			{
 				Extra += TEXT("?Resume=1");
+			}
+			if (bSkipIntro)
+			{
+				Extra += TEXT("?NoIntro");
 			}
 			if (const APlayerController* Host = World->GetFirstPlayerController())
 			{

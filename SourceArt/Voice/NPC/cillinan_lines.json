@@ -23,7 +23,7 @@
       "speaker": "Cillinan",
       "row": "CL_Greet_03",
       "tag": "GREET",
-      "text": "Tickets? Wonderful. Tickets are the only currency I accept, and the only one that has never once lied to me."
+      "text": "Gold? Wonderful. Gold is the only currency I accept, and the only one that has never once lied to me."
     },
     {
       "speaker": "Cillinan",
@@ -65,7 +65,7 @@
       "speaker": "Cillinan",
       "row": "CL_Pitch_05",
       "tag": "PITCH",
-      "text": "Truck upgrades are next door at the Chop Shop. Scrap, not tickets. I do not touch scrap. It gets in the robes."
+      "text": "Truck upgrades are next door at the Chop Shop. Scrap, not gold. I do not touch scrap. It gets in the robes."
     },
     {
       "speaker": "Cillinan",
@@ -113,7 +113,7 @@
       "speaker": "Cillinan",
       "row": "CL_Quip_06",
       "tag": "QUIP",
-      "text": "Hiss Cranson owes me forty tickets and a cravat. Tell him I said so. Loudly."
+      "text": "Hiss Cranson owes me forty gold and a cravat. Tell him I said so. Loudly."
     }
   ]
 }

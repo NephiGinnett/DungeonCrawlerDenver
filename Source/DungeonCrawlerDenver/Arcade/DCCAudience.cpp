@@ -1,5 +1,10 @@
 #include "Arcade/DCCAudience.h"
 
+#include "Arcade/DCCAudienceLines.h"
+#include "Arcade/DCCArcadeArena.h"
+#include "Arcade/DCCBossPanel.h"
+#include "Stats/DCCStatsComponent.h"
+
 #include "Session/DCCProfile.h"
 
 #include "Items/DCCLootBoxTypes.h"
@@ -7,6 +12,9 @@
 #include "Items/DCCInventoryComponent.h"
 
 #include "Arcade/DCCWalletComponent.h"
+#include "Arcade/DCCBoombox.h"
+#include "Arcade/DCCCosmetics.h"
+#include "Arcade/DCCSprayTag.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Combat/DCCGameState.h"
 #include "Engine/World.h"
@@ -17,72 +25,6 @@
 
 namespace
 {
-	/** Handles for the reaction lines: in-universe viewers, same spirit as the Chatter table's. */
-	const TCHAR* Handles[] = {
-		TEXT("xXFloorFortyXx"), TEXT("DebtFreeDaydream"), TEXT("QuarterlyGremlin"), TEXT("ClipThatPls"), TEXT("RepoMenFanClub"),
-		TEXT("SponsorWatch_9"), TEXT("ThirdShiftLurker"), TEXT("MileHighMod"), TEXT("BorantShillAcct7"), TEXT("NoNotesHonestly"),
-		TEXT("LoanOfficerLarry"), TEXT("TwoCentsTooMany"), TEXT("CrawlerCam4K"), TEXT("ActuallyAnAlien"),
-	};
-
-	/** What chat says when it happens. {Name} is who did it. Short, no em dashes, the show's voice. */
-	const TArray<const TCHAR*>& Lines(DCCAudience::EMoment Kind)
-	{
-		using EM = DCCAudience::EMoment;
-		static const TArray<const TCHAR*> Kill = {
-			TEXT("{Name} DELETED that guy"), TEXT("clip it clip it clip it"), TEXT("{Name} said no thank you"),
-			TEXT("that one owed money anyway"), TEXT("{Name} is in their villain era"), TEXT("oof. respectfully. oof"),
-		};
-		static const TArray<const TCHAR*> Boss = {
-			TEXT("THE GATEKEEPER IS DOWN"), TEXT("{Name} just paid off the whole loan"), TEXT("I screamed. my roommate screamed"),
-			TEXT("put {Name} on the poster"), TEXT("SPONSORS ARE TYPING"),
-		};
-		static const TArray<const TCHAR*> Down = {
-			TEXT("F for {Name}"), TEXT("{Name} is taking a little nap"), TEXT("get UP {Name}"), TEXT("someone revive {Name} I have money on this"),
-			TEXT("the floor is undefeated"),
-		};
-		static const TArray<const TCHAR*> Revive = {
-			TEXT("TEAMWORK"), TEXT("{Name} came back and chose violence"), TEXT("that revive was a love letter"), TEXT("we are so back"),
-		};
-		static const TArray<const TCHAR*> Trick = {
-			TEXT("{Name} is styling on the tow truck"), TEXT("ok that flip was clean"), TEXT("the car is having the best day of its life"),
-			TEXT("repo but make it ballet"),
-		};
-		static const TArray<const TCHAR*> Perfect = {
-			TEXT("PERFECT?? {Name} you menace"), TEXT("frame perfect, someone check the tape"), TEXT("{Name} has done this before"),
-			TEXT("the car did a FULL REPOSSESSION"), TEXT("ratings just doubled"),
-		};
-		static const TArray<const TCHAR*> Jackpot = {
-			TEXT("{Name} is printing money, investigate"), TEXT("the house is sweating"), TEXT("JACKPOT JACKPOT JACKPOT"),
-			TEXT("{Name} please buy me something"),
-		};
-		static const TArray<const TCHAR*> Achieve = {
-			TEXT("achievement get, {Name}"), TEXT("{Name} unlocked a little treat"), TEXT("put it on the board"),
-		};
-		static const TArray<const TCHAR*> Level = {
-			TEXT("{Name} leveled up, the numbers go up"), TEXT("ding"), TEXT("{Name} is getting dangerous"),
-		};
-		static const TArray<const TCHAR*> Room = {
-			TEXT("room cleared, next"), TEXT("that was efficient. too efficient"), TEXT("{Name} cleaning house"),
-		};
-		static const TArray<const TCHAR*> Wipe = {
-			TEXT("well. that happened"), TEXT("{Name} learned something today"), TEXT("we will be rewatching that"),
-		};
-		switch (Kind)
-		{
-		case EM::Kill: return Kill;
-		case EM::BossDown: return Boss;
-		case EM::Downed: return Down;
-		case EM::Revive: return Revive;
-		case EM::Trick: return Trick;
-		case EM::PerfectTrick: return Perfect;
-		case EM::Jackpot: return Jackpot;
-		case EM::Achievement: return Achieve;
-		case EM::LevelUp: return Level;
-		case EM::RoomClear: return Room;
-		default: return Wipe;
-		}
-	}
-
 	/** How big a moment is: viewers gained, hype gained, favor earned, how likely chat is to react at all. */
 	void Size(DCCAudience::EMoment Kind, int32& Viewers, float& Hype, int32& Favor, float& Talk)
 	{
@@ -99,6 +41,10 @@ namespace
 		case EM::Achievement:  Viewers = 400;  Hype = 0.08f; Favor = 1; Talk = 0.7f;  break;
 		case EM::LevelUp:      Viewers = 500;  Hype = 0.1f;  Favor = 1; Talk = 0.8f;  break;
 		case EM::RoomClear:    Viewers = 700;  Hype = 0.15f; Favor = 2; Talk = 0.6f;  break;
+		case EM::Emote:        Viewers = 120;  Hype = 0.03f; Favor = 0; Talk = 0.3f;  break;
+		case EM::BossEmote:    Viewers = 700;  Hype = 0.12f; Favor = 2; Talk = 0.9f;  break;
+		case EM::Music:        Viewers = 40;   Hype = 0.01f; Favor = 0; Talk = 0.0f;  break;
+		case EM::Spray:        Viewers = 30;   Hype = 0.0f;  Favor = 0; Talk = 0.0f;  break;
 		default:               Viewers = 300;  Hype = 0.08f; Favor = 0; Talk = 0.7f;  break;
 		}
 	}
@@ -135,6 +81,10 @@ namespace
 		case EM::Achievement: return 8;
 		case EM::LevelUp: return 10;
 		case EM::RoomClear: return 6;
+		case EM::Emote: return 4;
+		case EM::BossEmote: return 10;
+		case EM::Music: return 2;
+		case EM::Spray: return 1;
 		default: return 0;
 		}
 	}
@@ -203,7 +153,148 @@ namespace
 		{
 			Who->Wallet->Fame = Fame;
 			Who->Wallet->FameLevel = Level;
+			Who->Wallet->GrantSuitIfEarned(Key); // Hiss's suit quest (DCCCosmetics::SuitFame)
 		}
+	}
+}
+
+namespace
+{
+	/** What the room is watching right now: DCCAudience::Tick reads it twice a second. */
+	struct FRoom
+	{
+		DCCAudienceLines::EMood Mood = DCCAudienceLines::EMood::Idle;
+		FName GameId;
+		FString Boss;             // "The Red Rock Resinator"
+		float BossHealth = 1.0f;  // 0..1
+		float Near = 0.0f;        // 0..1, how close the nearest crawler is to a boss fight
+		bool Clutch = false;      // a crawler is on almost nothing
+		FString ClutchName;
+		double WonAt = -1000.0;
+		TArray<FString> Names;    // living crawlers
+	};
+
+	/** "THE RED ROCK RESINATOR" -> "The Red Rock Resinator": chat does not shout every name. */
+	FString Calm(const FString& Name)
+	{
+		TArray<FString> Words;
+		Name.ToLower().ParseIntoArray(Words, TEXT(" "), true);
+		for (FString& Word : Words)
+		{
+			Word[0] = FChar::ToUpper(Word[0]);
+		}
+		return FString::Join(Words, TEXT(" "));
+	}
+
+	FRoom ReadRoom(ADCCGameState* State)
+	{
+		using DCCAudienceLines::EMood;
+		FRoom Room;
+		UWorld* World = State->GetWorld();
+		ADCCArcadeArena* Arena = nullptr;
+		for (TActorIterator<ADCCArcadeArena> It(World); It; ++It)
+		{
+			Arena = *It;
+			break;
+		}
+		Room.GameId = Arena ? Arena->GetGameId() : NAME_None;
+
+		bool bFight = false, bCast = false, bWon = false, bLost = false;
+		float LowestHp = 1.0f;
+		for (TActorIterator<ADCCCharacterBase> It(World); It; ++It)
+		{
+			ADCCCharacterBase* Crawler = *It;
+			if (!Crawler || !Crawler->IsPlayerControlled())
+			{
+				continue;
+			}
+			const bool bAlive = Crawler->IsAlive();
+			if (bAlive)
+			{
+				Room.Names.Add(NameOf(Crawler));
+				const float Hp = Crawler->Stats ? Crawler->Stats->GetHealthFraction() : 1.0f;
+				if (Hp < 0.2f && Hp < LowestHp)
+				{
+					LowestHp = Hp;
+					Room.Clutch = true;
+					Room.ClutchName = NameOf(Crawler);
+				}
+			}
+			if (!Arena)
+			{
+				continue;
+			}
+			FString Ahead;
+			const float Near = Arena->BossNearness(Crawler, Ahead);
+			if (Near > Room.Near)
+			{
+				Room.Near = Near;
+				Room.Boss = Ahead;
+			}
+			FDCCBossPanel Panel;
+			if (!Arena->BossBarIsEnemy() || !Arena->GetBossPanel(Crawler, Panel) || !Panel.bActive)
+			{
+				continue;
+			}
+			Room.Boss = Calm(Panel.Name);
+			const ADCCCharacterBase* Body = Panel.Boss.Get();
+			const float Health = Body && Body->Stats ? Body->Stats->GetHealthFraction() : FMath::Clamp(Panel.Fraction, 0.0f, 1.0f);
+			if (Body && Body->IsPeaceful())
+			{
+				continue; // Zophie: there is no fight to get loud about
+			}
+			bWon |= Panel.Result == 1 || (Body && !Body->IsAlive());
+			bLost |= Panel.Result == 2;
+			bFight |= Panel.Result == 0;
+			bCast |= Panel.Result == 0 && Panel.CastFraction >= 0.0f && Panel.BreakFraction < 1.0f;
+			Room.BossHealth = FMath::Min(Room.BossHealth, Health);
+		}
+
+		// The win is loud for a while after the boss falls, however the arena reports it afterwards.
+		static TWeakObjectPtr<UWorld> WonWorld;
+		static double WonAt = -1000.0;
+		const double Now = World->GetTimeSeconds();
+		if (bWon && (WonWorld.Get() != World || Now - WonAt > 120.0))
+		{
+			WonWorld = World;
+			WonAt = Now;
+		}
+		Room.WonAt = WonWorld.Get() == World ? WonAt : -1000.0;
+		const bool bRecentWin = Now - Room.WonAt < 40.0;
+
+		if (Room.GameId == FName(TEXT("Zophie")))
+		{
+			Room.Mood = EMood::Cute;
+		}
+		else if (bRecentWin)
+		{
+			Room.Mood = EMood::BossWon;
+		}
+		else if (bLost)
+		{
+			Room.Mood = EMood::BossLost;
+		}
+		else if (bFight && Room.BossHealth < 0.25f)
+		{
+			Room.Mood = EMood::BossLow;
+		}
+		else if (bCast)
+		{
+			Room.Mood = EMood::BossCast;
+		}
+		else if (bFight)
+		{
+			Room.Mood = EMood::BossFight;
+		}
+		else if (Room.Near > 0.2f)
+		{
+			Room.Mood = EMood::Approach;
+		}
+		else if (Room.Clutch)
+		{
+			Room.Mood = EMood::Clutch;
+		}
+		return Room;
 	}
 }
 
@@ -226,7 +317,7 @@ namespace DCCAudience
 		{
 			return;
 		}
-		State->LiveViewers += FMath::RoundToInt(Viewers * FMath::FRandRange(0.7f, 1.3f));
+		State->LiveViewers += FMath::RoundToInt(Viewers * FMath::FRandRange(0.7f, 1.3f) * DCCCosmetics::BoythrobViewerMultiplier(World));
 		State->Hype = FMath::Min(1.0f, State->Hype + Hype);
 		if (Kind == EMoment::BossDown)
 		{
@@ -241,13 +332,54 @@ namespace DCCAudience
 		}
 		if (FMath::FRand() < Talk)
 		{
-			const TArray<const TCHAR*>& Pool = Lines(Kind);
-			const FString Line = FString(Pool[FMath::RandRange(0, Pool.Num() - 1)]).Replace(TEXT("{Name}"), *NameOf(Who));
-			State->AddChatMessage(EDCCChatChannel::Chatter, Handles[FMath::RandRange(0, UE_ARRAY_COUNT(Handles) - 1)], nullptr, FString(),
-				FText::FromString(Line), false);
+			if (const TCHAR* Line = DCCAudienceLines::Pick(DCCAudienceLines::ForMoment(Kind)))
+			{
+				State->AddChatMessage(EDCCChatChannel::Chatter, DCCAudienceLines::Handle(State->Hype), nullptr, FString(),
+					FText::FromString(DCCAudienceLines::Fill(Line, NameOf(Who), FString())), false);
+			}
 		}
 
 		GiveFame(Who, Kind, State->Hype);
+	}
+
+	void Emoted(ADCCCharacterBase* Who)
+	{
+		UWorld* World = Who ? Who->GetWorld() : nullptr;
+		if (!World || !Who->HasAuthority() || !Who->IsPlayerControlled())
+		{
+			return;
+		}
+		// Near a boss (or in its fight) an emote is a taunt: it always counts, and it clears the minute's wait.
+		bool bBoss = false;
+		for (TActorIterator<ADCCArcadeArena> It(World); It; ++It)
+		{
+			FString Ahead;
+			FDCCBossPanel Panel;
+			bBoss = It->BossNearness(Who, Ahead) > 0.5f
+				|| (It->BossBarIsEnemy() && It->GetBossPanel(Who, Panel) && Panel.bActive && Panel.Result == 0);
+			break;
+		}
+		static TMap<TWeakObjectPtr<ADCCCharacterBase>, double> NextAt, NextTauntAt;
+		const double Now = World->GetTimeSeconds();
+		double& Next = NextAt.FindOrAdd(Who);
+		if (bBoss)
+		{
+			double& NextTaunt = NextTauntAt.FindOrAdd(Who);
+			if (Now < NextTaunt)
+			{
+				return; // a short gap still, so mashing the wheel is not a Fame tap
+			}
+			NextTaunt = Now + 5.0;
+			Next = 0.0; // the minute's wait is cleared
+			Moment(Who, Who, EMoment::BossEmote);
+			return;
+		}
+		if (Now < Next)
+		{
+			return;
+		}
+		Next = Now + 60.0;
+		Moment(Who, Who, EMoment::Emote);
 	}
 
 	int32 FameToNext(int32 Level)
@@ -290,16 +422,164 @@ namespace DCCAudience
 		{
 			State->Hype = FMath::Max(0.0f, State->Hype - 0.025f * DeltaSeconds);
 		}
-		const float Target = 900.0f * Crawlers * (1.0f + 5.0f * State->Hype);
+		// Boythrobs in the room multiply the audience (2026-12-07): x1.33 for one, x3 for six.
+		const float Target = 900.0f * Crawlers * (1.0f + 5.0f * State->Hype) * DCCCosmetics::BoythrobViewerMultiplier(State->GetWorld());
 		const float Drift = (Target - State->LiveViewers) * FMath::Min(1.0f, 0.08f * DeltaSeconds);
 		State->LiveViewers = FMath::Max(37, State->LiveViewers + FMath::RoundToInt(Drift + FMath::FRandRange(-6.0f, 6.0f) * Crawlers));
 
-		// The chat never quite stops: one table line every few seconds, faster when the room is hot.
-		State->NextAudienceChat -= DeltaSeconds;
-		if (State->NextAudienceChat <= 0.0f)
+		// The show's background (2026-12-07): a boombox playing near a crawler, and sprays on the walls, keep a little Fame
+		// coming in (GiveFame's 150-a-minute cap still holds).
+		static double NextMusicFame = 0.0, NextSprayFame = 0.0;
+		const double Clock = State->GetWorld()->GetTimeSeconds();
+		const bool bMusicTurn = Clock >= NextMusicFame || NextMusicFame - Clock > 60.0;
+		const bool bSprayTurn = Clock >= NextSprayFame || NextSprayFame - Clock > 60.0;
+		if (bMusicTurn || bSprayTurn)
 		{
-			State->NextAudienceChat = FMath::Lerp(9.0f, 2.5f, State->Hype) * FMath::FRandRange(0.7f, 1.3f);
-			State->RollChatterBatch(1);
+			bool bSprays = false;
+			if (bSprayTurn)
+			{
+				NextSprayFame = Clock + 15.0;
+				TActorIterator<ADCCSprayTag> Spray(State->GetWorld());
+				bSprays = (bool)Spray;
+			}
+			TArray<FVector> Music;
+			if (bMusicTurn)
+			{
+				NextMusicFame = Clock + 10.0;
+				for (TActorIterator<ADCCBoombox> Box(State->GetWorld()); Box; ++Box)
+				{
+					if (!Box->SongKey.IsEmpty())
+					{
+						Music.Add(Box->GetActorLocation());
+					}
+				}
+			}
+			for (TActorIterator<ADCCCharacterBase> It(State->GetWorld()); It; ++It)
+			{
+				ADCCCharacterBase* Crawler = *It;
+				if (!Crawler->IsPlayerControlled() || !Crawler->IsAlive())
+				{
+					continue;
+				}
+				if (bSprays)
+				{
+					GiveFame(Crawler, EMoment::Spray, State->Hype);
+				}
+				const FVector At = Crawler->GetActorLocation();
+				if (Music.ContainsByPredicate([&At](const FVector& Box) { return FVector::DistSquared(Box, At) < FMath::Square(1600.0f); }))
+				{
+					GiveFame(Crawler, EMoment::Music, State->Hype);
+				}
+			}
+		}
+
+		// The chat never quite stops, and what it says follows the room (2026-12-04, Zoe: "when fighting the boss or getting
+		// close, the chat should start going crazy"). Quiet: a line every few seconds. Near a boss: faster and nervous. In the
+		// fight: a flood, faster as the boss's bar empties, with the whole room copying one line at the big moments.
+		using DCCAudienceLines::EMood;
+		const FRoom Room = ReadRoom(State);
+		const double Now = State->GetWorld()->GetTimeSeconds();
+
+		// The room heats up on its own near a boss, so the counter and the hype bar climb with the chat.
+		float Floor = 0.0f;
+		switch (Room.Mood)
+		{
+		case EMood::Approach: Floor = 0.25f + 0.45f * Room.Near; break;
+		case EMood::BossFight: Floor = 0.7f; break;
+		case EMood::BossCast: Floor = 0.85f; break;
+		case EMood::BossLow: Floor = 1.0f; break;
+		case EMood::BossWon: Floor = 1.0f; break;
+		default: break;
+		}
+		State->Hype = FMath::Max(State->Hype, Floor);
+
+		float Gap = 0.0f;
+		int32 Burst = 1;
+		switch (Room.Mood)
+		{
+		case EMood::Approach:  Gap = FMath::Lerp(4.5f, 1.2f, Room.Near); break;
+		case EMood::BossFight: Gap = FMath::Lerp(0.9f, 0.45f, 1.0f - Room.BossHealth); Burst = FMath::RandRange(1, 2); break;
+		case EMood::BossCast:  Gap = 0.35f; Burst = FMath::RandRange(1, 2); break;
+		case EMood::BossLow:   Gap = 0.22f; Burst = FMath::RandRange(2, 3); break;
+		case EMood::BossWon:   Gap = Now - Room.WonAt < 15.0 ? 0.2f : 1.4f; Burst = Now - Room.WonAt < 15.0 ? FMath::RandRange(2, 3) : 1; break;
+		case EMood::BossLost:  Gap = 0.9f; break;
+		case EMood::Clutch:    Gap = 1.6f; break;
+		case EMood::Cute:      Gap = 3.0f; break;
+		default:               Gap = FMath::Lerp(9.0f, 2.5f, State->Hype); break;
+		}
+
+		// Changing mood speaks at once rather than waiting out a slow quiet-room timer.
+		static EMood LastMood = EMood::Idle;
+		if (Room.Mood != LastMood)
+		{
+			State->NextAudienceChat = FMath::Min(State->NextAudienceChat, 0.15f);
+			LastMood = Room.Mood;
+		}
+		State->NextAudienceChat -= DeltaSeconds;
+		if (State->NextAudienceChat > 0.0f)
+		{
+			return;
+		}
+		State->NextAudienceChat = Gap * FMath::FRandRange(0.7f, 1.3f);
+
+		// A wave: for a few seconds a big share of the room types the same thing.
+		static const TCHAR* WaveLine = nullptr;
+		static double WaveUntil = 0.0;
+		const TArray<const TCHAR*>& WavePool = DCCAudienceLines::Waves(Room.Mood);
+		if (Now > WaveUntil)
+		{
+			WaveLine = nullptr;
+			if (!WavePool.IsEmpty() && FMath::FRand() < (Room.Mood == EMood::BossFight ? 0.03f : 0.12f))
+			{
+				WaveLine = WavePool[FMath::RandRange(0, WavePool.Num() - 1)];
+				WaveUntil = Now + FMath::FRandRange(3.0f, 6.0f);
+			}
+		}
+
+		for (int32 i = 0; i < Burst; ++i)
+		{
+			const TCHAR* Line = nullptr;
+			if (WaveLine && FMath::FRand() < 0.55f)
+			{
+				Line = WaveLine;
+			}
+			else if (Room.Mood == EMood::Idle)
+			{
+				// Quiet: the Chatter table's regulars and their running gags, with this game's own chatter mixed in.
+				const TArray<const TCHAR*>& Game = DCCAudienceLines::ForGame(Room.GameId);
+				const float Roll = FMath::FRand();
+				if (Roll < 0.45f)
+				{
+					State->RollChatterBatch(1);
+					continue;
+				}
+				Line = DCCAudienceLines::Pick(Roll < 0.75f && !Game.IsEmpty() ? Game : DCCAudienceLines::ForMood(EMood::Idle));
+			}
+			else
+			{
+				// Mostly the mood; a crawler hanging on by a thread gets shouted at even mid-fight; now and then a game line.
+				const float Roll = FMath::FRand();
+				if (Room.Clutch && Room.Mood != EMood::Clutch && Roll < 0.18f)
+				{
+					Line = DCCAudienceLines::Pick(DCCAudienceLines::ForMood(EMood::Clutch));
+				}
+				else if (Roll > 0.92f && Room.Mood == EMood::Approach)
+				{
+					Line = DCCAudienceLines::Pick(DCCAudienceLines::ForGame(Room.GameId));
+				}
+				if (!Line)
+				{
+					Line = DCCAudienceLines::Pick(DCCAudienceLines::ForMood(Room.Mood));
+				}
+			}
+			if (!Line)
+			{
+				continue;
+			}
+			const FString Name = Room.Mood == EMood::Clutch || (Room.Clutch && FMath::FRand() < 0.5f) ? Room.ClutchName
+				: (Room.Names.IsEmpty() ? FString(TEXT("crawler")) : Room.Names[FMath::RandRange(0, Room.Names.Num() - 1)]);
+			State->AddChatMessage(EDCCChatChannel::Chatter, DCCAudienceLines::Handle(State->Hype), nullptr, FString(),
+				FText::FromString(DCCAudienceLines::Fill(Line, Name, Room.Boss)), false);
 		}
 	}
 }

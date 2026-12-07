@@ -415,7 +415,7 @@ void UDCCStatsComponent::RecalculateDerivedStats(bool bRefillToFull)
 	// The player's cushion is applied here rather than inside GetMaxHitPoints so
 	// that the ruleset's own curve stays the honest answer to "how tough is this
 	// character", and the concession to playability is visible as a separate step.
-	if (bIsPlayerCharacter)
+	if (bIsPlayerCharacter || bCrawlerToughness)
 	{
 		MaxHitPoints = FMath::Max(1,
 			FMath::RoundToInt32(MaxHitPoints * GetRuleset()->GetPlayerToughnessMultiplier()));
@@ -547,7 +547,7 @@ void UDCCStatsComponent::ApplyDamage(int32 Amount, EDCCDamageType DamageType)
 
 	// Checked here because this is the one funnel every damage source shares -
 	// melee, skills, the radiation aura and the boss charge all arrive through it.
-	if (bInvulnerable || DCCNoDamage::Active(GetWorld(), GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector))
+	if (bInvulnerable || (!bIgnoreNoDamageZones && DCCNoDamage::Active(GetWorld(), GetOwner() ? GetOwner()->GetActorLocation() : FVector::ZeroVector)))
 	{
 		return;
 	}
@@ -569,7 +569,7 @@ void UDCCStatsComponent::ApplyDamage(int32 Amount, EDCCDamageType DamageType)
 	}
 
 	const int32 PreviousHitPoints = CurrentHitPoints;
-	CurrentHitPoints = FMath::Max(0, CurrentHitPoints - Amount);
+	CurrentHitPoints = FMath::Max(FMath::Clamp(HitPointFloor, 0, PreviousHitPoints), CurrentHitPoints - Amount);
 
 	// Restarts the quiet period. Sustained pressure therefore suppresses
 	// regeneration entirely, which is what stops a block refilling mid-exchange.
@@ -583,6 +583,20 @@ void UDCCStatsComponent::ApplyDamage(int32 Amount, EDCCDamageType DamageType)
 	if (CurrentHitPoints == 0 && PreviousHitPoints > 0)
 	{
 		OnDied.Broadcast(this);
+	}
+}
+
+void UDCCStatsComponent::RaiseFromDown(int32 HitPoints)
+{
+	if (GetOwnerRole() != ROLE_Authority)
+	{
+		return;
+	}
+	const int32 Previous = CurrentHitPoints;
+	CurrentHitPoints = FMath::Clamp(FMath::Max(CurrentHitPoints, HitPoints), 1, FMath::Max(1, MaxHitPoints));
+	if (CurrentHitPoints != Previous)
+	{
+		OnHealthChanged.Broadcast(this, CurrentHitPoints, CurrentHitPoints - Previous);
 	}
 }
 

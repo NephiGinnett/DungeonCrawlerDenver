@@ -1,4 +1,5 @@
 #include "Onboarding/DCCOnboardingComponent.h"
+#include "Characters/DCCRivalLook.h"
 #include "Characters/DCCRetargetFix.h"
 #include "Session/DCCSaveSystem.h"
 #include "Session/DCCSession.h"
@@ -21,19 +22,39 @@
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 
+namespace
+{
+	/**
+	 * The party's bodies, written by code over any saved value. Found 2026-12-07 (Zoe: "There's no way this is the new
+	 * model right?"): BP_ThirdPersonCharacter had saved its own copy of CrawlerMeshes from before the new bodies, and a
+	 * Blueprint's saved value beats the C++ default, so Scott, Kyle, Marcel and Vaughn kept wearing the old ones in the game
+	 * (only CJ's entry was not overridden). Summoned allies set their meshes in their own classes, which is why they
+	 * looked right. Rewriting the table in PostInitProperties was not enough: a Blueprint's component values are copied in
+	 * after it. So it is rewritten in BeginPlay and again right before a body is put on, where nothing comes later.
+	 */
+	void AddPartyLooks(TMap<FName, TSoftObjectPtr<USkeletalMesh>>& Out)
+	{
+		auto Look = [&Out](const TCHAR* Id, const TCHAR* Path) { Out.Add(FName(Id), TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(Path))); };
+		Look(TEXT("CJ"), TEXT("/Game/DCC/Characters/New/CJ/SK_CJ_New.SK_CJ_New"));
+		Look(TEXT("Scott"), TEXT("/Game/DCC/Characters/New/Scott/SK_Scott_New.SK_Scott_New"));
+		Look(TEXT("Kyle"), TEXT("/Game/DCC/Characters/New/Kyle/SK_Kyle_New.SK_Kyle_New"));
+		Look(TEXT("Marcel"), TEXT("/Game/DCC/Characters/New/Marcel/SK_Marcel_New.SK_Marcel_New"));
+		Look(TEXT("Vaughn"), TEXT("/Game/DCC/Characters/New/Vaughn/SK_Vaughn_New.SK_Vaughn_New"));
+		Look(TEXT("Zoe"), TEXT("/Game/DCC/Characters/Zoe/SK_Zoe_Rebound.SK_Zoe_Rebound"));
+	}
+}
+
 UDCCOnboardingComponent::UDCCOnboardingComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 	SetIsReplicatedByDefault(true);
 
-	// Matches what each crawler's ally Blueprint wears (the rig-fitted _Fixed meshes where they exist).
-	auto Look = [this](const TCHAR* Id, const TCHAR* Path) { CrawlerMeshes.Add(FName(Id), TSoftObjectPtr<USkeletalMesh>(FSoftObjectPath(Path))); };
-	Look(TEXT("CJ"), TEXT("/Game/DCC/Characters/HockeyWings/SK_HockeyWings.SK_HockeyWings"));
-	Look(TEXT("Scott"), TEXT("/Game/DCC/Characters/OfficeAirplane/SK_OfficeAirplane_Rebound.SK_OfficeAirplane_Rebound"));
-	Look(TEXT("Kyle"), TEXT("/Game/DCC/Characters/ArmsOut/SK_ArmsOut_Rebound.SK_ArmsOut_Rebound"));
-	Look(TEXT("Marcel"), TEXT("/Game/DCC/Characters/DiceWinged/SK_DiceWinged_Rebound.SK_DiceWinged_Rebound"));
-	Look(TEXT("Vaughn"), TEXT("/Game/DCC/Characters/Vaughn/SK_Vaughn_Rebound.SK_Vaughn_Rebound"));
-	Look(TEXT("Zoe"), TEXT("/Game/DCC/Characters/Zoe/SK_Zoe_Rebound.SK_Zoe_Rebound"));
+	// The party's own bodies: the 2026-12-05 Meshy models, rigged by Tools/newbody_chain.sh onto the shared skeleton
+	// (Zoe asked for them after comparing CJ and Vaughn). Zoe keeps her older body: the new one's hair came out as flat
+	// chunks over her face and she called it a downgrade (2026-12-05). The old ones stay for rivals and the crowd (DCCRivalLook,
+	// DCCCrowdCrawler), which keeps a stranger from wearing a party member's face. To go back for one crawler, point
+	// their line at the old path: CJ SK_HockeyWings, the others <Folder>/SK_<Name>_Rebound.
+	AddPartyLooks(CrawlerMeshes);
 
 	SystemWindowTable = TSoftObjectPtr<UDataTable>(
 		FSoftObjectPath(TEXT("/Game/DCC/UI/DT_DCCSystemWindows.DT_DCCSystemWindows")));
@@ -42,6 +63,7 @@ UDCCOnboardingComponent::UDCCOnboardingComponent()
 void UDCCOnboardingComponent::BeginPlay()
 {
 	Super::BeginPlay();
+	AddPartyLooks(CrawlerMeshes); // over the Blueprint's saved copy (see AddPartyLooks); every machine, for the CRAWLERS tab
 
 	if (!GetOwner() || !GetOwner()->HasAuthority())
 	{
@@ -288,6 +310,7 @@ void UDCCOnboardingComponent::ApplyCrawlerLook()
 		Crawler->DisplayName = FText::FromName(CrawlerId);
 	}
 
+	AddPartyLooks(CrawlerMeshes); // this can run before BeginPlay (spawned bodies), so the code table is put back here too
 	const TSoftObjectPtr<USkeletalMesh>* Wanted = CrawlerMeshes.Find(CrawlerId);
 	USkeletalMesh* Body = Wanted ? Wanted->LoadSynchronous() : nullptr;
 	USkeletalMeshComponent* MeshComponent = Crawler->GetMesh();
@@ -296,6 +319,9 @@ void UDCCOnboardingComponent::ApplyCrawlerLook()
 		return;
 	}
 
+	// A body imported without gear sockets (the 2026-12 models) gets them here, copied from CJ's old mesh with the head
+	// one fitted to this body's crown. A body that has its own keeps them.
+	DCCRivalLook::EnsureGearSockets(Body);
 	MeshComponent->SetSkeletalMesh(Body, /*bReinitPose=*/true);
 	DCCRetarget::EnsureForMesh(MeshComponent);
 	Crawler->RestartLoopAnimation();

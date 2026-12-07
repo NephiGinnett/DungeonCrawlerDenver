@@ -105,3 +105,9 @@ Companion/release/
 Companion/server/table-data/
 Companion/server/table-config.json
 Tools/.meshy_key
+
+# The friends' Discord webhook (Tools/announce_discord.py). Anyone with it can post there.
+Tools/discord_webhook.txt
+
+# Blender keeps the previous save as .blend1; the .blend itself is in LFS.
+*.blend1

@@ -6,7 +6,8 @@
 # Needs the editor closed (packaging). The first time, run  D:\Tools\butler\butler.exe login  once and approve it in
 # the browser. The itch page is Tools\itch_target.txt: "username/project-name:windows".
 # Only the changed parts upload, so after the first push an update is quick.
-param([switch]$SkipPackage)
+#   ... -NoAnnounce   # push without posting to Discord
+param([switch]$SkipPackage, [switch]$NoAnnounce)
 
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot
@@ -31,3 +32,29 @@ $Stamp = if ($Ini -match '(?m)^Stamp=(.+)$') { $Matches[1].Trim() } else { Get-D
 if ($LASTEXITCODE -ne 0) { throw "butler push failed ($LASTEXITCODE)" }
 & $Butler status $Target
 Write-Host "Pushed build $Stamp to $Target. The itch app will offer it to everyone."
+
+# Tell the friends' Discord (Tools/announce_discord.py). A failed post never fails the push.
+# Only once itch has finished processing the build (Zoe, 2026-12-07: "make sure that the message doesn't go out until
+# the build is actually live"). While itch processes a build, butler status lists it with no version; the VERSION column
+# only takes this stamp once the build is live. (Matching the stamp, not the tick: PowerShell 5.1 garbles the tick.)
+function Test-Live {
+    $Out = (& $Butler status $Target 2>&1 | Out-String)
+    return $Out.Contains($Stamp)
+}
+$Live = $false
+if (-not $NoAnnounce) {
+    $Deadline = (Get-Date).AddMinutes(45)
+    while (-not ($Live = Test-Live) -and (Get-Date) -lt $Deadline) {
+        Write-Host "Waiting for itch to finish processing $Stamp ..."
+        Start-Sleep -Seconds 30
+    }
+    if (-not $Live) {
+        Write-Warning "itch has not finished processing $Stamp after 45 minutes, so nothing was posted. Post it later with: python Tools\announce_discord.py $Stamp"
+    } else {
+        Write-Host "Build $Stamp is live on itch."
+    }
+}
+if ($Live -and (Test-Path (Join-Path $PSScriptRoot 'discord_webhook.txt'))) {
+    & python (Join-Path $PSScriptRoot 'announce_discord.py') $Stamp
+    if ($LASTEXITCODE -ne 0) { Write-Warning "The Discord post failed; the build is still on itch." }
+}

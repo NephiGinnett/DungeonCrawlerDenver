@@ -1,4 +1,6 @@
 #include "Arcade/DCCArcadeArena.h"
+#include "UI/DCCLoadingScreen.h"
+#include "GameFramework/GameStateBase.h"
 #include "Arcade/DCCPets.h"
 #include "Skills/DCCSkillComponent.h"
 #include "Arcade/DCCSummons.h"
@@ -22,6 +24,9 @@
 #include "Engine/DirectionalLight.h"
 #include "Engine/ExponentialHeightFog.h"
 #include "Engine/PointLight.h"
+#include "NiagaraActor.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Engine/SkyLight.h"
 #include "Engine/PostProcessVolume.h"
 #include "Components/PostProcessComponent.h"
@@ -49,6 +54,7 @@
 #include "GameFramework/PlayerStart.h"
 #include "GameFramework/GameModeBase.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Algo/Sort.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Dialogue/DCCDialogueNPC.h"
@@ -111,6 +117,11 @@ void ADCCArcadeArena::BeginPlay()
 	{
 		ShapeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	}
+	// The whole world is built in this one frame (the Mountain's took 19 s): a loading screen on its own thread meanwhile.
+	{
+		const DCCArcade::FGame* Game = DCCArcade::Find(GetGameId());
+		DCCLoading::Begin(TEXT("DUNGEON CRAWLER DENVER"), Game && Game->Title ? FString(Game->Title).ToUpper() : FString(TEXT("THE SAFE ROOM")));
+	}
 	SetupSky();
 	BuildLocal();
 	if (HasAuthority())
@@ -122,6 +133,7 @@ void ADCCArcadeArena::BeginPlay()
 			GetWorldTimerManager().SetTimer(NavTimer, this, &ADCCArcadeArena::UpdateNavBounds, 4.0f, true, 3.0f);
 		}
 	}
+	DCCLoading::End();
 }
 
 void ADCCArcadeArena::NoteWorldSound(const UObject* WorldContext, USoundBase* Sound, const FVector& At)
@@ -421,7 +433,17 @@ FName ADCCArcadeArena::PlaceFor(const ADCCCharacterBase* Who, FString& OutLabel)
 
 double ADCCArcadeArena::ServerTime() const
 {
-	return GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0;
+	// The HOST's clock on every machine (2026-12-05). This used to be each machine's own world clock, which restarts on
+	// every level change and drifts whenever one machine hitches: a two-copy test had a guest's cage 17 s ahead of the
+	// host's, so the car had left before they boarded (CJ "fell through"), and intros ran on different times. The game
+	// state replicates the server's clock; GetServerWorldTimeSeconds is the local clock plus that offset.
+	const UWorld* World = GetWorld();
+	if (!World)
+	{
+		return 0.0;
+	}
+	const AGameStateBase* GS = World->GetGameState();
+	return GS ? GS->GetServerWorldTimeSeconds() : World->GetTimeSeconds();
 }
 
 void ADCCArcadeArena::GetStartTransforms(TArray<FTransform>& Out) const
@@ -686,6 +708,40 @@ void ADCCArcadeArena::Paint(AActor* Actor, const TCHAR* MaterialPath)
 	}
 }
 
+void ADCCArcadeArena::PaintTiled(AActor* Actor, const TCHAR* MaterialPath, float PatchCm)
+{
+	const FString Path(MaterialPath);
+	UMaterialInterface* Material = LoadObject<UMaterialInterface>(nullptr, *(Path + TEXT(".") + FPaths::GetBaseFilename(Path)));
+	UStaticMeshComponent* Component = Actor ? Actor->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+	if (!Material || !Component)
+	{
+		return;
+	}
+	float BaseTile = 0.0f;
+	if (!Material->GetScalarParameterValue(FHashedMaterialParameterInfo(TEXT("Tile")), BaseTile) || BaseTile <= 0.0f)
+	{
+		Component->SetMaterial(0, Material);
+		return;
+	}
+	// Blocks and shapes are the engine's 1 m basic shapes, scaled: the scale is the size in metres. One Tile serves every
+	// face, so it is set by the two longest sides (their geometric mean): a tall wall is squeezed a little one way and
+	// stretched a little the other, instead of either a lot.
+	FVector S = Component->GetComponentScale().GetAbs() * 100.0f;
+	float Sides[3] = { S.X, S.Y, S.Z };
+	Algo::Sort(Sides);
+	const float Longest = FMath::Sqrt(Sides[1] * Sides[2]);
+	const float Tile = BaseTile * FMath::Max(1.0f, Longest / FMath::Max(50.0f, PatchCm));
+	UMaterialInstanceDynamic* Mid = UMaterialInstanceDynamic::Create(Material, Component);
+	Mid->SetScalarParameterValue(TEXT("Tile"), Tile);
+	Component->SetMaterial(0, Mid);
+	static bool bLogged = false;
+	if (!bLogged)
+	{
+		bLogged = true;
+		UE_LOG(LogTemp, Log, TEXT("[DCC Paint] %s base Tile %.2f, a %.0f cm block gets %.2f"), *FPaths::GetBaseFilename(Path), BaseTile, Longest, Tile);
+	}
+}
+
 void ADCCArcadeArena::TiledBlock(const FVector& Center, const FVector& Size, const FLinearColor& Colour, const TCHAR* MaterialPath,
 	float Patch, bool bCollide, bool bSplitZ)
 {
@@ -918,7 +974,8 @@ namespace DCCGloom
 	// EV100: lower is a brighter picture. Repo Rally's night city is -0.5.
 	TAutoConsoleVariable<float> CVarCenter(TEXT("DCC.CenterExposure"), -2.5f, TEXT("The Center cavern's pinned exposure, EV100 (lower is brighter)."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Repin(0, Var->GetFloat()); }), ECVF_Default);
-	TAutoConsoleVariable<float> CVarMine(TEXT("DCC.MineExposure"), -1.0f, /* darker since 2026-12-03 (was -2.0): carry a torch */ TEXT("The mine tunnels' pinned exposure, EV100 (lower is brighter)."),
+	TAutoConsoleVariable<float> CVarMine(TEXT("DCC.MineExposure"), 0.4f, /* darker since 2026-12-03 (was -2.0): carry a torch; darker again
+		2026-12-06 (was -1.0), Zoe: "caves too bright" */ TEXT("The mine tunnels' pinned exposure, EV100 (lower is brighter)."),
 		FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* Var) { Repin(1, Var->GetFloat()); }), ECVF_Default);
 }
 
@@ -1055,6 +1112,36 @@ void ADCCArcadeArena::Light(const FVector& Location, const FLinearColor& Colour,
 		}
 		(BlockSink ? *BlockSink : LocalActors).Add(Actor);
 	}
+}
+
+UNiagaraComponent* ADCCArcadeArena::Flame(const TCHAR* SystemPath, const FVector& Location, float Scale)
+{
+	UWorld* World = GetWorld();
+	if (!World || GetNetMode() == NM_DedicatedServer)
+	{
+		return nullptr;
+	}
+	const FString Path(SystemPath);
+	UNiagaraSystem* System = LoadObject<UNiagaraSystem>(nullptr, *(Path + TEXT(".") + FPaths::GetBaseFilename(Path)));
+	if (!System)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DCC Arcade] effect not found: %s"), SystemPath);
+		return nullptr;
+	}
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	ANiagaraActor* Actor = World->SpawnActor<ANiagaraActor>(Location, FRotator::ZeroRotator, Params);
+	UNiagaraComponent* Fx = Actor ? Actor->GetNiagaraComponent() : nullptr;
+	if (!Fx)
+	{
+		return nullptr;
+	}
+	Actor->SetReplicates(false);
+	Actor->SetActorScale3D(FVector(Scale));
+	Fx->SetAsset(System);
+	Fx->Activate(true);
+	(BlockSink ? *BlockSink : LocalActors).Add(Actor);
+	return Fx;
 }
 
 void ADCCArcadeArena::DestroyLocal(TArray<TObjectPtr<AActor>>& Actors)

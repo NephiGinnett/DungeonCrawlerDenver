@@ -27,7 +27,7 @@ namespace DCCFeatureVote
 				TEXT("A lake under the mine and a rod from the prize counter. Some of the fish fight back. One of them is a boss."),
 				FLinearColor(0.35f, 0.9f, 0.6f) },
 			{ TEXT("Duels"), TEXT("DUELS"),
-				TEXT("Challenge a friend in the Safe Room's ring. The crowd bets tickets and the System takes a cut."),
+				TEXT("Challenge a friend in the Safe Room's ring. The crowd bets gold and the System takes a cut."),
 				FLinearColor(1.0f, 0.4f, 0.35f) },
 			{ TEXT("Sponsors"), TEXT("SPONSOR GIFTS"),
 				TEXT("Sponsors drop gifts into a run when the show is good. Every gift comes with a condition."),
@@ -35,6 +35,10 @@ namespace DCCFeatureVote
 			{ TEXT("PhotoMode"), TEXT("PHOTO MODE"),
 				TEXT("Freeze the game, pose the party, pick a filter, and post it to the show's feed for Fame."),
 				FLinearColor(0.95f, 0.95f, 0.6f) },
+			// Added 2026-12-04 at Zoe's request. Always add at the END: votes are stored by position.
+			{ TEXT("Roguelike"), TEXT("MAKE IT A ROGUELIKE"),
+				TEXT("Die once and start over. Every run a new deal, every floor a new mistake. The System is told this was a crowd favourite."),
+				FLinearColor(1.0f, 0.45f, 0.35f) },
 		};
 		return All;
 	}
@@ -104,7 +108,7 @@ namespace DCCFeatureVote
 			Crawler->Inventory->GrantLootBox(EDCCLootBoxTier::Silver);
 		}
 		Wallet->Tell(FString::Printf(TEXT("Vote counted: %s. The System thanks you for your input and has filed it carefully. "
-			"+%d tickets and a Silver loot box."), Options()[Choice - 1].Title, RewardTickets));
+			"+%d gold and a Silver loot box."), Options()[Choice - 1].Title, RewardTickets));
 		UE_LOG(LogTemp, Log, TEXT("[DCC FeatureVote] %s voted for %s"), *Key, Options()[Choice - 1].Id);
 		return true;
 	}

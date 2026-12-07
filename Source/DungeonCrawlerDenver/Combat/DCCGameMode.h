@@ -45,6 +45,9 @@ public:
 	virtual FString InitNewPlayer(APlayerController* NewPlayerController, const FUniqueNetIdRepl& UniqueId,
 		const FString& Options, const FString& Portal = TEXT("")) override;
 	virtual void Logout(AController* Exiting) override;
+	/** Turns away a joiner on a different build (2026-12-05). This was in InitNewPlayer, where the connection is not yet
+	 *  attached to the controller, so it never ran and mixed builds joined freely. */
+	virtual void PreLogin(const FString& Options, const FString& Address, const FUniqueNetIdRepl& UniqueId, FString& ErrorMessage) override;
 
 	// --- Crawler identity (2026-11-05) ----------------------------------------
 	//

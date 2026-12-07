@@ -1,5 +1,5 @@
 {
-  "_about": "What the rival crawlers on the Mountain say (2026-11-29). CANTEEN / CANTEEN_LAVA are the regulars in Lucky Tuesday's miners' canteen (2026-12-03). Read by the game at the start of a round (Arcade/DCCMountainMine.cpp, ADCCArcadeClimb::RivalSay), so an edited line is heard next round with no rebuild. Add lines to any tag; a tag needs at least one. Shown as the speaker's subtitle (their name, then the line) to crawlers within 45 m. Not voiced yet.",
+  "_about": "What the rival crawlers on the Mountain say (2026-11-29). CANTEEN / CANTEEN_LAVA are the regulars in Lucky Tuesday's miners' canteen (2026-12-03). CANTEEN_WHY (the canteen regulars) and CREW_WHY (a crew holding its cage stop) say why they are down in the mine, when a crawler walks up (2026-12-04). Read by the game at the start of a round (Arcade/DCCMountainMine.cpp, ADCCArcadeClimb::RivalSay), so an edited line is heard next round with no rebuild. Add lines to any tag; a tag needs at least one. Shown as the speaker's subtitle (their name, then the line) to crawlers within 45 m. Not voiced yet.",
   "lines": [
     { "tag": "LET_US_IN", "text": "LET US IN! THE LAVA'S RIGHT BEHIND US!" },
     { "tag": "LET_US_IN", "text": "Open the door! OPEN THE DOOR!" },
@@ -68,7 +68,7 @@
     { "tag": "YIELD_SCARED", "text": "You're insane. Fine. After you." },
     { "tag": "YIELD_SCARED", "text": "Easy, easy! The cage is all yours!" },
     { "tag": "YIELD_PAID", "text": "Pleasure doing business. After you." },
-    { "tag": "YIELD_PAID", "text": "That's a lot of points. Good enough. In you get." },
+    { "tag": "YIELD_PAID", "text": "That's a lot of gold. Good enough. In you get." },
     { "tag": "YIELD_PAID", "text": "Money talks. You first." },
     { "tag": "YIELD_PAID", "text": "Nobody's paying me enough to argue. Go on." },
     { "tag": "ANGRY", "text": "You'll pay for that!" },
@@ -98,6 +98,28 @@
     { "tag": "CANTEEN_LAVA", "text": "Last call, everybody. Last call." },
     { "tag": "CANTEEN_LAVA", "text": "I'm not running. I already did my running." },
     { "tag": "CANTEEN_LAVA", "text": "Tell 'em I stayed for one more." },
-    { "tag": "CANTEEN_LAVA", "text": "Well. It was a good canteen." }
+    { "tag": "CANTEEN_LAVA", "text": "Well. It was a good canteen." },
+    { "tag": "CANTEEN_WHY", "text": "Why am I down here? The sign said canteen. Nobody said anything about a volcano." },
+    { "tag": "CANTEEN_WHY", "text": "I came in to get out of the ash. That was three hours ago. The ash is still out there." },
+    { "tag": "CANTEEN_WHY", "text": "I work here. Worked. Mile High bought the mine and fired everybody by drone." },
+    { "tag": "CANTEEN_WHY", "text": "Mags and me were halfway up when the mountain started shaking. We took a vote. We voted drinks." },
+    { "tag": "CANTEEN_WHY", "text": "I'm waiting for the cage. It comes. It goes. I keep not getting on it." },
+    { "tag": "CANTEEN_WHY", "text": "The System put a safe zone in the canteen. Safe is my favourite kind of zone." },
+    { "tag": "CANTEEN_WHY", "text": "I'm not a quitter. I'm a strategist. The strategy is: let the lava pick a winner first." },
+    { "tag": "CANTEEN_WHY", "text": "My crew went up without me. Said I was slow. I'm going to be slow right here, thanks." },
+    { "tag": "CANTEEN_WHY", "text": "Platinum. That's why everybody came. Turns out you can't spend it if you're on fire." },
+    { "tag": "CANTEEN_WHY", "text": "I used to drive the ore carts. Now I drive this stool." },
+    { "tag": "CANTEEN_WHY", "text": "They told us the mine was the shortcut. They did not say the shortcut was down." },
+    { "tag": "CANTEEN_WHY", "text": "Somebody has to keep the canteen open. Might as well be the people who can't climb." },
+    { "tag": "CREW_WHY", "text": "We've been holding this stop since the shaking started. Cage only takes six. We're six." },
+    { "tag": "CREW_WHY", "text": "Our boss says the summit pays out. Our boss also says a lot of things." },
+    { "tag": "CREW_WHY", "text": "We're miners. Were. Mile High's repo crew took the payroll and left us the tunnels." },
+    { "tag": "CREW_WHY", "text": "Lava's coming up the shaft. The cage is the only way out of this level. So yeah, we're waiting." },
+    { "tag": "CREW_WHY", "text": "We tried the stairs. There are no stairs. There's a cage and a lot of hope." },
+    { "tag": "CREW_WHY", "text": "Somebody up top owes us wages. We're going up to collect." },
+    { "tag": "CREW_WHY", "text": "We heard the Center's got a platinum vein the size of a bus. We heard a golem lives on it too." },
+    { "tag": "CREW_WHY", "text": "We're not here to fight you. We're here because the rock is warm and the exit isn't." },
+    { "tag": "CREW_WHY", "text": "Every crew on this mountain's racing for the same cage. We just got to this stop first." },
+    { "tag": "CREW_WHY", "text": "The System said first six aboard get a sponsor look. We want that look." }
   ]
 }

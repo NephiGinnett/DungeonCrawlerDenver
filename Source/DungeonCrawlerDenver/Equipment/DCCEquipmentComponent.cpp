@@ -1,4 +1,6 @@
 #include "Equipment/DCCEquipmentComponent.h"
+#include "Arcade/DCCCosmetics.h"
+#include "Misc/PackageName.h"
 
 #include "Characters/DCCCharacterBase.h"
 #include "Items/DCCInventoryComponent.h"
@@ -9,6 +11,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/PointLightComponent.h"
+#include "NiagaraComponent.h"
+#include "NiagaraSystem.h"
 #include "Engine/DataTable.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -70,19 +74,49 @@ ADCCCharacterBase* UDCCEquipmentComponent::GetOwningCharacter() const
 
 bool UDCCEquipmentComponent::FindItem(FName ItemId, FDCCEquipmentDef& OutItem) const
 {
-	if (!EquipmentTable || ItemId.IsNone())
+	if (ItemId.IsNone())
 	{
 		return false;
 	}
 
 	static const FString Context(TEXT("DCCEquipment"));
-	if (const FDCCEquipmentDef* Row = EquipmentTable->FindRow<FDCCEquipmentDef>(ItemId, Context, false))
+	if (const FDCCEquipmentDef* Row = EquipmentTable ? EquipmentTable->FindRow<FDCCEquipmentDef>(ItemId, Context, false) : nullptr)
 	{
 		OutItem = *Row;
+		if (OutItem.ItemId.IsNone())
+		{
+			OutItem.ItemId = ItemId;
+		}
+		FillPlaceholderMesh(OutItem);
 		return true;
 	}
 
-	return false;
+	// The Prize Counter's pieces (2026-12-05): equipment rows built from the cosmetics catalogue.
+	return DCCCosmetics::ToEquipmentDef(ItemId, OutItem);
+}
+
+void UDCCEquipmentComponent::FillPlaceholderMesh(FDCCEquipmentDef& Item)
+{
+	// A row with no worn mesh falls back to its own placeholder, /Game/DCC/Equipment/Placeholders/SM_<ItemId>, when one was
+	// built (Tools/build_item_placeholders.py). 2026-12-04, Zoe: "I don't seem to see the bifocals in this version": the
+	// table's Mesh links for every Head placeholder (bifocals, hard hat, headset, crown, halo) were lost in its Dec 3 save,
+	// while the meshes themselves still shipped.
+	if (!Item.Mesh.IsNull() || Item.ItemId.IsNone() || (Item.Slot != EDCCEquipmentSlot::Head && Item.Slot != EDCCEquipmentSlot::MainHand && Item.Slot != EDCCEquipmentSlot::OffHand))
+	{
+		return;
+	}
+	const FString Name = TEXT("SM_") + Item.ItemId.ToString();
+	const FString Package = TEXT("/Game/DCC/Equipment/Placeholders/") + Name;
+	static TMap<FString, bool> Exists;
+	bool* Known = Exists.Find(Package);
+	if (!Known)
+	{
+		Known = &Exists.Add(Package, FPackageName::DoesPackageExist(Package));
+	}
+	if (*Known)
+	{
+		Item.Mesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(Package + TEXT(".") + Name));
+	}
 }
 
 bool UDCCEquipmentComponent::FindCursedCombatStartEffect(FDCCEquipmentDef& OutItem) const
@@ -501,8 +535,31 @@ void UDCCEquipmentComponent::AccumulateDamageResistances(TArray<FDCCResistanceSo
 			Source.Label = Item.DisplayName;
 			Source.Type = Item.ResistanceDamageType;
 			Source.Level = Item.ResistanceLevel;
+			for (const EDCCDamageType Also : Item.AlsoResists)
+			{
+				if (Also != Item.ResistanceDamageType)
+				{
+					FDCCResistanceSource& More = OutSources.AddDefaulted_GetRef();
+					More.Label = Item.DisplayName;
+					More.Type = Also;
+					More.Level = Item.ResistanceLevel;
+				}
+			}
 		}
 	}
+}
+
+bool UDCCEquipmentComponent::GrantsFlight() const
+{
+	for (const FDCCEquippedItem& Entry : Equipped)
+	{
+		FDCCEquipmentDef Item;
+		if (FindItem(Entry.ItemId, Item) && Item.bGrantsFlight)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 int32 UDCCEquipmentComponent::GetEvadeBonus() const
@@ -749,6 +806,15 @@ void UDCCEquipmentComponent::RebuildVisuals()
 	}
 	SlotLights.Reset();
 
+	for (USceneComponent* Extra : SlotExtras)
+	{
+		if (Extra)
+		{
+			Extra->DestroyComponent();
+		}
+	}
+	SlotExtras.Reset();
+
 	for (const FDCCEquippedItem& Entry : Equipped)
 	{
 		FDCCEquipmentDef Item;
@@ -756,6 +822,19 @@ void UDCCEquipmentComponent::RebuildVisuals()
 		{
 			continue;
 		}
+
+		// The torch (2026-12-05, Zoe: "the torch, which is a diner lamp bigger than your head"). Its table row's mesh is the
+		// diner's floor lamp. In the hand it is drawn as what Fort Tiner's rack hands out: a stick with a small fire on the
+		// end, the same stick and fire the rack shows. Falls back to the row's mesh if the pack is missing.
+		UStaticMesh* TorchStick = Entry.ItemId == FName(TEXT("Torch"))
+			? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/ElderboomVillage/Meshes/SM_Worn_Wooden_Beam_tgmsdc0fa_lod3.SM_Worn_Wooden_Beam_tgmsdc0fa_lod3"))
+			: nullptr;
+		// The boombox (2026-12-07, Zoe): worn on the back as the model the Safe Room and the Boythrob video use, not the
+		// row's kitchen prop. About 40 cm across, centred a little behind the spine socket. The bench (F3) can nudge it.
+		UStaticMesh* BoomboxModel = Entry.ItemId == FName(TEXT("Boombox"))
+			? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/DCC/Props/Boombox/Boombox/StaticMeshes/Boombox.Boombox"))
+			: nullptr;
+		UStaticMeshComponent* HeldMesh = nullptr;
 
 		// Fall back to the mesh root when the socket is missing rather than
 		// dropping the item, so a skeleton that has not had its sockets authored
@@ -765,11 +844,11 @@ void UDCCEquipmentComponent::RebuildVisuals()
 			? Item.AttachSocket
 			: NAME_None;
 
-		if (!Item.Mesh.IsNull())
+		if (TorchStick || BoomboxModel || !Item.Mesh.IsNull())
 		{
 			// Synchronous because equipping is a discrete, rare, player-initiated
 			// event, and a sword that appears a frame late reads as a bug.
-			if (UStaticMesh* LoadedMesh = Item.Mesh.LoadSynchronous())
+			if (UStaticMesh* LoadedMesh = TorchStick ? TorchStick : BoomboxModel ? BoomboxModel : Item.Mesh.LoadSynchronous())
 			{
 				if (UStaticMeshComponent* MeshComponent = NewObject<UStaticMeshComponent>(GetOwner()))
 				{
@@ -790,6 +869,25 @@ void UDCCEquipmentComponent::RebuildVisuals()
 					// leaves the mesh exactly where SnapToTarget already put it.
 					MeshComponent->SetRelativeLocation(Item.GripOffsetLocation);
 					MeshComponent->SetRelativeRotation(Item.GripOffsetRotation);
+					if (TorchStick)
+					{
+						// A stick 58 cm long and 5 thick, whatever the beam's own size, held a hand's width from its foot.
+						const FBox Box = TorchStick->GetBoundingBox();
+						const FVector Size = Box.GetSize().ComponentMax(FVector(1.0f));
+						const FVector Scale(5.0f / Size.X, 5.0f / Size.Y, 58.0f / Size.Z);
+						MeshComponent->SetRelativeScale3D(Scale);
+						MeshComponent->SetRelativeLocation(FVector(-Box.GetCenter().X * Scale.X, -Box.GetCenter().Y * Scale.Y, -Box.Min.Z * Scale.Z - 16.0f));
+						MeshComponent->SetRelativeRotation(FRotator::ZeroRotator);
+					}
+					if (BoomboxModel)
+					{
+						const FBox Box = BoomboxModel->GetBoundingBox();
+						const float Across = FMath::Max3(float(Box.GetSize().X), float(Box.GetSize().Y), 1.0f);
+						const float S = 40.0f / Across;
+						MeshComponent->SetRelativeScale3D(FVector(S));
+						MeshComponent->SetRelativeRotation(FRotator::ZeroRotator);
+						MeshComponent->SetRelativeLocation(FVector(0.0f, 20.0f, 0.0f) - Box.GetCenter() * S);
+					}
 
 					// The gear bench (F3) wins over the table when it has a value:
 					// this body's own grip first, then the every-body one.
@@ -797,17 +895,23 @@ void UDCCEquipmentComponent::RebuildVisuals()
 					const USkeletalMesh* BodyMesh = CharacterMesh->GetSkeletalMeshAsset();
 					if (DCCBench::FindGrip(BodyMesh ? BodyMesh->GetPathName() : FString(), Item.ItemId, BenchGrip))
 					{
+						// The bench grip replaces the whole transform, scale included. For the torch that means the first
+						// nudge shows the raw wooden beam, full size, until the bench scale brings it down: Zoe sized it
+						// that way (2026-12-05, scale 0.24) and likes it, so it stays this way.
 						MeshComponent->SetRelativeTransform(BenchGrip.ToTransform());
 					}
 
 					SlotMeshes.Add(Entry.Slot, MeshComponent);
+					HeldMesh = MeshComponent;
 				}
 			}
 		}
 
 		// Independent of whether a mesh exists: a light-only item is a valid
 		// shape even though nothing in the table currently uses it that way.
-		if (Item.bEmitsLight)
+		// Not the flare gun (2026-12-04, Zoe: "equipping the flare gun has always made the player super bright but I don't think
+		// it should"): its row carries a light from when it stood in for a lamp, and a light in the hand floods the holder.
+		if (Item.bEmitsLight && Entry.ItemId != FName(TEXT("FlareGunEmergency")))
 		{
 			if (UPointLightComponent* LightComponent = NewObject<UPointLightComponent>(GetOwner()))
 			{
@@ -816,12 +920,39 @@ void UDCCEquipmentComponent::RebuildVisuals()
 				LightComponent->SetIntensityUnits(ELightUnits::Candelas);
 				LightComponent->SetAttenuationRadius(Item.LightAttenuationRadius);
 				LightComponent->SetCastShadows(false);
+				// A soft source with little shine (2026-12-05). A hand light next to a glossy wall drew a hard white spot
+				// in the wall that moved with the hand: Zoe's "light embedded in the wall that flickers" in the Safe Room.
+				LightComponent->SetSourceRadius(14.0f);
+				LightComponent->SetSpecularScale(0.15f);
 
 				LightComponent->RegisterComponent();
 				LightComponent->AttachToComponent(CharacterMesh,
 					FAttachmentTransformRules::SnapToTargetNotIncludingScale, Socket);
+				if (TorchStick && HeldMesh)
+				{
+					LightComponent->SetRelativeLocation(FVector(0.0f, 0.0f, 50.0f)); // at the flame, not in the fist
+				}
 
 				SlotLights.Add(Entry.Slot, LightComponent);
+			}
+		}
+
+		// The torch's fire: on the end of the stick, burning straight up however the hand is turned.
+		if (TorchStick && HeldMesh && GetNetMode() != NM_DedicatedServer)
+		{
+			UNiagaraSystem* Fire = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/ElderboomVillage/Particles/NS_Fire_Small_Simple.NS_Fire_Small_Simple"));
+			if (UNiagaraComponent* Flame = Fire ? NewObject<UNiagaraComponent>(GetOwner()) : nullptr)
+			{
+				const FBox Box = TorchStick->GetBoundingBox();
+				Flame->SetAsset(Fire);
+				Flame->SetUsingAbsoluteRotation(true);
+				Flame->SetUsingAbsoluteScale(true);
+				Flame->RegisterComponent();
+				Flame->AttachToComponent(HeldMesh, FAttachmentTransformRules::KeepRelativeTransform);
+				Flame->SetRelativeLocation(FVector(Box.GetCenter().X, Box.GetCenter().Y, Box.Max.Z));
+				Flame->SetRelativeScale3D(FVector(0.2f));
+				Flame->Activate(true);
+				SlotExtras.Add(Flame);
 			}
 		}
 	}

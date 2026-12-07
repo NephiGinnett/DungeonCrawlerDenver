@@ -27,6 +27,9 @@ class DUNGEONCRAWLERDENVER_API ADCCArcadeArena : public AActor
 	GENERATED_BODY()
 
 	friend class ADCCCasinoCascade;
+	friend class ADCCTrainingGrounds; // builds its hall onto the Safe Room with these building blocks
+	friend class ADCCUnboxingStage; // the big screen, the square and the seats
+	friend class ADCCSupercanFight; // the can's pedestal and sign
 
 public:
 	ADCCArcadeArena();
@@ -102,6 +105,8 @@ public:
 	virtual bool ShowsHeldGear() const { return true; }
 	/** The skill hotbar, stamina and the climbing-kit panel. */
 	virtual bool ShowsClimbHud() const { return false; }
+	/** Gear flight (the Supercan) is allowed here. The climbing games say no: flying up the mountain is not climbing it. */
+	virtual bool AllowsFlight() const { return true; }
 	/** Combat games put the crawler's newest spells on the belt (2026-11-22). Gate Run does. */
 	virtual bool ShowsSpellBelt() const { return false; }
 
@@ -135,6 +140,11 @@ public:
 	 * that already had a boss bar gets the new look; a game with a real fight overrides this.
 	 */
 	virtual bool GetBossPanel(const AActor* Viewer, FDCCBossPanel& Out) const;
+	/** The live chat (Arcade/DCCAudience, 2026-12-04): how close this viewer is to a boss fight that has not started, 0..1 (1 at its
+	 *  door), and that boss's name. Chat gets louder and more nervous as it climbs. 0 when no boss is ahead. */
+	virtual float BossNearness(const AActor* Viewer, FString& OutBoss) const { return 0.0f; }
+	/** The live chat: false when the arena's boss bar is something the crawlers defend (Siege's wall), so chat never cheers it down. */
+	virtual bool BossBarIsEnemy() const { return true; }
 
 	/** Client and server. True when E should talk to this arena instead of the room. */
 	virtual bool CanUse(const class ADCCCharacterBase* Who) const { return false; }
@@ -220,6 +230,13 @@ protected:
 	/** Swaps the material on something Block/Shape/Prop made, e.g. a rock material on the mountain. */
 	static void Paint(AActor* Actor, const TCHAR* MaterialPath);
 	/**
+	 * Paint, with the material's "Tile" scaled to the block's size (2026-12-05, Zoe's "giant gray blocks"). Paint stretches
+	 * the texture once across each face, so a 9 m rock ledge showed one blurred texture and read as a plain grey box, and
+	 * the tall walls streaked. Here the texture repeats about every PatchCm. A material with no Tile parameter is painted
+	 * as Paint does.
+	 */
+	static void PaintTiled(AActor* Actor, const TCHAR* MaterialPath, float PatchCm = 500.0f);
+	/**
 	 * A painted slab built from Patch-sized blocks (2026-11-21). Paint stretches a texture once across the whole cube,
 	 * so one big floor showed a single tile blown up to the size of a room. Patches make it repeat at its real scale.
 	 * Splits along X and Y, and along Z too when bSplitZ (walls and towers).
@@ -234,6 +251,9 @@ protected:
 	 *  amateurish); pass false only for text that is painted onto a surface the caller places it flush against. */
 	class ATextRenderActor* Sign(const FVector& Location, float Yaw, const FString& Text, const FColor& Colour, float Size, bool bBoard = true);
 	void Light(const FVector& Location, const FLinearColor& Colour, float Intensity, float Radius);
+	/** A looping Niagara effect, local like Light (2026-12-05, the graphics pass: real fire in place of glowing cones), e.g.
+	 *  "/Game/ElderboomVillage/Particles/NS_Fire_Small_Simple". Null (and logged) if the system is missing. */
+	class UNiagaraComponent* Flame(const TCHAR* SystemPath, const FVector& Location, float Scale = 1.0f);
 	/** Local: a box where the camera's exposure drops by ExposureBias stops (negative: darker) and bloom rises, so lamps and
 	 *  glowing things carry the light. For caverns and tunnels under an open sky (2026-11-30, the Center and the mine). */
 	void Gloom(const FBox& Box, float ExposureBias, float Bloom, float Vignette, float Priority = 1.0f);

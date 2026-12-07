@@ -360,8 +360,9 @@ float UDCCRuleset::GetHealthRegenRate(int32 MaxHitPoints) const
 float UDCCRuleset::GetRegenDelaySeconds() const
 {
 	// Long enough that it never ticks mid-exchange, short enough that the party
-	// gets their block back before the next room.
-	return 4.0f;
+	// gets their block back before the next room. 5 s since 2026-12-07 (Zoe: "only start healing after maybe 3-5
+	// seconds"; at 4 s it refilled between a slow monster's swings and felt instant).
+	return 5.0f;
 }
 
 float UDCCRuleset::GetManaRegenRate(int32 MaxManaPoints) const

@@ -19,6 +19,7 @@ enum class EDCCDeed : uint8
 	IntimidateFailed,
 	Stole,            // lifted something unseen by the owner (maybe), seen by others (maybe)
 	StoleCaught,      // the owner noticed
+	Gifted,           // gave them something for nothing (2026-12-07)
 };
 
 namespace DCCRivalDeeds

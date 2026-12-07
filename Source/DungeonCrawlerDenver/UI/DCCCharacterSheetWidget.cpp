@@ -1,6 +1,7 @@
 #include "UI/DCCCharacterSheetWidget.h"
 
 #include "Algo/Count.h"
+#include "Arcade/DCCCosmetics.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "Blueprint/SlateBlueprintLibrary.h"
 #include "Characters/DCCAllyCharacters.h"
@@ -29,6 +30,7 @@
 #include "Stats/DCCRuleset.h"
 #include "Stats/DCCStatsComponent.h"
 #include "Styling/SlateTypes.h"
+#include "UI/DCCHUD.h"
 #include "UI/DCCItemVisuals.h"
 #include "UI/DCCLook.h"
 #include "UI/DCCMenuStyle.h"
@@ -39,6 +41,9 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
+#include "Widgets/Layout/SWrapBox.h"
+#include "Widgets/SCompoundWidget.h"
+#include "Input/DragAndDrop.h"
 #include "Widgets/Notifications/SProgressBar.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -122,6 +127,117 @@ namespace
 				+ SVerticalBox::Slot().AutoHeight()[ Content ]
 			];
 	}
+
+	/** The belt's drag and drop (2026-12-07, Zoe: "when it's already assigned can we just drag something on/off a slot to
+	 *  assign it?"): what is being carried, and the slot it came from (1-9, or -1 for the tray under the belt). */
+	class FDCCBeltDrag : public FDragDropOperation
+	{
+	public:
+		DRAG_DROP_OPERATOR_TYPE(FDCCBeltDrag, FDragDropOperation)
+		FString Key;
+		FString Name;
+		int32 From = 0;
+
+		static TSharedRef<FDCCBeltDrag> Make(const FString& InKey, const FString& InName, int32 InFrom)
+		{
+			TSharedRef<FDCCBeltDrag> Op = MakeShared<FDCCBeltDrag>();
+			Op->Key = InKey;
+			Op->Name = InName;
+			Op->From = InFrom;
+			Op->Construct();
+			return Op;
+		}
+
+		virtual TSharedPtr<SWidget> GetDefaultDecorator() const override
+		{
+			const FLook& K = L();
+			return SNew(SBorder).BorderImage(Box(K.Card, K.Accent, 2.0f)).Padding(FMargin(12.0f, 8.0f))
+				[ Str(Name, Body(15), K.Ink) ];
+		}
+	};
+
+	/** One belt slot (or the tray): picks up what it shows when dragged, takes whatever is dropped on it. */
+	class SDCCBeltCell : public SCompoundWidget
+	{
+	public:
+		SLATE_BEGIN_ARGS(SDCCBeltCell) {}
+			SLATE_DEFAULT_SLOT(FArguments, Content)
+			SLATE_ARGUMENT(FString, Key)
+			SLATE_ARGUMENT(FString, Name)
+			SLATE_ARGUMENT(int32, Slot)
+		SLATE_END_ARGS()
+
+		/** Called with what was dropped here and the slot it came from. */
+		TFunction<void(const FString& Key, int32 From)> OnDropped;
+
+		void Construct(const FArguments& Args)
+		{
+			Key = Args._Key;
+			Name = Args._Name;
+			Slot = Args._Slot;
+			ChildSlot
+			[
+				SNew(SBorder)
+				.BorderImage(Box(FLinearColor::White, FLinearColor::Transparent, 0.0f))
+				.BorderBackgroundColor_Lambda([this]()
+				{
+					return FSlateColor(bHover ? DCCMenu::WithAlpha(L().Accent, 0.35f) : FLinearColor(0.0f, 0.0f, 0.0f, 0.0f));
+				})
+				.Padding(2.0f)
+				[ Args._Content.Widget ]
+			];
+			if (!Key.IsEmpty())
+			{
+				SetToolTipText(FText::FromString(Slot > 0 ? TEXT("Drag to another slot to swap, or down to the tray to take it off the belt.")
+					: TEXT("Drag onto a belt slot to put it there.")));
+			}
+		}
+
+		virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override
+		{
+			if (!Key.IsEmpty() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
+			}
+			return FReply::Unhandled();
+		}
+
+		virtual FReply OnDragDetected(const FGeometry& Geometry, const FPointerEvent& Event) override
+		{
+			return Key.IsEmpty() ? FReply::Unhandled() : FReply::Handled().BeginDragDrop(FDCCBeltDrag::Make(Key, Name, Slot));
+		}
+
+		virtual void OnDragEnter(const FGeometry& Geometry, const FDragDropEvent& Event) override
+		{
+			bHover = Event.GetOperationAs<FDCCBeltDrag>().IsValid();
+		}
+
+		virtual void OnDragLeave(const FDragDropEvent& Event) override
+		{
+			bHover = false;
+		}
+
+		virtual FReply OnDrop(const FGeometry& Geometry, const FDragDropEvent& Event) override
+		{
+			bHover = false;
+			const TSharedPtr<FDCCBeltDrag> Op = Event.GetOperationAs<FDCCBeltDrag>();
+			if (!Op.IsValid())
+			{
+				return FReply::Unhandled();
+			}
+			if (OnDropped && !(Op->From == Slot && Op->Key == Key))
+			{
+				OnDropped(Op->Key, Op->From);
+			}
+			return FReply::Handled();
+		}
+
+	private:
+		FString Key;
+		FString Name;
+		int32 Slot = 0;
+		bool bHover = false;
+	};
 
 	/**
 	 * A card button in the look's own colours (DCCMenu::CardStyle is the SYSTEM GLASS lavender, which washed out on
@@ -254,9 +370,10 @@ namespace
 
 	const TCHAR* SlotName(EDCCEquipmentSlot Slot)
 	{
-		static const TCHAR* Names[] = { TEXT("Main hand"), TEXT("Off hand"), TEXT("Head"), TEXT("Body"), TEXT("Trinket") };
+		static const TCHAR* Names[] = { TEXT("Main hand"), TEXT("Off hand"), TEXT("Head"), TEXT("Body"), TEXT("Trinket"),
+			TEXT("Back"), TEXT("Pauldrons"), TEXT("Numbers"), TEXT("Aura"), TEXT("Outfit") };
 		const int32 i = int32(Slot);
-		return i >= 0 && i < 5 ? Names[i] : TEXT("Gear");
+		return i >= 0 && i < UE_ARRAY_COUNT(Names) ? Names[i] : TEXT("Gear");
 	}
 
 	/** The same rough worth the pickup toasts use: bonuses, half the weapon die, Evade twice. */
@@ -599,6 +716,9 @@ FString UDCCCharacterSheetWidget::Signature() const
 	}
 	FString S = FString::Printf(TEXT("P%d|F%d|%s|V%d|%d|%d|%d|C%d|"), Page, SkillFilter, *SelectedSkill.ToString(), ClassPreview,
 		C->Stats->Level, C->Stats->GetUnspentStatPoints(), C->Stats->Gold, DCCBasicClasses::IndexOf(C));
+	// The "Claimed" card appears and goes away on its own clock.
+	S += (FPlatformTime::Seconds() - LastClaimAt < 10.0) ? TEXT("K1|") : TEXT("K0|");
+	S += SelectedAchievement.ToString() + TEXT("|");
 	for (int32 i = 0; i < int32(EDCCAbility::MAX); ++i)
 	{
 		S += FString::Printf(TEXT("%d,"), C->Stats->GetEnhanced().GetScore(EDCCAbility(i)));
@@ -745,6 +865,54 @@ void UDCCCharacterSheetWidget::Pump(float InDeltaTime)
 	}
 }
 
+namespace
+{
+	// The red dots (Zoe, 2026-12-05: "a little red dot on the menus when you have an unclaimed achievement or unopened
+	// lootboxes"): on the ACHIEVEMENTS tab while a reward waits to be claimed, on LOOT BOXES while a box is sealed.
+	int32 SealedBoxes(const ADCCCharacterBase* C)
+	{
+		int32 Boxes = 0;
+		if (C && C->Inventory)
+		{
+			for (uint8 Tier = 1; Tier < uint8(EDCCLootBoxTier::MAX); ++Tier)
+			{
+				Boxes += C->Inventory->GetLootBoxCount(EDCCLootBoxTier(Tier));
+			}
+		}
+		return Boxes;
+	}
+
+	int32 UnclaimedRewards(const ADCCCharacterBase* C)
+	{
+		TArray<FName> Pending;
+		if (C && C->Achievements)
+		{
+			C->Achievements->GetPendingRewardIds(Pending);
+		}
+		return Pending.Num();
+	}
+
+	/** Skins earned and not looked at yet (the SKINS tab's red dot). */
+	int32 UnseenSkins(const ADCCCharacterBase* C)
+	{
+		if (!C || !C->Wallet || !C->GetPlayerState())
+		{
+			return 0;
+		}
+		return DCCCosmetics::UnseenSkins(C->GetPlayerState()->GetPlayerName(), C->Wallet->Owned);
+	}
+
+	/** A small red dot for a button's top-right corner, shown while When() holds. */
+	TSharedRef<SWidget> RedDot(TFunction<bool()> When)
+	{
+		return SNew(SBox).WidthOverride(12.0f).HeightOverride(12.0f)
+			.Visibility_Lambda([When]() { return When() ? EVisibility::HitTestInvisible : EVisibility::Collapsed; })
+			[
+				SNew(SBorder).BorderImage(DCCMenu::Rounded(FLinearColor(0.95f, 0.12f, 0.12f), 6.0f, FLinearColor(1, 1, 1, 0.9f), 1.5f))
+			];
+	}
+}
+
 TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildNav()
 {
 	const FLook& K = L();
@@ -758,26 +926,35 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildNav()
 	];
 	struct FTab { int32 Index; const TCHAR* Name; };
 	static const FTab TabList[] = { { 0, TEXT("CHARACTER") }, { 1, TEXT("SKILLS") }, { 2, TEXT("INVENTORY") },
-		{ 11, TEXT("SOCIAL") }, { 12, TEXT("CRAWLERS") }, { 5, TEXT("ACHIEVEMENTS") }, { 10, TEXT("SETTINGS") } };
+		{ 11, TEXT("SOCIAL") }, { 12, TEXT("CRAWLERS") }, { 14, TEXT("QUESTS") }, { 13, TEXT("SKINS") }, { 5, TEXT("ACHIEVEMENTS") }, { 10, TEXT("SETTINGS") } };
 	for (const FTab& T : TabList)
 	{
 		const bool bOn = T.Index == Page;
 		const int32 Index = T.Index;
 		Row->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 10, 0)
 		[
-			SNew(SButton)
-			.ButtonStyle(FlatStyle())
-			.ContentPadding(FMargin(12.0f, 4.0f))
-			.OnClicked_Lambda([Self, Index]()
-			{
-				if (Self.IsValid() && Self->OnTabRequested) { Self->OnTabRequested(Index); }
-				return FReply::Handled();
-			})
+			SNew(SOverlay)
+			+ SOverlay::Slot()
 			[
-				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[ Str(T.Name, Head(17, 60), bOn ? K.Ink : K.Dim) ]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
-				[ SNew(SBox).HeightOverride(3.0f)[ SNew(SImage).Image(Box(bOn ? K.Accent : FLinearColor::Transparent)) ] ]
+				SNew(SButton)
+				.ButtonStyle(FlatStyle())
+				.ContentPadding(FMargin(12.0f, 4.0f))
+				.OnClicked_Lambda([Self, Index]()
+				{
+					if (Self.IsValid() && Self->OnTabRequested) { Self->OnTabRequested(Index); }
+					return FReply::Handled();
+				})
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[ Str(T.Name, Head(17, 60), bOn ? K.Ink : K.Dim) ]
+					+ SVerticalBox::Slot().AutoHeight().Padding(0, 4, 0, 0)
+					[ SNew(SBox).HeightOverride(3.0f)[ SNew(SImage).Image(Box(bOn ? K.Accent : FLinearColor::Transparent)) ] ]
+				]
+			]
+			+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top)
+			[
+				RedDot([Self, Index]() { return Self.IsValid() && ((Index == 5 && UnclaimedRewards(Self->Crawler()) > 0) || (Index == 13 && UnseenSkins(Self->Crawler()) > 0)
+					|| (Index == 14 && ADCCHUD::UnclaimedBounties(Self->Crawler()) > 0)); })
 			]
 		];
 	}
@@ -805,13 +982,22 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildNav()
 		{
 			const FName Command(*(FString(TEXT("Quick|")) + B.Value));
 			const bool bHot = B.Key.Contains(TEXT("NOW"));
+			const bool bBoxes = B.Value == TEXT("Loot");
 			QuickRow->AddSlot().AutoWidth().Padding(0, 0, 8, 0)
 			[
-				Action(B.Key, bHot ? WarnColour : K.Accent, FOnClicked::CreateLambda([Self, Command]()
-				{
-					if (Self.IsValid() && Self->OnHudCommand) { Self->OnHudCommand(Command); }
-					return FReply::Handled();
-				}), bHot)
+				SNew(SOverlay)
+				+ SOverlay::Slot().Padding(0, 4, 4, 0)
+				[
+					Action(B.Key, bHot ? WarnColour : K.Accent, FOnClicked::CreateLambda([Self, Command]()
+					{
+						if (Self.IsValid() && Self->OnHudCommand) { Self->OnHudCommand(Command); }
+						return FReply::Handled();
+					}), bHot)
+				]
+				+ SOverlay::Slot().HAlign(HAlign_Right).VAlign(VAlign_Top)
+				[
+					RedDot([Self, bBoxes]() { return bBoxes && Self.IsValid() && SealedBoxes(Self->Crawler()) > 0; })
+				]
 			];
 		}
 	}
@@ -1543,7 +1729,7 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildSkillsPage(ADCCCharacterBase*
 		if (D.CastTimeSeconds > 0.0f) { Fact(TEXT("Cast time (rooted)"), FString::Printf(TEXT("%.1f s"), D.CastTimeSeconds)); }
 		if (D.Targeting != EDCCSkillTargeting::Self && D.Range > 0.0f)
 		{
-			const float Now = D.Range + D.RangePerRank * FMath::Max(0, Rank - 1);
+			const float Now = DCCSkillReach::Base(D) + D.RangePerRank * FMath::Max(0, Rank - 1);
 			Fact(TEXT("Range"), FString::Printf(TEXT("%.1f m"), Now / 100.0f), D.RangePerRank > 0.0f ? FString::Printf(TEXT("+%.1f m a rank"), D.RangePerRank / 100.0f) : FString());
 		}
 		if (D.Targeting != EDCCSkillTargeting::Self && D.Targeting != EDCCSkillTargeting::SingleTarget && D.Radius > 0.0f)
@@ -1702,7 +1888,7 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 
 	// ---- equipped: five slots and the weapon summary ----
 	float WornMass = 0.0f;
-	auto SlotTile = [&](EDCCEquipmentSlot EquipSlot)
+	auto SlotTile = [&](EDCCEquipmentSlot EquipSlot, float ArtSize = 112.0f)
 	{
 		const FName Id = C->Equipment ? C->Equipment->GetEquippedId(EquipSlot) : NAME_None;
 		FDCCEquipmentDef Def;
@@ -1712,7 +1898,7 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 		const uint8 SlotIndex = uint8(EquipSlot);
 		TSharedRef<SVerticalBox> Col = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 6)[ Label(SlotName(EquipSlot), K.Accent, 9) ];
-		TSharedRef<SWidget> Art = ItemArt(Id, 112.0f, RC);
+		TSharedRef<SWidget> Art = ItemArt(Id, ArtSize, RC);
 		if (bHas)
 		{
 			Art->SetToolTip(TSharedPtr<IToolTip>(CardTip(ItemCard(Def, Id, nullptr, TEXT("worn")))));
@@ -1820,6 +2006,16 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 			+ SVerticalBox::Slot().AutoHeight()[ SlotTile(EDCCEquipmentSlot::MainHand) ]
 			+ SVerticalBox::Slot().AutoHeight()[ SlotTile(EDCCEquipmentSlot::OffHand) ]
 			+ SVerticalBox::Slot().AutoHeight().Padding(8, 10)[ WeaponCard ]
+		]
+		// The Prize Counter's pieces (2026-12-05): smaller tiles, one column.
+		+ SHorizontalBox::Slot().FillWidth(0.7f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight()[ SlotTile(EDCCEquipmentSlot::Back, 52.0f) ]
+			+ SVerticalBox::Slot().AutoHeight()[ SlotTile(EDCCEquipmentSlot::Pauldron, 52.0f) ]
+			+ SVerticalBox::Slot().AutoHeight()[ SlotTile(EDCCEquipmentSlot::Aura, 52.0f) ]
+			+ SVerticalBox::Slot().AutoHeight()[ SlotTile(EDCCEquipmentSlot::Numbers, 52.0f) ]
+			+ SVerticalBox::Slot().AutoHeight()[ SlotTile(EDCCEquipmentSlot::Outfit, 52.0f) ]
 		];
 
 	// ---- the bag: a grid of Capacity cells ----
@@ -1952,7 +2148,18 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 			{
 				Button->SetToolTip(TSharedPtr<IToolTip>(CardTip(ItemCard(Def, Item.EquipmentItemId, bWorn ? &Worn : nullptr, TEXT("click to equip")))));
 			}
-			Cell = Button;
+			// "Drop here" under every bag item, gear or not (2026-12-07, Zoe). One of a stack at a time.
+			const FName ItemId = Item.EquipmentItemId;
+			Cell = SNew(SVerticalBox)
+				+ SVerticalBox::Slot().FillHeight(1.0f)[ Button ]
+				+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 4, 0, 0)
+				[
+					Action(TEXT("Drop here"), K.Dim, FOnClicked::CreateLambda([Weak, Index, ItemId]()
+					{
+						if (ADCCCharacterBase* P = Weak.Get()) { P->DCCDropItem(Index, ItemId); }
+						return FReply::Handled();
+					}))
+				];
 		}
 		else
 		{
@@ -2109,6 +2316,97 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 		KeyItems = Section(TEXT("Key items"), Carrier, K.Accent2, TEXT("kept for good"));
 	}
 
+	// ---- the belt (2026-12-07): nine slots you drag things between, and a tray for what is off the belt ----
+	TArray<FDCCBeltEntry> OnBelt, OffBelt;
+	C->GetBelt(OnBelt, &OffBelt);
+	auto Move = [Weak](const FString& Key, int32 From, int32 To, const FString& Displaced)
+	{
+		ADCCCharacterBase* P = Weak.Get();
+		if (!P || !P->Skills)
+		{
+			return;
+		}
+		// Slot to slot swaps: what was in the target goes where the dragged one came from (sent first, so the second
+		// call's "whoever held that slot lets go" does not undo it).
+		if (To > 0 && From > 0 && !Displaced.IsEmpty() && Displaced != Key)
+		{
+			P->Skills->Server_SetBeltKey(Displaced, From);
+		}
+		P->Skills->Server_SetBeltKey(Key, To);
+	};
+	// Wraps onto a second row when the panel is narrow, so all nine show (a sideways scroll hid 8 and 9).
+	TSharedRef<SWrapBox> BeltRow = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.0f, 6.0f));
+	for (int32 i = 0; i < 9; ++i)
+	{
+		const bool bHas = OnBelt.IsValidIndex(i);
+		const FString Key = bHas ? ADCCCharacterBase::BeltPinKey(OnBelt[i]) : FString();
+		const FString Name = bHas ? OnBelt[i].Name : FString();
+		const int32 SlotNo = i + 1;
+		TSharedRef<SDCCBeltCell> Cell = SNew(SDCCBeltCell).Key(Key).Name(Name).Slot(SlotNo)
+			[
+				SNew(SBorder).BorderImage(Box(bHas ? K.Card : FLinearColor(FColor(0x07, 0x09, 0x0C, 0xC0)), DCCMenu::WithAlpha(bHas ? K.Accent : K.Ink, bHas ? 0.45f : 0.08f), 1.0f))
+				.Padding(FMargin(6.0f, 4.0f))
+				[
+					SNew(SBox).WidthOverride(84.0f).HeightOverride(54.0f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()[ Str(FString::FromInt(SlotNo), Head(15, 0), K.Accent) ]
+						+ SVerticalBox::Slot().FillHeight(1.0f).VAlign(VAlign_Center)[ Str(bHas ? Name : FString(TEXT("empty")), Body(11), bHas ? K.Ink : K.Dim, true) ]
+					]
+				]
+			];
+		Cell->OnDropped = [Move, Key, SlotNo](const FString& Dropped, int32 From) { Move(Dropped, From, SlotNo, Key); };
+		BeltRow->AddSlot()[ Cell ];
+	}
+	TSharedRef<SWrapBox> Tray = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.0f, 6.0f));
+	for (const FDCCBeltEntry& E : OffBelt)
+	{
+		const FString Key = ADCCCharacterBase::BeltPinKey(E);
+		TSharedRef<SDCCBeltCell> Chip = SNew(SDCCBeltCell).Key(Key).Name(E.Name).Slot(-1)
+			[
+				SNew(SBorder).BorderImage(Box(K.Card, DCCMenu::WithAlpha(K.Ink, 0.15f), 1.0f)).Padding(FMargin(10.0f, 5.0f))
+				[ Str(E.Name, Body(12), K.Ink) ]
+			];
+		Chip->OnDropped = [Move](const FString& Dropped, int32 From) { if (From > 0) { Move(Dropped, From, -1, FString()); } };
+		Tray->AddSlot()[ Chip ];
+	}
+	if (OffBelt.IsEmpty())
+	{
+		Tray->AddSlot()[ Str(TEXT("Drag a slot here to take it off the belt."), Body(12), K.Dim) ];
+	}
+	TSharedRef<SDCCBeltCell> TrayCell = SNew(SDCCBeltCell).Slot(-1)
+		[
+			SNew(SBorder).BorderImage(Box(FLinearColor(FColor(0x07, 0x09, 0x0C, 0x90)), DCCMenu::WithAlpha(K.Ink, 0.06f), 1.0f)).Padding(FMargin(8.0f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 6)[ Label(TEXT("Off the belt"), K.Dim, 9) ]
+				+ SVerticalBox::Slot().AutoHeight()[ Tray ]
+			]
+		];
+	TrayCell->OnDropped = [Move](const FString& Dropped, int32 From) { if (From > 0) { Move(Dropped, From, -1, FString()); } };
+	TSharedRef<SWidget> BeltPanel = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight()[ BeltRow ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[ TrayCell ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0).HAlign(HAlign_Left)
+		[
+			Action(TEXT("Reset belt"), K.Dim, FOnClicked::CreateLambda([Weak]()
+			{
+				ADCCCharacterBase* P = Weak.Get();
+				if (P && P->Skills)
+				{
+					for (const FString& Pin : P->Skills->BeltPins)
+					{
+						FString Id, S;
+						if (Pin.Split(TEXT("|"), &Id, &S, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+						{
+							P->Skills->Server_SetBeltKey(Id, 0);
+						}
+					}
+				}
+				return FReply::Handled();
+			}))
+		];
+
 	const FString BagCount = Inv ? FString::Printf(TEXT("%d / %d slots"), Inv->UsedSlots(), Inv->Capacity) : FString();
 	return SNew(SVerticalBox)
 		+ SVerticalBox::Slot().FillHeight(1.0f).Padding(0, 0, 0, 12)
@@ -2124,6 +2422,7 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 			+ SHorizontalBox::Slot().FillWidth(1.45f)
 			[
 				SNew(SScrollBox)
+				+ SScrollBox::Slot().Padding(0, 0, 0, 12)[ Section(TEXT("Belt"), BeltPanel, K.Accent, TEXT("drag to move · keys 1-9")) ]
 				+ SScrollBox::Slot().Padding(0, 0, 0, 12)[ Section(TEXT("Bag"), Bag, GiveTo.IsValid() ? WarnColour : K.Accent,
 					BagCount + (GiveTo.IsValid() ? FString(TEXT(" · click gear to GIVE it")) : FString(TEXT(" · click gear to equip")))) ]
 				+ SScrollBox::Slot()[ Section(TEXT("Loot boxes"), BoxPanel, K.Accent, TEXT("safe room only")) ]
@@ -2180,19 +2479,80 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildAchievementsPage(ADCCCharacte
 		for (int32 t = 1; t <= 6; ++t) { Boxes += C->Inventory->GetLootBoxCount(EDCCLootBoxTier(t)); }
 	}
 	TSharedRef<SVerticalBox> Rewards = SNew(SVerticalBox);
+	// What a list of achievements pays, in one line: "2 Bronze boxes, 1 Silver box, 900 XP, +16 AI Favor" (2026-12-06, Zoe:
+	// "sometimes it just makes me feel like oh, was there even anything in there?").
+	auto PaysLine = [](const TArray<const FDCCAchievementDef*>& Defs)
+	{
+		int32 Xp = 0, Favor = 0;
+		TMap<EDCCLootBoxTier, int32> BoxCounts;
+		for (const FDCCAchievementDef* D : Defs)
+		{
+			Xp += D->ExperienceReward;
+			Favor += D->FavorReward;
+			if (D->LootBoxReward != EDCCLootBoxTier::None) { BoxCounts.FindOrAdd(D->LootBoxReward)++; }
+		}
+		TArray<FString> Parts;
+		for (int32 t = 6; t >= 1; --t)
+		{
+			if (const int32* N = BoxCounts.Find(EDCCLootBoxTier(t)))
+			{
+				Parts.Add(FString::Printf(TEXT("%d %s box%s"), *N, *DCCItemToast::RarityName(EDCCLootBoxTier(t)), *N == 1 ? TEXT("") : TEXT("es")));
+			}
+		}
+		if (Xp > 0) { Parts.Add(FString::Printf(TEXT("%d XP"), Xp)); }
+		if (Favor != 0) { Parts.Add(FString::Printf(TEXT("%+d AI Favor"), Favor)); }
+		return Parts.IsEmpty() ? FString(TEXT("bragging rights")) : FString::Join(Parts, TEXT(", "));
+	};
+	// The last claim, for a few seconds, so a click always shows what landed.
+	if (FPlatformTime::Seconds() - LastClaimAt < 10.0 && !LastClaimSummary.IsEmpty())
+	{
+		Rewards->AddSlot().AutoHeight().Padding(0, 0, 0, 10)
+		[
+			SNew(SBorder).BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush")).BorderBackgroundColor(FLinearColor(UpColour.R, UpColour.G, UpColour.B, 0.16f))
+			.Padding(FMargin(10.0f, 8.0f))
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[ Label(TEXT("Claimed"), UpColour, 10) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 0)[ Str(LastClaimSummary, Body(15), K.Ink, true) ]
+			]
+		];
+	}
+	TArray<const FDCCAchievementDef*> PendingDefs;
 	for (const FName& Id : Pending)
 	{
 		const FDCCAchievementDef* Def = Visible.FindByPredicate([Id](const FDCCAchievementDef& D) { return D.AchievementId == Id; });
 		if (!Def) { continue; }
+		PendingDefs.Add(Def);
+		const FString Pays = PaysLine({ Def });
+		const FString Name = Def->DisplayName.ToString();
+		const bool bSel = Selected && Selected->AchievementId == Id;
 		Rewards->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
 		[
 			SNew(SHorizontalBox)
-			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center)[ Str(Def->DisplayName.ToString(), Body(16), GoldColour) ]
-			+ SHorizontalBox::Slot().AutoWidth()
+			+ SHorizontalBox::Slot().FillWidth(1.0f).VAlign(VAlign_Center).Padding(0, 0, 8, 0)
 			[
-				Action(TEXT("Open"), GoldColour, FOnClicked::CreateLambda([Weak, Id]()
+				// Clicking the name shows it in the middle panel: what it is for and what earned it (2026-12-06).
+				SNew(SButton)
+				.ButtonStyle(TileStyle(GoldColour, bSel))
+				.ContentPadding(FMargin(8.0f, 4.0f))
+				.OnClicked_Lambda([Self, Id]() { if (Self.IsValid()) { Self->SelectedAchievement = Id; Self->Refresh(); } return FReply::Handled(); })
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot().AutoHeight()[ Str(Name, Body(16), GoldColour) ]
+					+ SVerticalBox::Slot().AutoHeight()[ Str(Pays, Body(12), K.Dim, true) ]
+				]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				Action(TEXT("Claim"), GoldColour, FOnClicked::CreateLambda([Weak, Self, Id, Name, Pays]()
 				{
 					if (ADCCCharacterBase* P = Weak.Get()) { if (P->Achievements) { P->Achievements->RequestClaimReward(Id); } }
+					if (Self.IsValid())
+					{
+						Self->LastClaimSummary = FString::Printf(TEXT("%s: %s"), *Name, *Pays);
+						Self->LastClaimAt = FPlatformTime::Seconds();
+						Self->SelectedAchievement = Id;
+					}
 					return FReply::Handled();
 				}), true)
 			]
@@ -2200,15 +2560,40 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildAchievementsPage(ADCCCharacte
 	}
 	if (Pending.Num() || Boxes > 0)
 	{
+		const FString AllPays = PaysLine(PendingDefs);
+		if (PendingDefs.Num() > 1)
+		{
+			Rewards->AddSlot().AutoHeight().Padding(0, 4, 0, 0)[ Str(FString::Printf(TEXT("All %d: %s"), PendingDefs.Num(), *AllPays), Body(13), GoldColour, true) ];
+		}
+		const int32 PendingCount = PendingDefs.Num();
 		Rewards->AddSlot().AutoHeight().Padding(0, 6, 0, 0).HAlign(HAlign_Left)
 		[
-			Action(FString::Printf(TEXT("Claim all + open %d sealed box%s"), Boxes, Boxes == 1 ? TEXT("") : TEXT("es")), K.Accent, FOnClicked::CreateLambda([Weak]()
+			// Zoe (2026-12-05): "it says 3 loot boxes to open ... when you click open it just doesn't react". It ran the
+			// old in-world reveal, which lines the boxes up in front of you, behind this full-screen menu. Now it claims
+			// everything here and opens the loot box screen, the same one LOOT BOXES opens.
+			Action(Boxes > 0 || Pending.Num() > 0
+				? (Pending.Num() > 0 ? FString(TEXT("Claim all and open loot boxes")) : FString::Printf(TEXT("Open %d loot box%s"), Boxes, Boxes == 1 ? TEXT("") : TEXT("es")))
+				: FString(TEXT("Open loot boxes")), K.Accent, FOnClicked::CreateLambda([Weak, Self, AllPays, PendingCount]()
 			{
-				if (ADCCCharacterBase* P = Weak.Get()) { P->ClaimAndOpenAllLootBoxes(); }
+				if (ADCCCharacterBase* P = Weak.Get(); P && P->Achievements)
+				{
+					TArray<FName> Waiting;
+					P->Achievements->GetPendingRewardIds(Waiting);
+					for (const FName& Id : Waiting)
+					{
+						P->Achievements->RequestClaimReward(Id);
+					}
+				}
+				if (Self.IsValid() && PendingCount > 0)
+				{
+					Self->LastClaimSummary = FString::Printf(TEXT("%d reward%s: %s"), PendingCount, PendingCount == 1 ? TEXT("") : TEXT("s"), *AllPays);
+					Self->LastClaimAt = FPlatformTime::Seconds();
+				}
+				if (Self.IsValid() && Self->OnOpenLootBoxes) { Self->OnOpenLootBoxes(); }
 				return FReply::Handled();
 			}), true)
 		];
-		Rewards->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Str(TEXT("Claiming pays anywhere. Boxes only open in a Safe Room."), Body(12), K.Dim, true) ];
+		Rewards->AddSlot().AutoHeight().Padding(0, 6, 0, 0)[ Str(TEXT("Claiming pays anywhere. Boxes open in a Safe Room."), Body(12), K.Dim, true) ];
 	}
 	else
 	{
@@ -2272,6 +2657,25 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildAchievementsPage(ADCCCharacte
 		if (D.bSecret)
 		{
 			Detail->AddSlot().AutoHeight().Padding(0, 10, 0, 0)[ Str(TEXT("Secret: hidden from everyone who has not earned it."), Body(13), K.Dim, true) ];
+		}
+		if (Pending.Contains(D.AchievementId))
+		{
+			const FName Id = D.AchievementId;
+			const FString Name = D.DisplayName.ToString();
+			const FString Pays = PaysLine({ &D });
+			Detail->AddSlot().AutoHeight().Padding(0, 14, 0, 0).HAlign(HAlign_Left)
+			[
+				Action(TEXT("Claim it"), GoldColour, FOnClicked::CreateLambda([Weak, Self, Id, Name, Pays]()
+				{
+					if (ADCCCharacterBase* P = Weak.Get()) { if (P->Achievements) { P->Achievements->RequestClaimReward(Id); } }
+					if (Self.IsValid())
+					{
+						Self->LastClaimSummary = FString::Printf(TEXT("%s: %s"), *Name, *Pays);
+						Self->LastClaimAt = FPlatformTime::Seconds();
+					}
+					return FReply::Handled();
+				}), true)
+			];
 		}
 	}
 

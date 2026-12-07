@@ -487,6 +487,13 @@ namespace DCCSession
 
 		Crawler->Onboarding->CrawlerId = CrawlerId;
 		Crawler->Onboarding->ApplyCrawlerLook();
+		// Show the new crawler in their own gear, not the old one's (2026-12-07, Zoe: on the main menu the others "inherit the
+		// equipment I was wearing"). Only from a real save: Load starts a missing one from the pawn as it stands, which would
+		// write the old crawler's gear into the new crawler's save.
+		if (DCCSave::HasSave(CrawlerId.ToString()))
+		{
+			DCCSave::Load(Crawler);
+		}
 		if (AGameModeBase* GameMode = World->GetAuthGameMode())
 		{
 			if (LocalPlayer->PlayerState && LocalPlayer->PlayerState->GetPlayerName() != CrawlerId.ToString())

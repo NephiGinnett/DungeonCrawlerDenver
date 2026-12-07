@@ -47,6 +47,17 @@ enum class EDCCEquipmentSlot : uint8
 	Head     UMETA(DisplayName = "Head"),
 	Body     UMETA(DisplayName = "Body"),
 	Trinket  UMETA(DisplayName = "Trinket"),
+	// 2026-12-05: the Den's Prize Counter items became equipment (Zoe: "make all of those items equipment pieces
+	// instead. Players will need a backpack, and pauldron spot, and a numbers skin spot"). Added at the END, because
+	// saves store slots by name but older code may still index by value. The rows themselves are built from
+	// DCCCosmetics' catalogue (DCCCosmetics::ToEquipmentDef), so they need no DataTable edit.
+	Back     UMETA(DisplayName = "Back"),
+	Pauldron UMETA(DisplayName = "Pauldrons"),
+	/** Damage-number skins (UI/DCCDamageSkins): how your hit numbers look. Nothing on the body. */
+	Numbers  UMETA(DisplayName = "Numbers"),
+	Aura     UMETA(DisplayName = "Aura"),
+	/** A whole different body (the Boythrob outfit). */
+	Outfit   UMETA(DisplayName = "Outfit"),
 
 	MAX      UMETA(Hidden)
 };
@@ -211,6 +222,15 @@ struct FDCCEquipmentDef : public FTableRowBase
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Combat")
 	EDCCResistanceLevel ResistanceLevel = EDCCResistanceLevel::Normal;
+
+	/** More damage types resisted at the same ResistanceLevel (2026-12-05, the Supercan resists six). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Combat")
+	TArray<EDCCDamageType> AlsoResists;
+
+	/** Wearing this lets the crawler fly, switched from a belt slot (2026-12-05, the Supercan). See
+	 *  ADCCCharacterBase::bGearFlying. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment")
+	bool bGrantsFlight = false;
 
 	/**
 	 * Free-form classification - Liquid, Alcohol, Flammable, Organic,

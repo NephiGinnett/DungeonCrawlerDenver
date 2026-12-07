@@ -506,7 +506,7 @@ void ADCCDialogueNPC::OnRep_Dead()
 	}
 }
 
-FName ADCCDialogueNPC::PickPocket(ADCCCharacterBase* By, bool bSucceeded)
+FName ADCCDialogueNPC::PickPocket(ADCCCharacterBase* By, bool bSucceeded, FName Want)
 {
 	if (!HasAuthority() || bDead || !By)
 	{
@@ -519,7 +519,8 @@ FName ADCCDialogueNPC::PickPocket(ADCCCharacterBase* By, bool bSucceeded)
 		Witnessed(By, false);
 		return NAME_None;
 	}
-	if (Pockets.IsEmpty())
+	const bool bPurse = Want == FName(TEXT("Gold")) || (Want.IsNone() && Pockets.IsEmpty());
+	if (bPurse)
 	{
 		if (PocketGold <= 0 || !By->Stats)
 		{
@@ -529,7 +530,11 @@ FName ADCCDialogueNPC::PickPocket(ADCCCharacterBase* By, bool bSucceeded)
 		PocketGold = 0;
 		return FName(TEXT("Gold"));
 	}
-	const int32 Index = FMath::RandRange(0, Pockets.Num() - 1);
+	const int32 Index = Want.IsNone() ? FMath::RandRange(0, Pockets.Num() - 1) : Pockets.IndexOfByKey(Want);
+	if (!Pockets.IsValidIndex(Index))
+	{
+		return NAME_None; // someone got there first
+	}
 	const FName Item = Pockets[Index];
 	if (!By->Inventory || !By->Inventory->AddGearRecord(Item))
 	{
@@ -708,7 +713,10 @@ void ADCCDialogueNPC::ShowLine(const FDCCDialogueLine& Line)
 			Row += Row.IsEmpty() ? Word : TEXT(" ") + Word;
 		}
 		Wrapped += Row;
-		Speech->SetText(FText::FromString(Wrapped));
+		// The words themselves go in the subtitle box (DCCHUD, any speaker within 15 m). Over the head, a named NPC shows
+		// just the name, lit while talking (2026-12-06, Zoe: world text landing on the signs around it, the Sheriff's
+		// greeting over the torch rack). An NPC with no name still shows its words.
+		Speech->SetText(DisplayName.IsEmpty() ? FText::FromString(Wrapped) : DisplayName);
 		Speech->SetTextRenderColor(SpeechColour.ToFColor(/*bSRGB=*/true));
 		Speech->SetVisibility(true);
 	}
