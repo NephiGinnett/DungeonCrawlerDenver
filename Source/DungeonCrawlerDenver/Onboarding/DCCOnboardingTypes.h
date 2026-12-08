@@ -75,7 +75,10 @@ enum class EDCCSystemWindowStyle : uint8
 	/** Gold. Quests, unlocks, rewards. */
 	Reward,
 	/** Red. Danger, warnings, the arrival of something with teeth. */
-	Warning
+	Warning,
+	/** Gold, small, above the belt, and gone by itself (2026-12-07, Vaughn: the level-up window "in combat is inconvenient").
+	 *  Takes no key: E and clicks go to the game as usual. */
+	Toast
 };
 
 /**

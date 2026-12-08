@@ -870,7 +870,7 @@ void ADCCArcadeClimb::CenterResolve(uint8 Result)
 			Crawler->Wallet->GrantSkin(DCCCosmetics::ScottPirateLook); // Scott only (GrantSkin checks)
 			if (bAllStanding && PC->PlayerState)
 			{
-				DCCProfile::SetForKey(DCCProfile::KeyFor(PC->PlayerState), TEXT("Supercan"), TEXT("Earned"), 1.0f);
+				DCCProfile::SetForKey(DCCProfile::KeyFor(PC->PlayerState), TEXT("Supercan"), TEXT("Won"), 1.0f);
 				Crawler->Wallet->Tell(TEXT("Everyone made it. Something is waiting for you in the Safe Room."));
 				UE_LOG(LogTemp, Log, TEXT("[DCC Supercan] %s cleared the Resinator with the whole party standing"), *DCCProfile::KeyFor(PC->PlayerState));
 			}

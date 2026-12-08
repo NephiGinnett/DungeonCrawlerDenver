@@ -3095,6 +3095,16 @@ void ADCCArcadeClimb::TickCage()
 			Body->ForgetFall(1.0); // the cage is not a fall, for crawlers or rivals
 
 		}
+		else if (Cage.bRunning && Cage.Dock < 0 && CageBoarded.Contains(Body))
+		{
+			// Boarded, and off the car between stops (a guest's own machine is putting them back): still no fall
+			// (2026-12-07: Vaughn slipped out on the express down and took 9, 11 and 14 m falls).
+			Body->ForgetFall(1.0);
+			if (Body->IsPlayerControlled())
+			{
+				Body->TrustGuestPosition(3.0);
+			}
+		}
 		else
 		{
 			CageBoarded.Remove(Body);
@@ -3319,6 +3329,10 @@ void ADCCArcadeClimb::ClientTickCage()
 	// Riders stay on the floor while it moves (2026-12-05). It drops faster than a body falls, so riders floated off it, out
 	// of the host's "riding" box, got corrected, and dropped through (a two-copy test, and CJ on the night). Each body is
 	// held down by the one machine that drives it: a crawler by their own player's machine, everyone else by the host.
+	if (!Cage.bRunning || Cage.Dock >= 0)
+	{
+		CageRidersHere.Reset();
+	}
 	if (Cage.bRunning && Cage.Dock < 0 && GetWorld())
 	{
 		const bool bServer = HasAuthority();
@@ -3337,14 +3351,31 @@ void ADCCArcadeClimb::ClientTickCage()
 			const float Half = Cap->GetScaledCapsuleHalfHeight();
 			const float Feet = L.Z - Half;
 			const bool bInShaft = FMath::Abs(L.X) < DCCMineArt::Shaft - 5.0f && FMath::Abs(L.Y) < DCCMineArt::Shaft - 5.0f;
-			if (bInShaft && Feet > Cage.Z - 350.0f && Feet < Cage.Z + 700.0f && (Feet > Cage.Z + 4.0f || Feet < Cage.Z - 1.0f))
+			const bool bInBand = Feet > Cage.Z - 350.0f && Feet < Cage.Z + 700.0f;
+			if (bInShaft && bInBand)
 			{
-				Body->SetActorLocation(FVector(At.X, At.Y, O.Z + Cage.Z + Half + 1.0f));
-				Move->Velocity.Z = 0.0f;
-				if (Move->IsFalling())
+				CageRidersHere.Add(Body);
+				if (Feet > Cage.Z + 4.0f || Feet < Cage.Z - 1.0f)
 				{
-					Move->SetMovementMode(MOVE_Walking);
+					Body->SetActorLocation(FVector(At.X, At.Y, O.Z + Cage.Z + Half + 1.0f));
+					Move->Velocity.Z = 0.0f;
+					if (Move->IsFalling())
+					{
+						Move->SetMovementMode(MOVE_Walking);
+					}
 				}
+			}
+			else if (CageRidersHere.Contains(Body))
+			{
+				// Rode it from the last stop and is off it now (out through the bars, or far under the floor): back on, inside.
+				const float Inside = DCCMineArt::Shaft - Cap->GetScaledCapsuleRadius() - 15.0f;
+				Body->SetActorLocation(FVector(O.X + FMath::Clamp(L.X, -Inside, Inside), O.Y + FMath::Clamp(L.Y, -Inside, Inside), O.Z + Cage.Z + Half + 1.0f),
+					false, nullptr, ETeleportType::TeleportPhysics);
+				Move->Velocity = FVector::ZeroVector;
+				Move->SetMovementMode(MOVE_Walking);
+				Body->ForgetFall(1.0);
+				UE_LOG(LogTemp, Log, TEXT("[DCC Cage] %s slipped off the moving car (feet %.0f, car %.0f, %.0f cm out): put back on"),
+					*Body->GetActorNameOrLabel(), Feet, Cage.Z, FMath::Max(FMath::Abs(L.X), FMath::Abs(L.Y)) - DCCMineArt::Shaft);
 			}
 		}
 	}

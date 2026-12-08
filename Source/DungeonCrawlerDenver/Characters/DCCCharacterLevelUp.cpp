@@ -101,7 +101,8 @@ void ADCCCharacterBase::FlushLevelUp()
 		Window.Header = FText::FromString(TEXT("LEVEL UP"));
 		Window.Title = FText::FromString(To - From > 1 ? FString::Printf(TEXT("Level %d > %d"), From, To) : FString::Printf(TEXT("Level %d"), To));
 		Window.Body = FText::FromString(FString::Join(Lines, TEXT("|")));
-		Window.Style = EDCCSystemWindowStyle::Reward;
+		// A card above the belt that goes by itself, not a window that stops the fight (2026-12-07, Vaughn).
+		Window.Style = EDCCSystemWindowStyle::Toast;
 		Onboarding->ShowWindow(Window);
 	}
 }

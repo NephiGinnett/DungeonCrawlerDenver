@@ -267,7 +267,9 @@ void ADCCArcadeClimb::BuildMineDressing()
 	// on top"). The lantern is a real model; the light sits in it.
 	auto Lantern = [&](const FVector& At)
 	{
-		Paint(Block(At + FVector(0, 0, 80.0f), FVector(18.0f, 18.0f, 160.0f), Timber, 0.0f, true), Wood);
+		// No collision (2026-12-07): an 18 cm pole in a dim tunnel stopped Vaughn dead ("invisible walls"), and Zoe glitched
+		// into one. You brush past a lantern post.
+		Paint(Block(At + FVector(0, 0, 80.0f), FVector(18.0f, 18.0f, 160.0f), Timber, 0.0f, false), Wood);
 		Paint(Block(At + FVector(14.0f, 0, 158.0f), FVector(46.0f, 10.0f, 8.0f), Timber, 0.0f, false), Wood); // the arm
 		if (!Prop(LanternMesh, At + FVector(32.0f, 0, 108.0f), 0.0f, FVector(0, 0, 48.0f)))
 		{
@@ -380,7 +382,16 @@ void ADCCArcadeClimb::BuildMineDressing()
 				{
 					continue; // the canteen is furnished on its own (section 3)
 				}
-				switch (R.RandRange(0, 7))
+				const int32 Roll = R.RandRange(0, 7);
+				if (i == 0)
+				{
+					// The entrance run, mouth to first corner, stays clear of anything solid (2026-12-07, Zoe: "this shouldn't
+					// be a gate or a wall"): lanterns and loose rock only, neither of which blocks. Every machine runs the same
+					// seed, so host and guests still agree on where things are.
+					if (n % 2 == 0) { Lantern(At); } else { RubbleReal(At, R); }
+					continue;
+				}
+				switch (Roll)
 				{
 				case 0: CratesReal(At, Yaw, R); break;
 				case 1: BarrelReal(At, R); break;

@@ -116,6 +116,12 @@ namespace DCCRivalLook
 				Body->GetMeshOnlySocketList().Add(Sock); // AddSocket is editor-only; a packaged game adds to the list itself
 #endif
 			}
+#if !WITH_EDITOR
+			// A packaged game finds sockets through a map built when the mesh loaded, so a socket only added to the list was
+			// never found, and every piece of gear on the 2026-12 bodies hung at the feet (2026-12-07, Zoe: "all of vaughn's
+			// equipment slots are like, on the ground"). The editor searches the list, which is why it looked fine there.
+			Body->RebuildSocketMap();
+#endif
 		}
 
 		// The five bodies on the shared skeleton (the same fitted meshes ApplyCrawlerLook uses).

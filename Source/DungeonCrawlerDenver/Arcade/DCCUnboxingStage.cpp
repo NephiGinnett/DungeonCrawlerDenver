@@ -105,7 +105,7 @@ void ADCCUnboxingStage::Build(ADCCArcadeLobby* Lobby)
 	// The square: a gold mat on a low riser, with a pink edge, and its sign on the front.
 	A->Block(O + SquareMid + FVector(0, 0, 8.0f), FVector(SquareHalf * 2.0f + 40.0f, SquareHalf * 2.0f + 40.0f, 16.0f), Pink * 0.8f);
 	A->Block(O + SquareMid + FVector(0, 0, 17.0f), FVector(SquareHalf * 2.0f, SquareHalf * 2.0f, 2.0f), Gold * 0.9f, 0.0f, false);
-	A->Sign(O + SquareMid + FVector(0, SquareHalf + 24.0f, 45.0f), 90.0f, TEXT("STAND HERE, THEN OPEN YOUR BOXES (O)"), FColor(255, 230, 170), 16.0f, false);
+	SquareSign = A->Sign(O + SquareMid + FVector(0, SquareHalf + 24.0f, 45.0f), 90.0f, TEXT("STAND HERE, THEN TAB > OPEN BOXES"), FColor(255, 230, 170), 16.0f, false);
 	A->Light(O + SquareMid + FVector(0, 200.0f, 600.0f), Gold, 6000.0f, 900.0f);
 
 	// The seats: three rows of benches, each a step higher, facing the screen.
@@ -219,6 +219,38 @@ void ADCCUnboxingStage::ClientTickScreen(float DeltaSeconds)
 			T->GetTextRender()->SetTextRenderColor(Colour);
 		}
 	};
+	// The square's sign, for whoever is looking (2026-12-07, Zoe: "that wording never seems to update even when you have
+	// lootboxes"): how many boxes you have, and whether you are standing in the right place.
+	SquareSignClock -= DeltaSeconds;
+	if (SquareSignClock <= 0.0f)
+	{
+		SquareSignClock = 0.5f;
+		const APlayerController* LocalPC = GetWorld()->GetFirstPlayerController();
+		const ADCCCharacterBase* Mine = LocalPC ? Cast<ADCCCharacterBase>(LocalPC->GetPawn()) : nullptr;
+		int32 Boxes = 0;
+		if (Mine && Mine->Inventory)
+		{
+			for (int32 t = 1; t <= 6; ++t)
+			{
+				Boxes += Mine->Inventory->GetLootBoxCount(EDCCLootBoxTier(t));
+			}
+		}
+		const FString Plural = Boxes == 1 ? TEXT("BOX") : TEXT("BOXES");
+		// About as long as the old line: the sign is only as wide as the mat.
+		// There is no O key for opening (Zoe: "pressing O didn't seem to let you open lootboxes"): it is the OPEN BOXES
+		// button on Tab's INVENTORY page.
+		const FString Line = Boxes <= 0 ? FString(TEXT("NO BOXES YET. OPEN THEM HERE LATER"))
+			: OnSquare(Mine) ? FString::Printf(TEXT("%d %s! TAB > INVENTORY > OPEN BOXES"), Boxes, *Plural)
+			: FString::Printf(TEXT("YOU HAVE %d %s: STAND HERE, THEN TAB"), Boxes, *Plural);
+		if (ATextRenderActor* T = SquareSign.Get())
+		{
+			if (!T->GetTextRender()->Text.ToString().Equals(Line))
+			{
+				T->GetTextRender()->SetText(FText::FromString(Line));
+				T->GetTextRender()->SetTextRenderColor(Boxes > 0 ? FColor(255, 214, 120) : FColor(200, 190, 170));
+			}
+		}
+	}
 	if (SerialShown != ShowSerial)
 	{
 		SerialShown = ShowSerial;

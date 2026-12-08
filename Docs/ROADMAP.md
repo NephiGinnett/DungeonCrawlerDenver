@@ -2958,3 +2958,35 @@ Built, tested and pushed in build 2026-12-07.1053 but not logged at the time; th
 - **Bench:** saving a nudge drops the same key from `DCCBenchParty.json` (which loads on top of this PC's file); a party grip made
   for the old kitchen boombox (scale 1) kept undoing Zoe's 0.22 on every reload.
 - **Waiting on Zoe:** whether to re-import Scott and Vaughn at ~200k triangles (probably moot: the bodies were never the new ones).
+
+### 2026-12-07 (night): three more friend builds, the false Resinator wins, belt and mana
+- **Build 2026-12-07.1856 (`2026-12-07h`, announced):** gear on the new bodies hung at the feet in the PACKAGED game only.
+  `DCCRivalLook` adds sockets at runtime; outside the editor `AddSocket` does not exist, and adding to the socket list is not
+  enough, because a packaged game looks sockets up in a map built when the mesh loaded. `RebuildSocketMap()` after adding them
+  fixed it (`DCCRivalLook.cpp`). **Lesson:** "works in PIE, broken in the build" on mesh data means an editor-only path.
+- **Build 2026-12-07.2139 (announced):** "The Red Rock Resinator is defeated" went off the moment it spawned, twice.
+  `FallPeakZ` starts at 0 and the tick keeps max(FallPeakZ, Z) while falling, so anything spawned falling below Z = 0 (the
+  Junction cavern is about -55 m) took a "fall" from sea level and died. `ADCCCharacterBase::BeginPlay` now calls
+  `ForgetFall(2.0)`. That bogus win also wrote `Supercan.Earned = 1` into Zoe's and Vaughn's profiles; rather than edit saves,
+  the stat is now `Supercan.Won` (DevCommands, MountainCenter, SupercanFight). Mine: the lantern posts no longer block (an
+  18 cm pole you could get stuck in) and the first stretch inside each entrance has only lanterns and loose rock
+  (Vaughn was "stopped dead": client-side collision, not a server correction, which would yank you back).
+- **Build 2026-12-07.2229 (`2026-12-07i`, pushed silently with `-NoAnnounce`):**
+  - Mana is a thin bar under the health bar ("HP x / y  MP a / b"), shown while either is not full; the arena's separate
+    mana meter is gone.
+  - Belt: click a slot (or a skill's BELT button, or an item) and then press 1-9 to put it there (`PickForBelt`, 15 s).
+    With the cursor showing, slots on the hotbar drag: onto another slot swaps, up off the bar removes. The HUD hit box eats
+    the press, so the release is read from `FSlateApplication::GetPressedMouseButtons()`.
+  - Auto-drink (`ADCCCharacterBase::TickAutoPotions`, server): health under 35% after a hit in the last 6 s, or mana under
+    25% after spending, drinks the smallest harmless stowed consumable; 20 s per kind; `Skills->bAutoPotions` (saved,
+    toggle under the belt on the INVENTORY page). Log tag `[DCC AutoPotion]`.
+  - Level up is a `Toast` System window: a gold card above the belt with a short flare, gone after 8 s, never takes E or
+    clicks (`DCCHUD::DrawLevelToast`). Vaughn asked for it.
+  - **The meadow had no grass, flowers, ferns, rocks or herbs on itch.** `BuildMeadow` loads KiteDemo foliage by path and
+    none of those folders were in `DirectoriesToAlwaysCook`. Added (9 folders). The riverbank tile's folder (384 MB of
+    textures) was left out; the bank falls back to flat tan. **Run `python Tools/check_cook_paths.py` before every friend
+    build**; it still lists set maps (Power Plant, Studio, Clinic, Saloon, Old Mine, the Sci-Fi interiors) with no
+    `MapsToCook` line, to check next.
+  - None of this batch has been played yet.
+- **Lesson:** never edit a header while a package build compiles; a .cpp edit lands only if made before that target's
+  compiler reads it (check the obj timestamps under `Intermediate/Build/Win64/x64/UnrealGame/Development/`).

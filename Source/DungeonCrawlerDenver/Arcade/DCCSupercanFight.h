@@ -48,7 +48,7 @@ protected:
  * The can in the Safe Room and the fight it starts. Spawned by ADCCArcadeLobby::ServerBegin (the Safe Room, not the voting
  * Den); builds its pedestal on every machine from the lobby's building blocks.
  *
- * The can stands on its pedestal while someone in the Safe Room has earned it (profile "Supercan.Earned", set when a party
+ * The can stands on its pedestal while someone in the Safe Room has earned it (profile "Supercan.Won", set when a party
  * beats the Resinator with everyone standing: DCCMountainCenter.cpp). E at the can starts the fight. While it runs, damage is
  * on in the Safe Room's main hall (ADCCArcadeLobby::IsHarmlessAt) and no crawler there can drop below 1 HP. At the Supercan's
  * 1 HP the fight is won: everyone watches the win video and Vaughn earns the Supercan skin (never worn for him); without

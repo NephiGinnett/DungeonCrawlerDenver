@@ -2308,7 +2308,7 @@ static FAutoConsoleCommandWithWorldAndArgs GDevSupercan(TEXT("DCC.Supercan"), TE
 			if (!Me) { return; }
 			if (What == TEXT("earn") && Me->GetPlayerState())
 			{
-				DCCProfile::SetForKey(DCCProfile::KeyFor(Me->GetPlayerState()), TEXT("Supercan"), TEXT("Earned"), 1.0f);
+				DCCProfile::SetForKey(DCCProfile::KeyFor(Me->GetPlayerState()), TEXT("Supercan"), TEXT("Won"), 1.0f);
 			}
 			else if (What == TEXT("start") && Fight)
 			{

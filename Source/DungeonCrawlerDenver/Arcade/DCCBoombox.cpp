@@ -512,9 +512,16 @@ namespace DCCBoombox
 			return;
 		}
 		TArray<uint8>& Buf = Arriving().FindOrAdd(Key);
+		// A send from the start begins again (2026-12-07, Vaughn never heard Zoe's song): the host starts over whenever the
+		// boombox is put on again, and the half a song kept from the first send refused every chunk of the new one.
+		if (Offset == 0)
+		{
+			Buf.Reset();
+		}
 		if (Offset != Buf.Num() || Offset + Data.Num() > Total)
 		{
-			return; // out of step (should not happen on a reliable channel); the next ask starts over
+			Arriving().Remove(Key); // out of step: drop it, so the next send from the start is taken
+			return;
 		}
 		Buf.Append(Data);
 		if (Buf.Num() == Total)

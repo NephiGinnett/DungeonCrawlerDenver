@@ -59,6 +59,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Equipment")
 	bool Unequip(EDCCEquipmentSlot Slot);
 
+	/** Server only. Takes every cursed piece off, back into the bag; returns how many. A curse lasts until you die
+	 *  (2026-12-07, Zoe: Vaughn was stuck in the Customer of the Month Plaque for good). */
+	int32 LiftCurses();
+
 	/** Server only. Empties a slot WITHOUT returning the piece to the bag: it was used up (a thrown stick of
 	 *  dynamite). Then equips the next one of the same id from the bag, if there is one. Returns how many are left. */
 	int32 UseUpSlot(EDCCEquipmentSlot Slot);

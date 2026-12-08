@@ -103,6 +103,7 @@ void UDCCSkillComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(UDCCSkillComponent, KnownSkills);
 	DOREPLIFETIME_CONDITION(UDCCSkillComponent, MetBook, COND_OwnerOnly);
 	DOREPLIFETIME_CONDITION(UDCCSkillComponent, BeltPins, COND_OwnerOnly);
+	DOREPLIFETIME_CONDITION(UDCCSkillComponent, bAutoPotions, COND_OwnerOnly);
 }
 
 ADCCCharacterBase* UDCCSkillComponent::GetOwningCharacter() const
@@ -328,6 +329,11 @@ void UDCCSkillComponent::Server_SetBeltPin_Implementation(FName SkillId, int32 S
 	{
 		BeltPins.Add(FString::Printf(TEXT("%s|%d"), *SkillId.ToString(), Slot));
 	}
+}
+
+void UDCCSkillComponent::Server_SetAutoPotions_Implementation(bool bOn)
+{
+	bAutoPotions = bOn;
 }
 
 void UDCCSkillComponent::Server_SetBeltKey_Implementation(const FString& Key, int32 Slot)
@@ -929,6 +935,14 @@ void UDCCSkillComponent::ApplyArchetypeEffect(const FDCCSkillDef& Skill, const T
 	}
 }
 
+void UDCCSkillComponent::Client_StartCooldown_Implementation(FName SkillId, float Seconds)
+{
+	if (const UWorld* World = GetWorld())
+	{
+		CooldownEndTimes.Add(SkillId, World->GetTimeSeconds() + Seconds);
+	}
+}
+
 float UDCCSkillComponent::GetRemainingCooldown(FName SkillId) const
 {
 	const UWorld* World = GetWorld();
@@ -1092,6 +1106,11 @@ FDCCSkillResult UDCCSkillComponent::ActivateSkillInternal(const FDCCSkillDef& Sk
 
 	Result.ManaSpent = Skill.ManaCost;
 	CooldownEndTimes.Add(Skill.SkillId, World->GetTimeSeconds() + Skill.CooldownSeconds);
+	if (const APawn* OwnerPawn = Cast<APawn>(GetOwner()); OwnerPawn && OwnerPawn->IsPlayerControlled() && !OwnerPawn->IsLocallyControlled()
+		&& Skill.CooldownSeconds > 0.0f)
+	{
+		Client_StartCooldown(Skill.SkillId, Skill.CooldownSeconds); // a guest's HUD reads its own copy
+	}
 
 	// Rooted at the same moment the cost is paid, and deliberately before the
 	// roll: the commitment is made by casting, not by succeeding. A fizzle that

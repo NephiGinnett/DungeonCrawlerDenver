@@ -293,6 +293,36 @@ bool UDCCEquipmentComponent::Unequip(EDCCEquipmentSlot Slot)
 	return true;
 }
 
+int32 UDCCEquipmentComponent::LiftCurses()
+{
+	AActor* Owner = GetOwner();
+	if (!Owner || !Owner->HasAuthority())
+	{
+		return 0;
+	}
+	TArray<EDCCEquipmentSlot> Cursed;
+	for (const FDCCEquippedItem& Existing : Equipped)
+	{
+		FDCCEquipmentDef Def;
+		if (FindItem(Existing.ItemId, Def) && Def.bIsCursed)
+		{
+			Cursed.Add(Existing.Slot);
+		}
+	}
+	for (const EDCCEquipmentSlot Slot : Cursed)
+	{
+		ReturnWornToBag(Owner, GetEquippedId(Slot));
+		Equipped.RemoveAll([Slot](const FDCCEquippedItem& Existing) { return Existing.Slot == Slot; });
+	}
+	if (Cursed.Num() > 0)
+	{
+		RebuildVisuals();
+		NotifyStatsDirty();
+		OnEquipmentChanged.Broadcast(this);
+	}
+	return Cursed.Num();
+}
+
 int32 UDCCEquipmentComponent::UseUpSlot(EDCCEquipmentSlot Slot)
 {
 	AActor* Owner = GetOwner();

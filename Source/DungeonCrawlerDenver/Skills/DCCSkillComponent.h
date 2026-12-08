@@ -242,6 +242,11 @@ protected:
 	UFUNCTION(NetMulticast, Reliable)
 	void Multicast_SkillAdvanced(FName SkillId, int32 NewRank);
 
+	/** The owner's own copy of a cooldown the host just started (2026-12-07: guests saw no cooldowns at all; the comment
+	 *  on CooldownEndTimes said the client derives its copy, but nothing ever did). */
+	UFUNCTION(Client, Reliable)
+	void Client_StartCooldown(FName SkillId, float Seconds);
+
 	/** Finds this character's entry for a skill, or null. */
 	FDCCKnownSkill* FindKnownSkill(FName SkillId);
 	const FDCCKnownSkill* FindKnownSkill(FName SkillId) const;
@@ -316,6 +321,12 @@ public:
 	UFUNCTION(Server, Reliable)
 	void Server_SetBeltKey(const FString& Key, int32 Slot);
 
+	/** Potions drink themselves in a fight (ADCCCharacterBase::TickAutoPotions). Saved; the button is by the belt. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Replicated, Category = "Skills|Belt")
+	bool bAutoPotions = true;
+	UFUNCTION(Server, Reliable)
+	void Server_SetAutoPotions(bool bOn);
+
 	/** Server. How they ended up ("Died on the Mountain", "Alive when the floor ended"). */
 	void SetFate(int32 Code, const FString& Fate);
 
@@ -361,9 +372,8 @@ private:
 	/**
 	 * Cooldown end times keyed by skill, in world seconds.
 	 *
-	 * Server-side truth. Not replicated as a map because the owning client can
-	 * derive its own copy from the activation it just saw, and a stale HUD
-	 * cooldown is a far smaller problem than per-frame map replication.
+	 * Server-side truth. Not replicated as a map: a guest's own copy arrives by
+	 * Client_StartCooldown when the host starts one.
 	 */
 	TMap<FName, float> CooldownEndTimes;
 

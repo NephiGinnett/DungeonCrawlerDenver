@@ -314,14 +314,19 @@ void UDCCOnboardingComponent::ApplyCrawlerLook()
 	const TSoftObjectPtr<USkeletalMesh>* Wanted = CrawlerMeshes.Find(CrawlerId);
 	USkeletalMesh* Body = Wanted ? Wanted->LoadSynchronous() : nullptr;
 	USkeletalMeshComponent* MeshComponent = Crawler->GetMesh();
+	// A body imported without gear sockets (the 2026-12 models) gets them here, copied from CJ's old mesh with the head
+	// one fitted to this body's crown. A body that has its own keeps them. Before the early out: a body already on the
+	// mesh (set by the Blueprint or an earlier call) needs them just the same.
+	const bool bHadSockets = !Body || Body->FindSocket(TEXT("hand_rSocket")) != nullptr;
+	DCCRivalLook::EnsureGearSockets(Body);
 	if (!Body || !MeshComponent || MeshComponent->GetSkeletalMeshAsset() == Body)
 	{
+		if (!bHadSockets && Body && MeshComponent && Crawler->Equipment)
+		{
+			Crawler->Equipment->RefreshAttachments(); // gear hung before the sockets existed: hang it again
+		}
 		return;
 	}
-
-	// A body imported without gear sockets (the 2026-12 models) gets them here, copied from CJ's old mesh with the head
-	// one fitted to this body's crown. A body that has its own keeps them.
-	DCCRivalLook::EnsureGearSockets(Body);
 	MeshComponent->SetSkeletalMesh(Body, /*bReinitPose=*/true);
 	DCCRetarget::EnsureForMesh(MeshComponent);
 	Crawler->RestartLoopAnimation();
@@ -384,12 +389,20 @@ void UDCCOnboardingComponent::ShowLocalTutorialOnce(FName RowName)
 
 const FDCCSystemWindowPayload* UDCCOnboardingComponent::GetActiveWindow()
 {
+	UWorld* World = GetWorld();
+	// A toast goes by itself after its time on screen; nothing has to be pressed.
+	constexpr float ToastSeconds = 8.0f;
+	while (PendingWindows.Num() > 0 && PendingWindows[0].Style == EDCCSystemWindowStyle::Toast && ActiveSince >= 0.0f && World
+		&& World->GetRealTimeSeconds() - ActiveSince > ToastSeconds)
+	{
+		PendingWindows.RemoveAt(0);
+		ActiveSince = -1.0f;
+	}
 	if (PendingWindows.Num() == 0)
 	{
 		return nullptr;
 	}
 
-	UWorld* World = GetWorld();
 	if (ActiveSince < 0.0f && World)
 	{
 		ActiveSince = World->GetRealTimeSeconds();
@@ -411,9 +424,9 @@ float UDCCOnboardingComponent::GetActiveWindowAge() const
 
 bool UDCCOnboardingComponent::DismissActiveWindow()
 {
-	if (PendingWindows.Num() == 0)
+	if (PendingWindows.Num() == 0 || PendingWindows[0].Style == EDCCSystemWindowStyle::Toast)
 	{
-		return false;
+		return false; // a toast never takes the key: E still opens the corpse, a click still swings
 	}
 
 	// Still swallow the press: E during the unroll should not also open a corpse.

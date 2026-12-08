@@ -2,6 +2,36 @@
 	"_readme": "Patch notes for the main menu's NOTES button. Newest first. A new entry's id lights the red dot until it is read. Edit with the game closed.",
 	"notes": [
 		{
+			"id": "2026-12-07i",
+			"title": "Belt, mana and potions",
+			"lines": [
+				"Mana is a thin blue bar right under your health bar, with both numbers under it. It shows whenever either one is not full.",
+				"Moving things on your belt: click a slot (on the INVENTORY page, or the bar at the bottom while Tab is open), then press 1-9 to put it there. Dragging works too: onto another slot to swap, or up off the bar to take it off.",
+				"The BELT button on the SKILLS page works the same way: click it, then press the number you want.",
+				"Potions drink themselves in a fight: health under a third drinks a healing item from your pack, low mana drinks a mana potion. Each kind waits 20 seconds before the next. Turn it off on the INVENTORY page, under the belt.",
+				"Level up is a small gold card above your belt now, not a window in the middle of the fight. It goes away by itself.",
+				"The Red Rock Resinator no longer dies of a fall the moment it appears. Expect an actual fight.",
+				"The lantern posts in the mine tunnels no longer stop you, and the first stretch inside each mine entrance is clear."
+			]
+		},
+		{
+			"id": "2026-12-07h",
+			"title": "Party fixes",
+			"lines": [
+				"Gear on the new bodies sits in your hands, on your head and on your back again, instead of at your feet.",
+				"Everyone can see their own skill cooldowns now, not just the host.",
+				"A physical skill still cooling down (Martial Arts, a weapon's skill) does a normal attack instead of nothing. Spells still wait.",
+				"Climbing over the top of a wall no longer stutters you back onto it while you hold the button.",
+				"Slip off the moving cage and it puts you back on, with no fall damage.",
+				"Friends hear your boombox again. A song takes about a minute and a half to reach them the first time.",
+				"Nameplates show crawler names, not computer names.",
+				"Cursed gear comes off when you go down or die. It lands back in your bag.",
+				"Click an equipment slot on the INVENTORY page to show only gear for that slot. Click it again for everything.",
+				"The mana bar shows in the minigames while your mana is not full.",
+				"The sign at the Unboxing Stage counts your boxes and says how to open them: Tab, INVENTORY, OPEN BOXES."
+			]
+		},
+		{
 			"id": "2026-12-07g",
 			"title": "Fix: your records are coming back",
 			"lines": [

@@ -38,7 +38,7 @@ namespace
 			{ TEXT("Stats"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Stats; },
 				{ TEXT("AbilityScores"), TEXT("Level"), TEXT("ExperiencePoints"), TEXT("Gold"), TEXT("StatPointsSpent") } },
 			{ TEXT("Skills"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Skills; },
-				{ TEXT("KnownSkills"), TEXT("SeenPlaces"), TEXT("MetBook"), TEXT("BeltPins") } },
+				{ TEXT("KnownSkills"), TEXT("SeenPlaces"), TEXT("MetBook"), TEXT("BeltPins"), TEXT("bAutoPotions") } },
 			{ TEXT("Favor"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Favor; },
 				{ TEXT("Favor") } },
 			{ TEXT("Inventory"), [](ADCCCharacterBase* C) -> UActorComponent* { return C->Inventory; },

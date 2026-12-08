@@ -485,6 +485,20 @@ void ADCCCharacterBase::BeginPlay()
 	ApplyDerivedMovementSpeed();
 
 	RefreshNameplate();
+	// And again once a second (2026-12-07, Zoe's screenshot: "VaughnPC-48FAA63F4E8 / ALLY"). A guest arrives under their
+	// computer's online name and the host renames them to their crawler a moment later; nothing redrew the plate after
+	// that rename, so it kept the computer's name. Cheap: the text is only set when it changed.
+	if (GetNetMode() != NM_DedicatedServer)
+	{
+		FTimerHandle NameplateTimer;
+		GetWorldTimerManager().SetTimer(NameplateTimer, this, &ADCCCharacterBase::RefreshNameplate, 1.0f, true, 1.0f);
+	}
+
+	// A fall starts where you were born, not at Z = 0 (2026-12-07). The Junction's cavern is ~55 m below zero, and the
+	// peak tracker keeps the HIGHER of the old peak and where you are while falling, so anything spawned there a little
+	// over the floor "fell" from 0: the Resinator and its golems took 55-58 m on touching down and the fight was won
+	// 0.4 s after it began (and handed out the Supercan). Two seconds of grace covers the drop from the spawn point.
+	ForgetFall(2.0);
 
 	// A friend's pose-bench file lives on their machine. Once this pawn is in a
 	// session, send that difference to the host, and send everyone else's
@@ -1804,7 +1818,11 @@ void ADCCCharacterBase::RefreshNameplate()
 		}
 		return;
 	}
-	Nameplate->SetText(GetNameplateText());
+	const FText Want = GetNameplateText();
+	if (!Nameplate->Text.EqualTo(Want))
+	{
+		Nameplate->SetText(Want);
+	}
 	Nameplate->SetTextRenderColor(GetAllegianceColour().ToFColor(/*bSRGB=*/true));
 }
 
@@ -2231,10 +2249,28 @@ AActor* ADCCCharacterBase::FindSkillTargetUnderCursor(FName SkillId) const
 	return HitCharacter;
 }
 
+namespace
+{
+	// A physical attack skill still cooling down (no Mana cost: Martial Arts, a weapon's skill). Using it swings a plain
+	// attack instead of waiting (2026-12-07, Vaughn's idea, Zoe: "make the physical attack automatic for physical
+	// skills"). Spells never fall back: a punch when you meant to cast is worse than the "on cooldown" notice.
+	bool PhysicalSkillCooling(const UDCCSkillComponent* Skills, FName SkillId)
+	{
+		FDCCSkillDef Def;
+		return Skills && Skills->GetRemainingCooldown(SkillId) > 0.0f && Skills->FindSkill(SkillId, Def)
+			&& Def.Archetype == EDCCSkillArchetype::Damage && Def.ManaCost <= 0;
+	}
+}
+
 void ADCCCharacterBase::TrySelectSkillTargetUnderCursor()
 {
 	if (SelectedSkillId.IsNone())
 	{
+		return;
+	}
+	if (PhysicalSkillCooling(Skills, SelectedSkillId))
+	{
+		AttemptAttackNearest();
 		return;
 	}
 
@@ -2378,7 +2414,7 @@ void ADCCCharacterBase::Server_BeginClimb_Implementation(ADCCClimbPoint* Point)
 {
 	// Re-validated server-side: the client's click is a request, never a
 	// permission. A modified client can ask to climb a face across the map.
-	if (!Point || IsClimbing() || !IsAlive())
+	if (!Point || IsClimbing() || !IsAlive() || (GetWorld() && GetWorld()->GetTimeSeconds() < NoRegrabUntil))
 	{
 		return;
 	}
@@ -2431,7 +2467,7 @@ void ADCCCharacterBase::Server_RequestGenericClimb_Implementation(FVector HitLoc
 	// Everything Server_BeginClimb already re-validates (alive, not already
 	// climbing, stamina) still applies once a point exists - this only adds the
 	// checks specific to trusting an un-authored location at all.
-	if (!IsAlive() || IsClimbing())
+	if (!IsAlive() || IsClimbing() || (GetWorld() && GetWorld()->GetTimeSeconds() < NoRegrabUntil))
 	{
 		return;
 	}
@@ -3479,6 +3515,7 @@ bool ADCCCharacterBase::TickLedgeCrawl(float DeltaSeconds)
 	{
 		Server_ReleaseClimb_Implementation();
 		SetActorLocation(Stand);
+		NoRegrabUntil = GetWorld()->GetTimeSeconds() + 1.2;
 		if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 		{
 			Movement->SetMovementMode(MOVE_Walking);
@@ -3857,6 +3894,7 @@ void ADCCCharacterBase::TickStamina(float DeltaSeconds)
 
 				Server_ReleaseClimb_Implementation();
 				SetActorLocation(Dismount);
+				NoRegrabUntil = GetWorld()->GetTimeSeconds() + 1.2;
 
 				if (UCharacterMovementComponent* Movement = GetCharacterMovement())
 				{
@@ -5942,6 +5980,84 @@ void ADCCCharacterBase::Server_ConsumeStowedDrink_Implementation(int32 Index)
 				FText::FromString(GetActorNameOrLabel()), FText::AsNumber(Bonus), FText::FromName(Def.LinkedSkillId))
 			: FText::Format(NSLOCTEXT("DCC", "LogUnskilledHeal", "{0} applies it with more confidence than technique. {1} would have helped."),
 				FText::FromString(GetActorNameOrLabel()), FText::FromName(Def.LinkedSkillId)));
+	}
+}
+
+// Auto-drink (2026-12-07, Zoe: "make potions able to be consumed automatically on a cooldown"). In a fight only: health
+// under 35% with a hit in the last 6 s drinks a healing potion from the pack; mana under 25% with mana spent in the last 6 s
+// drinks a mana potion. Each kind then waits 20 s. Off with the button by the belt (UDCCSkillComponent::bAutoPotions).
+void ADCCCharacterBase::TickAutoPotions()
+{
+	UWorld* World = GetWorld();
+	if (!World || !Stats || !Inventory || !IsPlayerControlled() || !IsAlive() || IsDowned())
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	// What went down since last frame says whether this is a fight, so it is read every frame; the potion check is not.
+	if (AutoLastHp >= 0 && Stats->CurrentHitPoints < AutoLastHp) { AutoHurtAt = Now; }
+	if (AutoLastMana >= 0 && Stats->CurrentManaPoints < AutoLastMana) { AutoManaSpentAt = Now; }
+	AutoLastHp = Stats->CurrentHitPoints;
+	AutoLastMana = Stats->CurrentManaPoints;
+	if (Now < AutoPotionCheckAt || (Skills && !Skills->bAutoPotions) || Inventory->StowedConsumables.IsEmpty())
+	{
+		return;
+	}
+	AutoPotionCheckAt = Now + 0.25;
+
+	constexpr double Cooldown = 20.0;
+	constexpr double FightWindow = 6.0;
+	auto Drink = [this](bool bMana) -> bool
+	{
+		// The smallest one that does the job, so a big potion is kept for a big hole.
+		int32 Best = INDEX_NONE;
+		int32 BestAmount = TNumericLimits<int32>::Max();
+		for (int32 i = 0; i < Inventory->StowedConsumables.Num(); ++i)
+		{
+			FDCCConsumableDef Def;
+			if (!Inventory->FindConsumable(Inventory->StowedConsumables[i].ItemId, Def))
+			{
+				continue;
+			}
+			int32 Amount = 0;
+			bool bHurts = false;
+			for (const FDCCConsumableEffect& Effect : Def.Effects)
+			{
+				Amount += bMana ? Effect.InstantManaChange : Effect.InstantHealthChange;
+				bHurts |= Effect.InstantHealthChange < 0 || Effect.ModifierAmount < 0;
+			}
+			if (Amount > 0 && !bHurts && Amount < BestAmount)
+			{
+				Best = i;
+				BestAmount = Amount;
+			}
+		}
+		if (Best == INDEX_NONE)
+		{
+			return false;
+		}
+		FDCCConsumableDef Def;
+		Inventory->FindConsumable(Inventory->StowedConsumables[Best].ItemId, Def);
+		Server_ConsumeStowedDrink_Implementation(Best);
+		if (Wallet)
+		{
+			Wallet->Tell(FString::Printf(TEXT("Auto-drink: %s. The next one can go in %d s."),
+				Def.DisplayName.IsEmpty() ? TEXT("a potion") : *Def.DisplayName.ToString(), int32(20)));
+		}
+		UE_LOG(LogTemp, Log, TEXT("[DCC AutoPotion] %s drinks %s"), *GetName(), *Def.ItemId.ToString());
+		return true;
+	};
+	if (Now >= AutoHealReadyAt && Now - AutoHurtAt < FightWindow && Stats->MaxHitPoints > 0
+		&& Stats->CurrentHitPoints < Stats->MaxHitPoints * 0.35f && Drink(false))
+	{
+		AutoHealReadyAt = Now + Cooldown;
+		AutoLastHp = Stats->CurrentHitPoints; // the heal is not a hit
+	}
+	if (Now >= AutoManaReadyAt && Now - AutoManaSpentAt < FightWindow && Stats->MaxManaPoints > 0
+		&& Stats->CurrentManaPoints < Stats->MaxManaPoints * 0.25f && Drink(true))
+	{
+		AutoManaReadyAt = Now + Cooldown;
+		AutoLastMana = Stats->CurrentManaPoints;
 	}
 }
 
@@ -8935,6 +9051,11 @@ void ADCCCharacterBase::PracticeSwing()
 
 void ADCCCharacterBase::ResolveOrQueueSkill(FName SkillId, AActor* Target)
 {
+	if (IsLocallyControlled() && IsPlayerControlled() && PhysicalSkillCooling(Skills, SkillId))
+	{
+		AttemptAttackNearest(); // still cooling down: a plain swing instead (see PhysicalSkillCooling)
+		return;
+	}
 	// A harmful spell that would catch someone on your side asks first.
 	if (!bFFSkip && IsLocallyControlled() && Skills)
 	{
@@ -10241,8 +10362,37 @@ FString ADCCCharacterBase::GetArmedBeltName() const
 	return FString();
 }
 
+bool ADCCCharacterBase::IsPickingForBelt() const
+{
+	return !BeltPickKey.IsEmpty() && GetWorld() && GetWorld()->GetRealTimeSeconds() < BeltPickUntil;
+}
+
+void ADCCCharacterBase::PickForBelt(const FString& Key, const FString& Name)
+{
+	if (!IsLocallyControlled() || Key.IsEmpty() || !GetWorld())
+	{
+		return;
+	}
+	BeltPickKey = Key;
+	BeltPickName = Name;
+	BeltPickUntil = GetWorld()->GetRealTimeSeconds() + 15.0;
+	ShowLocalNotice(FText::FromString(FString::Printf(TEXT("%s: press 1-9 to put it in that slot."), *Name)));
+}
+
 void ADCCCharacterBase::BeltKey(int32 Index)
 {
+	// A pick waiting for its number: the key places it instead of using the slot.
+	if (IsPickingForBelt())
+	{
+		if (Skills && Index >= 0 && Index < 9)
+		{
+			Skills->Server_SetBeltKey(BeltPickKey, Index + 1);
+			ShowLocalNotice(FText::FromString(FString::Printf(TEXT("%s is on %d."), *BeltPickName, Index + 1)));
+		}
+		BeltPickKey.Reset();
+		BeltPickName.Reset();
+		return;
+	}
 	if (bHasDied || bInSelfieMode)
 	{
 		return;
@@ -10598,6 +10748,7 @@ void ADCCCharacterBase::Tick(float DeltaSeconds)
 		const UCharacterMovementComponent* Movement = GetCharacterMovement();
 		const float Z = GetActorLocation().Z;
 		FallPeakZ = Movement && Movement->IsFalling() ? FMath::Max(FallPeakZ, Z) : Z;
+		TickAutoPotions();
 	}
 
 	// Worn ticket-booth gear that has to do something every frame: the hobby jetpack,
@@ -11153,6 +11304,12 @@ void ADCCCharacterBase::HandleDied(UDCCStatsComponent* InStats)
 	if (bHasDied || bIsDowned)
 	{
 		return;
+	}
+
+	// Dying (or going down) breaks a curse: cursed gear falls back into the bag (2026-12-07, Zoe).
+	if (HasAuthority() && Equipment && Equipment->LiftCurses() > 0 && Wallet && IsPlayerControlled())
+	{
+		Wallet->Tell(TEXT("The curse lets go of you. The cursed piece is back in your bag."));
 	}
 
 	// A crawler at zero goes DOWN, not out - the party gets a window to reach

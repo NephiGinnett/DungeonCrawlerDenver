@@ -319,12 +319,13 @@ void ADCCSupercanFight::ServerTick()
 	TArray<ADCCCharacterBase*> Crawlers;
 	CrawlersInHall(Crawlers);
 
-	// Shown while anyone in the Safe Room has earned it.
+	// Shown while anyone in the Safe Room has earned it. The stat is "Supercan.Won" since 2026-12-07: "Supercan.Earned" was
+	// handed out by a false win (the Resinator died of fall damage on spawn), so the old name is simply never read again.
 	bool bEarned = false;
 	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
 	{
 		const APlayerController* PC = It->Get();
-		if (PC && PC->PlayerState && DCCProfile::GetForKey(DCCProfile::KeyFor(PC->PlayerState), TEXT("Supercan"), TEXT("Earned")) > 0.0f)
+		if (PC && PC->PlayerState && DCCProfile::GetForKey(DCCProfile::KeyFor(PC->PlayerState), TEXT("Supercan"), TEXT("Won")) > 0.0f)
 		{
 			bEarned = true;
 			break;

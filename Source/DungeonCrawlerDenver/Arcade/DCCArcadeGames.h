@@ -704,6 +704,9 @@ private:
 	/** Server: the cage's leg last tick, who boarded on which leg, who has been standing in it at the summit. */
 	int32 CageLastLeg = -1;
 	TMap<TWeakObjectPtr<AActor>, int32> CageBoarded;
+	/** Every machine: who has been on the moving car since it left its last stop. One who slips off it (out through the bars,
+	 *  or under the floor) is put back on it, not left to fall down the shaft (2026-12-07, Vaughn took three falls). */
+	TSet<TWeakObjectPtr<AActor>> CageRidersHere;
 	/** Seats taken right now, counted by the server (2026-12-04, Zoe: "the npcs don't seem to take up a spot"): crawlers, a crew
 	 *  riding its stop, summit rivals and party recruits all take one. Replicated so the banner and the number agree everywhere. */
 	UPROPERTY(Replicated)

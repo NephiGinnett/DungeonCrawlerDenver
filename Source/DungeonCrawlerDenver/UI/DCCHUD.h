@@ -686,6 +686,17 @@ protected:
 	int32 LastSeenHitPoints = 0;
 	double HealthShownUntil = 0.0;
 	bool bHealthBarUp = false;
+	/** Mana under the health bar (2026-12-07): up while below full, or spent in the last six seconds. */
+	int32 LastSeenMana = 0;
+	double ManaShownUntil = 0.0;
+	/** The belt drawn at the bottom (2026-12-07, Zoe: "make sure that we can actually drag / drop items and skills from
+	 *  their spots on the tool bar"). A press on a slot starts here; DrawHotbar finishes it on release: a click uses the
+	 *  slot, a drag onto another slot swaps them, a drag up off the bar takes it off the belt. */
+	int32 HotDragFrom = -1;
+	FVector2D HotDragStart = FVector2D::ZeroVector;
+	bool bHotDragMoved = false;
+	/** Level up as a small card above the belt (2026-12-07, Vaughn: the window "in combat is inconvenient"). */
+	void DrawLevelToast(const struct FDCCSystemWindowPayload& Window, float Age);
 	/** SETTINGS: show the quick-reaction key rows that have no key yet. */
 	bool bShowAllQuickKeys = false;
 	/** SETTINGS: the MORE row's credits list. */

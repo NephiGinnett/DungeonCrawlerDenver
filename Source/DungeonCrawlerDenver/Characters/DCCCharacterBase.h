@@ -1905,6 +1905,13 @@ public:
 	static FString BeltPinKey(const FDCCBeltEntry& E);
 	/** A number key: arm, use or put away the slot at Index (0-based). */
 	void BeltKey(int32 Index);
+	/** Click something, then press its number (2026-12-07, Zoe: "press to assign this item / skill to the toolbelt, then press
+	 *  that number to slot it in"). Local: the next 1-9 within 15 s pins Key (BeltPinKey) to that slot instead of using it. */
+	void PickForBelt(const FString& Key, const FString& Name);
+	bool IsPickingForBelt() const;
+	const FString& GetBeltPickName() const { return BeltPickName; }
+	/** Auto-drink (2026-12-07, Zoe: "make potions able to be consumed automatically on a cooldown"). Server, from Tick. */
+	void TickAutoPotions();
 	/** (dev) a left click, for automated checks (DCC.Click). */
 	void DevClick() { OnPrimaryPressed(); OnPrimaryReleased(); }
 	/** (dev) hold or let go of right mouse (aim). */
@@ -3372,6 +3379,9 @@ private:
 	bool bCrawlKeepsGrip = false;
 	/** Scramble searches are not cheap; a climber held under rock retries twice a second. Server clock. */
 	double ScrambleRetryAt = 0.0;
+	/** No new grab until this time, set when a climb tops out. A guest still holding the mouse button was grabbed straight
+	 *  back onto the wall they had just climbed over, then let go, six times a second: the stutter at the top (2026-12-07). */
+	double NoRegrabUntil = 0.0;
 
 	TArray<FVector> CrawlPath;
 
@@ -3407,6 +3417,19 @@ private:
 
 	/** Server: the highest point of the current fall, for fall damage. */
 	float FallPeakZ = 0.0f;
+
+	/** Local: what PickForBelt is holding, until when. */
+	FString BeltPickKey;
+	FString BeltPickName;
+	double BeltPickUntil = 0.0;
+	/** Server, auto-drink: when each kind may go again, and when health or mana last went down. */
+	double AutoHealReadyAt = 0.0;
+	double AutoManaReadyAt = 0.0;
+	double AutoHurtAt = -100.0;
+	double AutoManaSpentAt = -100.0;
+	int32 AutoLastHp = -1;
+	int32 AutoLastMana = -1;
+	double AutoPotionCheckAt = 0.0;
 	/** Server, a guest's body (2026-12-04, Zoe: "rubber banding especially around using the hook" and "teleporting back to
 	 *  the bottom after climbing"): until LooseUntil the host takes the guest's own position as given (climbing, crawling,
 	 *  jetpack, and a second after). Until HostMovedUntil the host has just put them somewhere itself (the hook's yank, the

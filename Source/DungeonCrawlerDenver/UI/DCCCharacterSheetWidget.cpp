@@ -188,22 +188,50 @@ namespace
 			];
 			if (!Key.IsEmpty())
 			{
-				SetToolTipText(FText::FromString(Slot > 0 ? TEXT("Drag to another slot to swap, or down to the tray to take it off the belt.")
-					: TEXT("Drag onto a belt slot to put it there.")));
+				SetToolTipText(FText::FromString(Slot > 0 ? TEXT("Click, then press 1-9 to move it there. Or drag to another slot to swap, or down to the tray to take it off the belt.")
+					: TEXT("Click, then press 1-9 to put it in that slot. Or drag it onto a belt slot.")));
 			}
 		}
+
+		/** A click with no drag (2026-12-07, Zoe: "press to assign ... then press that number to slot it in"). */
+		TFunction<void()> OnPicked;
 
 		virtual FReply OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event) override
 		{
 			if (!Key.IsEmpty() && Event.GetEffectingButton() == EKeys::LeftMouseButton)
 			{
+				bPressed = true;
 				return FReply::Handled().DetectDrag(SharedThis(this), EKeys::LeftMouseButton);
 			}
 			return FReply::Unhandled();
 		}
 
+		virtual FReply OnMouseButtonUp(const FGeometry& Geometry, const FPointerEvent& Event) override
+		{
+			if (bPressed && Event.GetEffectingButton() == EKeys::LeftMouseButton)
+			{
+				bPressed = false;
+				if (OnPicked)
+				{
+					OnPicked();
+				}
+				return FReply::Handled();
+			}
+			return FReply::Unhandled();
+		}
+
+		virtual void OnMouseLeave(const FPointerEvent& Event) override
+		{
+			SCompoundWidget::OnMouseLeave(Event);
+			if (!Event.IsMouseButtonDown(EKeys::LeftMouseButton))
+			{
+				bPressed = false;
+			}
+		}
+
 		virtual FReply OnDragDetected(const FGeometry& Geometry, const FPointerEvent& Event) override
 		{
+			bPressed = false;
 			return Key.IsEmpty() ? FReply::Unhandled() : FReply::Handled().BeginDragDrop(FDCCBeltDrag::Make(Key, Name, Slot));
 		}
 
@@ -237,6 +265,7 @@ namespace
 		FString Name;
 		int32 Slot = 0;
 		bool bHover = false;
+		bool bPressed = false;
 	};
 
 	/**
@@ -714,10 +743,11 @@ FString UDCCCharacterSheetWidget::Signature() const
 	{
 		return TEXT("-");
 	}
-	FString S = FString::Printf(TEXT("P%d|F%d|%s|V%d|%d|%d|%d|C%d|"), Page, SkillFilter, *SelectedSkill.ToString(), ClassPreview,
+	FString S = FString::Printf(TEXT("P%d|F%d|B%d|%s|V%d|%d|%d|%d|C%d|"), Page, SkillFilter, BagSlotFilter, *SelectedSkill.ToString(), ClassPreview,
 		C->Stats->Level, C->Stats->GetUnspentStatPoints(), C->Stats->Gold, DCCBasicClasses::IndexOf(C));
 	// The "Claimed" card appears and goes away on its own clock.
 	S += (FPlatformTime::Seconds() - LastClaimAt < 10.0) ? TEXT("K1|") : TEXT("K0|");
+	S += C->Skills && C->Skills->bAutoPotions ? TEXT("A1|") : TEXT("A0|"); // the auto-drink button's label
 	S += SelectedAchievement.ToString() + TEXT("|");
 	for (int32 i = 0; i < int32(EDCCAbility::MAX); ++i)
 	{
@@ -1898,10 +1928,28 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 		const uint8 SlotIndex = uint8(EquipSlot);
 		TSharedRef<SVerticalBox> Col = SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Center).Padding(0, 0, 0, 6)[ Label(SlotName(EquipSlot), K.Accent, 9) ];
-		TSharedRef<SWidget> Art = ItemArt(Id, ArtSize, RC);
+		// Click a slot to show only gear for it in the bag; click it again for everything (2026-12-07, Vaughn's idea).
+		const bool bFiltering = BagSlotFilter == int32(SlotIndex);
+		TSharedRef<SButton> Art = SNew(SButton)
+			.ButtonStyle(TileStyle(RC, bFiltering))
+			.ContentPadding(FMargin(2.0f))
+			.OnClicked_Lambda([Self, SlotIndex]()
+			{
+				if (Self.IsValid())
+				{
+					Self->BagSlotFilter = Self->BagSlotFilter == int32(SlotIndex) ? -1 : int32(SlotIndex);
+					Self->Refresh();
+				}
+				return FReply::Handled();
+			})
+			[ ItemArt(Id, ArtSize, RC) ];
 		if (bHas)
 		{
-			Art->SetToolTip(TSharedPtr<IToolTip>(CardTip(ItemCard(Def, Id, nullptr, TEXT("worn")))));
+			Art->SetToolTip(TSharedPtr<IToolTip>(CardTip(ItemCard(Def, Id, nullptr, bFiltering ? TEXT("worn · click to show the whole bag") : TEXT("worn · click to show only this slot in the bag")))));
+		}
+		else
+		{
+			Art->SetToolTipText(FText::FromString(bFiltering ? TEXT("Click to show the whole bag.") : TEXT("Click to show only gear for this slot in your bag.")));
 		}
 		Col->AddSlot().AutoHeight().HAlign(HAlign_Center)[ Art ];
 		Col->AddSlot().AutoHeight().HAlign(HAlign_Center).Padding(0, 6, 0, 0)[ Str(bHas ? Def.DisplayName.ToString() : FString(TEXT("empty")), Body(15), bHas ? RC : K.Dim, true) ];
@@ -2024,11 +2072,20 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 	// Same gear stacks into one tile (2026-12-03): Tiles holds the first bag index of each stack.
 	TArray<int32> Tiles;
 	TMap<FName, int32> StackSize;
+	const bool bBagFiltered = BagSlotFilter >= 0;
 	if (Inv)
 	{
 		for (int32 j = 0; j < Inv->Items.Num(); ++j)
 		{
 			const FName Id = Inv->Items[j].EquipmentItemId;
+			if (bBagFiltered)
+			{
+				FDCCEquipmentDef FilterDef;
+				if (!FindGear(C, Id, FilterDef) || int32(FilterDef.Slot) != BagSlotFilter)
+				{
+					continue; // filtered to one slot: only gear that goes there
+				}
+			}
 			if (Id.IsNone() || !StackSize.Contains(Id))
 			{
 				Tiles.Add(j);
@@ -2040,9 +2097,10 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 		}
 	}
 	const int32 NumItems = Tiles.Num();
-	const int32 NumDrinks = Inv ? Inv->StowedConsumables.Num() : 0;
-	const int32 NumBodies = Inv ? Inv->StowedRemains.Num() : 0;
-	const int32 Capacity = Inv ? FMath::Max(Inv->Capacity, Inv->UsedSlots()) : 0;
+	const int32 NumDrinks = Inv && !bBagFiltered ? Inv->StowedConsumables.Num() : 0;
+	const int32 NumBodies = Inv && !bBagFiltered ? Inv->StowedRemains.Num() : 0;
+	// Filtered, the grid holds just the matches (at least one row, so "nothing for this slot" still has a place).
+	const int32 Capacity = !Inv ? 0 : bBagFiltered ? FMath::Max(NumItems, 1) : FMath::Max(Inv->Capacity, Inv->UsedSlots());
 	constexpr int32 Columns = 4;
 	for (int32 i = 0; i < Capacity; ++i)
 	{
@@ -2356,6 +2414,7 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 				]
 			];
 		Cell->OnDropped = [Move, Key, SlotNo](const FString& Dropped, int32 From) { Move(Dropped, From, SlotNo, Key); };
+		Cell->OnPicked = [Weak, Key, Name]() { if (ADCCCharacterBase* P = Weak.Get()) { P->PickForBelt(Key, Name); } };
 		BeltRow->AddSlot()[ Cell ];
 	}
 	TSharedRef<SWrapBox> Tray = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6.0f, 6.0f));
@@ -2368,6 +2427,7 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 				[ Str(E.Name, Body(12), K.Ink) ]
 			];
 		Chip->OnDropped = [Move](const FString& Dropped, int32 From) { if (From > 0) { Move(Dropped, From, -1, FString()); } };
+		Chip->OnPicked = [Weak, Key, Name = E.Name]() { if (ADCCCharacterBase* P = Weak.Get()) { P->PickForBelt(Key, Name); } };
 		Tray->AddSlot()[ Chip ];
 	}
 	if (OffBelt.IsEmpty())
@@ -2387,6 +2447,20 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 	TSharedRef<SWidget> BeltPanel = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight()[ BeltRow ]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0)[ TrayCell ]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0).HAlign(HAlign_Left)
+		[
+			// Auto-drink (2026-12-07): in a fight, a potion from the pack when health or mana runs low, 20 s apart.
+			Action(C->Skills && !C->Skills->bAutoPotions ? TEXT("Auto-drink potions: OFF") : TEXT("Auto-drink potions: ON"),
+				C->Skills && !C->Skills->bAutoPotions ? K.Dim : K.Accent, FOnClicked::CreateLambda([Weak]()
+			{
+				ADCCCharacterBase* P = Weak.Get();
+				if (P && P->Skills)
+				{
+					P->Skills->Server_SetAutoPotions(!P->Skills->bAutoPotions);
+				}
+				return FReply::Handled();
+			}))
+		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 0).HAlign(HAlign_Left)
 		[
 			Action(TEXT("Reset belt"), K.Dim, FOnClicked::CreateLambda([Weak]()
@@ -2424,7 +2498,8 @@ TSharedRef<SWidget> UDCCCharacterSheetWidget::BuildInventoryPage(ADCCCharacterBa
 				SNew(SScrollBox)
 				+ SScrollBox::Slot().Padding(0, 0, 0, 12)[ Section(TEXT("Belt"), BeltPanel, K.Accent, TEXT("drag to move · keys 1-9")) ]
 				+ SScrollBox::Slot().Padding(0, 0, 0, 12)[ Section(TEXT("Bag"), Bag, GiveTo.IsValid() ? WarnColour : K.Accent,
-					BagCount + (GiveTo.IsValid() ? FString(TEXT(" · click gear to GIVE it")) : FString(TEXT(" · click gear to equip")))) ]
+					BagCount + (GiveTo.IsValid() ? FString(TEXT(" · click gear to GIVE it")) : FString(TEXT(" · click gear to equip")))
+					+ (BagSlotFilter >= 0 ? FString::Printf(TEXT(" · only %s gear (click the slot again for all)"), SlotName(EDCCEquipmentSlot(BagSlotFilter))) : FString())) ]
 				+ SScrollBox::Slot()[ Section(TEXT("Loot boxes"), BoxPanel, K.Accent, TEXT("safe room only")) ]
 				+ SScrollBox::Slot().Padding(0, 12, 0, 0)
 				[

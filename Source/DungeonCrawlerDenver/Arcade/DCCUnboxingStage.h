@@ -62,6 +62,9 @@ private:
 	TWeakObjectPtr<ATextRenderActor> TitleText;
 	TArray<TWeakObjectPtr<ATextRenderActor>> LineTexts;
 	TWeakObjectPtr<ATextRenderActor> FooterText;
+	/** The square's sign: says how many boxes this machine's crawler has, and whether they are standing on it. */
+	TWeakObjectPtr<ATextRenderActor> SquareSign;
+	float SquareSignClock = 0.0f;
 	int32 SerialShown = 0;
 	float RevealClock = 0.0f;
 	int32 LinesShown = 0;

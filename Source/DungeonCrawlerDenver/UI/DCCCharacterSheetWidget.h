@@ -86,6 +86,7 @@ private:
 	// Page state (2026-11-28, the full-screen Steel menu). Not saved; a fresh open starts on the first known skill.
 	int32 Page = 0;
 	int32 SkillFilter = 0;      // 0 all, 1 trained, 2 unlearned
+	int32 BagSlotFilter = -1;   // INVENTORY: the bag shows only gear for this equipment slot (a slot clicked), -1 all
 	FName SelectedSkill;
 	int32 ClassPreview = -1;    // a class card shown in full before picking
 	FName SelectedAchievement;

@@ -412,11 +412,27 @@ void ADCCHUD::NotifyHitBoxClick(FName BoxName)
 
 	if (AsString.StartsWith(TEXT("Belt|")))
 	{
+		// The skills page's BELT: pick it, then its number puts it there (2026-12-07, Zoe). It used to go on the end.
 		const int32 Index = FCString::Atoi(*AsString.RightChop(5));
-		if (ADCCCharacterBase* Me = GetOwningCrawler())
+		if (ADCCCharacterBase* Me = GetOwningCrawler(); Me && Me->Skills && Me->Skills->KnownSkills.IsValidIndex(Index))
 		{
-			Me->DCCPutSkillOnBelt(Index);
+			const FName Id = Me->Skills->KnownSkills[Index].SkillId;
+			FDCCSkillDef Def;
+			Me->PickForBelt(Id.ToString(), Me->Skills->FindSkill(Id, Def) && !Def.DisplayName.IsEmpty() ? Def.DisplayName.ToString() : Id.ToString());
 		}
+		return;
+	}
+
+	if (AsString.StartsWith(TEXT("Hot|")))
+	{
+		// A press on the belt at the bottom; DrawHotbar finishes it when the button comes up.
+		HotDragFrom = FCString::Atoi(*AsString.RightChop(4));
+		float MX = 0.0f, MY = 0.0f;
+		if (PlayerOwner && PlayerOwner->GetMousePosition(MX, MY))
+		{
+			HotDragStart = FVector2D(MX, MY);
+		}
+		bHotDragMoved = false;
 		return;
 	}
 
@@ -3294,7 +3310,15 @@ void ADCCHUD::DrawVitals(ADCCCharacterBase* Crawler)
 			HealthShownUntil = Now + 6.0;
 		}
 		LastSeenHitPoints = Stats->CurrentHitPoints;
-		bHealthBarUp = Stats->CurrentHitPoints < Stats->MaxHitPoints || Now <= HealthShownUntil;
+		// Mana brings the bar up too (2026-12-07, Zoe: "you can't see mana anywhere ... you should be able to see it just
+		// under your health bar"): below full, or spent in the last six seconds.
+		if (Stats->CurrentManaPoints < LastSeenMana)
+		{
+			ManaShownUntil = Now + 6.0;
+		}
+		LastSeenMana = Stats->CurrentManaPoints;
+		const bool bManaUp = Stats->MaxManaPoints > 0 && (Stats->CurrentManaPoints < Stats->MaxManaPoints || Now <= ManaShownUntil);
+		bHealthBarUp = Stats->CurrentHitPoints < Stats->MaxHitPoints || Now <= HealthShownUntil || bManaUp;
 	}
 	// ---------------------------------------------------------------------
 	// The segmented health bar, across the top.
@@ -3324,14 +3348,26 @@ void ADCCHUD::DrawVitals(ADCCCharacterBase* Crawler)
 
 		DrawSegmentedBar(Stats, Canvas->SizeX * 0.5f, TopY, TotalW, SegH, FillColour, /*bShowRegenGhost=*/true);
 
-		const FString HealthLabel = FString::Printf(TEXT("%d / %d"),
-			FMath::Max(0, Stats->CurrentHitPoints), Stats->MaxHitPoints);
+		// Mana: a thin blue bar right under the blocks, the same width.
+		float LabelTop = TopY + SegH + 6.0f;
+		FString HealthLabel = FString::Printf(TEXT("%d / %d"), FMath::Max(0, Stats->CurrentHitPoints), Stats->MaxHitPoints);
+		if (Stats->MaxManaPoints > 0)
+		{
+			const float ManaY = TopY + SegH + 4.0f;
+			const float ManaX = Canvas->SizeX * 0.5f - TotalW * 0.5f;
+			constexpr float ManaH = 8.0f;
+			DrawRect(FLinearColor(0.02f, 0.03f, 0.08f, 0.85f), ManaX, ManaY, TotalW, ManaH);
+			DrawRect(FLinearColor(0.30f, 0.55f, 0.95f, 0.95f), ManaX, ManaY, TotalW * FMath::Clamp(Stats->GetManaFraction(), 0.0f, 1.0f), ManaH);
+			LabelTop = ManaY + ManaH + 3.0f;
+			HealthLabel = FString::Printf(TEXT("HP %d / %d     MP %d / %d"), FMath::Max(0, Stats->CurrentHitPoints), Stats->MaxHitPoints,
+				Stats->CurrentManaPoints, Stats->MaxManaPoints);
+		}
 
 		float LabelW = 0.0f, LabelH = 0.0f;
 		GetTextSize(HealthLabel, LabelW, LabelH, GEngine->GetMediumFont(), 1.0f);
 
 		DrawText(HealthLabel, BodyColour,
-			Canvas->SizeX * 0.5f - LabelW * 0.5f, TopY + SegH + 6.0f, GEngine->GetMediumFont(), 1.0f);
+			Canvas->SizeX * 0.5f - LabelW * 0.5f, LabelTop, GEngine->GetMediumFont(), 1.0f);
 	}
 
 	constexpr float BarW = 240.0f;
@@ -3340,7 +3376,8 @@ void ADCCHUD::DrawVitals(ADCCCharacterBase* Crawler)
 	const float X = 24.0f;
 	if (GetArcadeArena())
 	{
-		return; // the minigames show health only: no mana, no level
+		// The minigames show health only, no level. Mana is under the health bar at the top (2026-12-07).
+		return;
 	}
 	float Y = Canvas->SizeY - 132.0f;
 
@@ -5081,18 +5118,85 @@ void ADCCHUD::DrawHotbar(ADCCCharacterBase* Crawler)
 	UDCCSkillComponent* SkillComp = Crawler->Skills;
 	const FName ArmedSkill = Crawler->GetSelectedSkillId();
 
+	// Click, drag and drop (2026-12-07). Only while the cursor is out (Tab and the other menus): in play the mouse aims.
+	// A press is caught by the slot's hit box (NotifyHitBoxClick, "Hot|"); here it is finished on release. A click picks
+	// the slot (press 1-9 to move it), a drag onto another slot swaps the two, a drag up off the bar takes it off the belt.
+	float MouseX = 0.0f, MouseY = 0.0f;
+	const bool bMouse = PlayerOwner && PlayerOwner->bShowMouseCursor && PlayerOwner->GetMousePosition(MouseX, MouseY);
+	auto SlotUnder = [&](float MX, float MY) -> int32
+	{
+		for (int32 i = 0; i < SlotCount; ++i)
+		{
+			const float SX = StartX + i * (SlotW + Gap);
+			if (MX >= SX - Gap * 0.5f && MX <= SX + SlotW + Gap * 0.5f && MY >= Y - 6.0f && MY <= Y + SlotH + 6.0f)
+			{
+				return i;
+			}
+		}
+		return INDEX_NONE;
+	};
+	if (HotDragFrom >= 0)
+	{
+		const bool bHeld = FSlateApplication::IsInitialized() && FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
+		if (!bMouse || !Belt.IsValidIndex(HotDragFrom))
+		{
+			HotDragFrom = -1;
+		}
+		else if (bHeld)
+		{
+			bHotDragMoved |= FVector2D::Distance(FVector2D(MouseX, MouseY), HotDragStart) > 8.0f;
+		}
+		else
+		{
+			const FDCCBeltEntry& From = Belt[HotDragFrom];
+			const FString Key = ADCCCharacterBase::BeltPinKey(From);
+			const int32 To = SlotUnder(MouseX, MouseY);
+			if (!bHotDragMoved || To == HotDragFrom)
+			{
+				Crawler->PickForBelt(Key, From.Name);
+			}
+			else if (SkillComp && To != INDEX_NONE)
+			{
+				// Swap: what was there goes where the dragged one came from, sent first so the second does not undo it.
+				const FString Displaced = ADCCCharacterBase::BeltPinKey(Belt[To]);
+				if (!Displaced.IsEmpty() && Displaced != Key)
+				{
+					SkillComp->Server_SetBeltKey(Displaced, HotDragFrom + 1);
+				}
+				SkillComp->Server_SetBeltKey(Key, To + 1);
+			}
+			else if (SkillComp && MouseY < Y - 40.0f)
+			{
+				SkillComp->Server_SetBeltKey(Key, -1);
+				Crawler->ShowLocalNotice(FText::FromString(FString::Printf(TEXT("%s is off the belt. Put it back from Tab, INVENTORY."), *From.Name)));
+			}
+			HotDragFrom = -1;
+		}
+	}
+
 	for (int32 Index = 0; Index < SlotCount; ++Index)
 	{
 		const FDCCBeltEntry& E = Belt[Index];
 		const float SlotX = StartX + Index * (SlotW + Gap);
+		if (bMouse)
+		{
+			AddUiHitBox(FVector2D(SlotX, Y), FVector2D(SlotW, SlotH), FName(*FString::Printf(TEXT("Hot|%d"), Index)), true, 4);
+		}
+		const bool bLifted = HotDragFrom == Index && bHotDragMoved;
+		const bool bPicked = Crawler->IsPickingForBelt() && Crawler->GetBeltPickName() == E.Name;
 		const bool bArmed = E.Kind == EDCCBelt::Skill ? (!ArmedSkill.IsNone() && ArmedSkill == E.ItemId) : Crawler->IsBeltArmed(E);
 		const bool bReady = E.Cooldown <= 0.0f && E.Count != 0;
 
 		// Border: gold when armed, green when a switch is on, grey otherwise. Then the dark fill.
-		const FLinearColor Border = bArmed ? FLinearColor(0.85f, 0.70f, 0.20f, 0.95f)
+		const FLinearColor Border = bPicked || bLifted ? FLinearColor(0.45f, 0.85f, 1.0f, 1.0f)
+			: bArmed ? FLinearColor(0.85f, 0.70f, 0.20f, 0.95f)
 			: E.bOn ? FLinearColor(0.35f, 0.80f, 0.50f, 0.85f)
 			: FLinearColor(0.42f, 0.44f, 0.52f, 0.55f);
 		DrawRect(Border, SlotX - 2.0f, Y - 2.0f, SlotW + 4.0f, SlotH + 4.0f);
+		if (HotDragFrom >= 0 && bHotDragMoved && Index != HotDragFrom && SlotUnder(MouseX, MouseY) == Index)
+		{
+			DrawRect(FLinearColor(0.45f, 0.85f, 1.0f, 0.9f), SlotX - 4.0f, Y - 4.0f, SlotW + 8.0f, SlotH + 8.0f); // the drop target
+		}
 		DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.85f), SlotX, Y, SlotW, SlotH);
 
 		// A cooldown drains from the bottom up.
@@ -5180,6 +5284,33 @@ void ADCCHUD::DrawHotbar(ADCCCharacterBase* Crawler)
 				DrawTexture(Mouse, SlotX + SlotW - 22.0f, Y + SlotH - 27.0f, 18.0f, 24.0f, 0.0f, 0.0f, 1.0f, 1.0f, FLinearColor::White, BLEND_Translucent);
 			}
 		}
+	}
+
+	// What is being carried follows the mouse; and what a pick is waiting for is said over the bar.
+	FString Hint;
+	if (HotDragFrom >= 0 && bHotDragMoved && Belt.IsValidIndex(HotDragFrom))
+	{
+		const FString Name = Belt[HotDragFrom].Name;
+		float TW = 0.0f, TH = 0.0f;
+		GetTextSize(Name, TW, TH);
+		DrawRect(FLinearColor(0.45f, 0.85f, 1.0f, 0.95f), MouseX + 12.0f, MouseY - 2.0f, TW + 16.0f, TH + 8.0f);
+		DrawRect(FLinearColor(0.02f, 0.03f, 0.06f, 0.95f), MouseX + 14.0f, MouseY, TW + 12.0f, TH + 4.0f);
+		DrawText(Name, FLinearColor::White, MouseX + 20.0f, MouseY + 2.0f);
+		Hint = SlotUnder(MouseX, MouseY) != INDEX_NONE ? TEXT("Let go to swap") : MouseY < Y - 40.0f ? TEXT("Let go to take it off the belt") : FString();
+	}
+	else if (Crawler->IsPickingForBelt())
+	{
+		Hint = FString::Printf(TEXT("%s: press 1-9 to put it there"), *Crawler->GetBeltPickName());
+	}
+	else if (bMouse && bShowMenu)
+	{
+		Hint = TEXT("Click a slot, then a number to move it. Or drag it.");
+	}
+	if (!Hint.IsEmpty())
+	{
+		float HW = 0.0f, HH = 0.0f;
+		GetTextSize(Hint, HW, HH);
+		DrawText(Hint, Crawler->IsPickingForBelt() ? FLinearColor(0.55f, 0.9f, 1.0f) : DimColour, (Canvas->SizeX - HW) * 0.5f, Y - HH - 8.0f);
 	}
 }
 
@@ -6989,10 +7120,96 @@ namespace
 	{
 		switch (Style)
 		{
-		case EDCCSystemWindowStyle::Reward:  return FLinearColor(1.0f, 0.78f, 0.22f);
+		case EDCCSystemWindowStyle::Reward:
+		case EDCCSystemWindowStyle::Toast:   return FLinearColor(1.0f, 0.78f, 0.22f);
 		case EDCCSystemWindowStyle::Warning: return FLinearColor(1.0f, 0.28f, 0.25f);
 		default:                             return FLinearColor(0.30f, 0.86f, 1.0f);
 		}
+	}
+}
+
+// A small gold card above the belt with a flare as it lands (2026-12-07, Vaughn: the level-up window "in combat is
+// inconvenient ... a small flare and box on the bottom of the screen would be nicer"). No dimming, no key to close: it goes
+// after 8 s (UDCCOnboardingComponent::GetActiveWindow) and the game keeps every key meanwhile.
+void ADCCHUD::DrawLevelToast(const FDCCSystemWindowPayload& Window, float Age)
+{
+	if (!Canvas || !GEngine)
+	{
+		return;
+	}
+	constexpr float Life = 8.0f;
+	const float Alpha = FMath::Clamp(Age / 0.2f, 0.0f, 1.0f) * FMath::Clamp((Life - Age) / 0.6f, 0.0f, 1.0f);
+	if (Alpha <= 0.0f)
+	{
+		return;
+	}
+	const FLinearColor Gold(1.0f, 0.78f, 0.22f);
+	UFont* TitleFont = GEngine->GetMediumFont();
+	UFont* BodyFont = GEngine->GetSmallFont();
+	const float W = FMath::Min(520.0f, Canvas->SizeX - 60.0f);
+	constexpr float Pad = 12.0f;
+
+	// The body, wrapped; '|' starts a new line.
+	TArray<FString> Lines;
+	TArray<FString> Paragraphs;
+	Window.Body.ToString().ParseIntoArray(Paragraphs, TEXT("|"), true);
+	for (const FString& Paragraph : Paragraphs)
+	{
+		TArray<FString> Words;
+		Paragraph.TrimStartAndEnd().ParseIntoArray(Words, TEXT(" "), true);
+		FString Current;
+		for (const FString& Word : Words)
+		{
+			const FString Candidate = Current.IsEmpty() ? Word : Current + TEXT(" ") + Word;
+			float TW = 0.0f, TH = 0.0f;
+			GetTextSize(Candidate, TW, TH, BodyFont, 1.0f);
+			if (TW > W - Pad * 2.0f && !Current.IsEmpty())
+			{
+				Lines.Add(Current);
+				Current = Word;
+			}
+			else
+			{
+				Current = Candidate;
+			}
+		}
+		if (!Current.IsEmpty())
+		{
+			Lines.Add(Current);
+		}
+	}
+	constexpr float LineH = 16.0f;
+	const float H = Pad + 26.0f + Lines.Num() * LineH + Pad;
+	// Slides up a little as it arrives, and sits above the belt and its hint line.
+	const float Rise = (1.0f - FMath::InterpEaseOut(0.0f, 1.0f, FMath::Clamp(Age / 0.3f, 0.0f, 1.0f), 3.0f)) * 30.0f;
+	const float X = (Canvas->SizeX - W) * 0.5f;
+	const float Y = Canvas->SizeY - 120.0f - H + Rise;
+
+	// The flare: a gold burst that grows and fades over the first second and a half.
+	if (Age < 1.5f)
+	{
+		const float T = Age / 1.5f;
+		const float Grow = 6.0f + 60.0f * T;
+		DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, 0.35f * (1.0f - T)), X - Grow, Y - Grow * 0.5f, W + Grow * 2.0f, H + Grow);
+		for (int32 Ray = 0; Ray < 6; ++Ray)
+		{
+			const float RX = X + W * (Ray + 0.5f) / 6.0f;
+			DrawRect(FLinearColor(1.0f, 0.92f, 0.6f, 0.6f * (1.0f - T)), RX - 1.5f, Y - 14.0f - 40.0f * T, 3.0f, 14.0f + 40.0f * T);
+		}
+	}
+	for (int32 Ring = 3; Ring >= 1; --Ring)
+	{
+		DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, 0.12f * Alpha), X - Ring * 2.0f, Y - Ring * 2.0f, W + Ring * 4.0f, H + Ring * 4.0f);
+	}
+	DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, 0.9f * Alpha), X - 1.0f, Y - 1.0f, W + 2.0f, H + 2.0f);
+	DrawRect(FLinearColor(0.03f, 0.03f, 0.05f, 0.94f * Alpha), X, Y, W, H);
+	DrawRect(FLinearColor(Gold.R, Gold.G, Gold.B, Alpha), X, Y, 4.0f, H);
+
+	const FString Title = FString::Printf(TEXT("%s   %s"), *Window.Header.ToString(), *Window.Title.ToString().ToUpper());
+	DrawText(Title, FLinearColor(Gold.R, Gold.G, Gold.B, Alpha), X + Pad + 4.0f, Y + Pad - 2.0f, TitleFont, 1.0f);
+	for (int32 i = 0; i < Lines.Num(); ++i)
+	{
+		DrawText(Lines[i], FLinearColor(0.92f, 0.9f, 0.85f, Alpha), X + Pad + 4.0f, Y + Pad + 26.0f + i * LineH, BodyFont, 1.0f);
 	}
 }
 
@@ -7010,6 +7227,11 @@ void ADCCHUD::DrawSystemWindow(ADCCCharacterBase* Crawler)
 	// caps, and it unrolls instead of fading. Built from rects and text on
 	// Canvas for the same reason the rest of this HUD is (see the header).
 	const float Age = Onboarding->GetActiveWindowAge();
+	if (Window->Style == EDCCSystemWindowStyle::Toast)
+	{
+		DrawLevelToast(*Window, Age);
+		return;
+	}
 	const float Unroll = FMath::InterpEaseOut(0.0f, 1.0f, FMath::Clamp(Age / 0.28f, 0.0f, 1.0f), 3.0f);
 	const float TextAlpha = FMath::Clamp((Age - 0.2f) / 0.25f, 0.0f, 1.0f);
 	const FLinearColor Accent = SystemAccent(Window->Style);
