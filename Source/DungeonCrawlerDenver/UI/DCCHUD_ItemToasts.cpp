@@ -113,6 +113,10 @@ namespace DCCItemToast
 			Out.Add(FString::Printf(TEXT("1d%d %s damage"), Def.WeaponDamageDie,
 				*UEnum::GetDisplayValueAsText(Def.WeaponDamageType).ToString()));
 		}
+		if (Def.IgniteSeconds > 0.0f)
+		{
+			Out.Add(FString::Printf(TEXT("Sets what it hits on fire (%.0f s)"), Def.IgniteSeconds));
+		}
 
 		FString Bonuses;
 		const TPair<int32, const TCHAR*> Pairs[] = {

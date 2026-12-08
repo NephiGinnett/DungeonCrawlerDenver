@@ -7,7 +7,9 @@
 #include "Arcade/DCCArcadeGameModes.h"
 #include "Arcade/DCCWalletComponent.h"
 #include "Characters/DCCCharacterBase.h"
+#include "Equipment/DCCEquipmentComponent.h"
 #include "Items/DCCInventoryComponent.h"
+#include "Onboarding/DCCOnboardingComponent.h"
 #include "Stats/DCCStatsComponent.h"
 #include "Vehicles/DCCRover.h"
 #include "Misc/CommandLine.h"
@@ -145,7 +147,7 @@ namespace DCCArcade
 
 	FString SeriesQuestLine(FName GameId)
 	{
-		if (GameId == TEXT("Climb")) { return TEXT("Reach the summit. Prize: a fire axe."); }
+		if (GameId == TEXT("Climb")) { return TEXT("Reach the summit. Prize: a fire axe that is actually on fire."); }
 		if (GameId == TEXT("Haunt")) { return TEXT("Film the dark and bring the tape up. Prize: a nail gun."); }
 		if (GameId == TEXT("Audit")) { return TEXT("Land your hits before the clock runs out. Prize: the complaint folder."); }
 		if (GameId == TEXT("Gate")) { return TEXT("Clear the rooms and drop the Gatekeeper. Prize: a ceremonial sword."); }
@@ -379,7 +381,7 @@ namespace DCCArcade
 
 	const TCHAR* ClearPrizeLine(FName GameId)
 	{
-		if (GameId == TEXT("Climb")) { return TEXT("Prize: a fire axe."); }
+		if (GameId == TEXT("Climb")) { return TEXT("Prize: a fire axe, actually on fire."); }
 		if (GameId == TEXT("Haunt")) { return TEXT("Prize: a nail gun."); }
 		if (GameId == TEXT("Audit")) { return TEXT("Prize: the complaint folder."); }
 		if (GameId == TEXT("Gate")) { return TEXT("Prize: a ceremonial sword."); }
@@ -426,7 +428,8 @@ namespace DCCArcade
 		// mallet at stage 50, so it is not in this list.
 		FName PrizeId = NAME_None;
 		const TCHAR* PrizeName = nullptr;
-		if (GameId == TEXT("Climb")) { PrizeId = TEXT("FireAxe"); PrizeName = TEXT("Fire Axe"); }
+		// A fire axe that is actually on fire (2026-12-08, Zoe): its own row, so the Gate Warden's starter axe stays a plain axe.
+		if (GameId == TEXT("Climb")) { PrizeId = TEXT("SummitFireAxe"); PrizeName = TEXT("Fire Axe, Actually On Fire"); }
 		else if (GameId == TEXT("Haunt")) { PrizeId = TEXT("NailGunPro"); PrizeName = TEXT("Cordless Nail Gun"); }
 		else if (GameId == TEXT("Audit")) { PrizeId = TEXT("ComplaintFolderOverstuffed"); PrizeName = TEXT("Complaint Folder"); }
 		else if (GameId == TEXT("Gate")) { PrizeId = TEXT("WallSword"); PrizeName = TEXT("Ceremonial Sword"); }
@@ -437,6 +440,37 @@ namespace DCCArcade
 		if (!PrizeId.IsNone() && Crawler && Crawler->Inventory)
 		{
 			Crawler->Inventory->AddGearRecord(PrizeId);
+		}
+		// The prize gets its own gold window (2026-12-08, Zoe: "some kind of alert that lets you know you've won the axe").
+		// A Reward window does not stop you moving; it waits for E or a click, so it cannot be missed under the fireworks.
+		if (PrizeName && Crawler && Crawler->Onboarding)
+		{
+			TArray<FString> Lines;
+			FDCCEquipmentDef Def;
+			if (Crawler->Equipment && Crawler->Equipment->FindItem(PrizeId, Def))
+			{
+				FString Does;
+				if (Def.WeaponDamageDie > 0)
+				{
+					Does = FString::Printf(TEXT("1d%d %s damage"), Def.WeaponDamageDie, *UEnum::GetDisplayValueAsText(Def.WeaponDamageType).ToString());
+				}
+				if (Def.IgniteSeconds > 0.0f)
+				{
+					Does += FString::Printf(TEXT(", and whatever it hits burns for %.0f seconds"), Def.IgniteSeconds);
+				}
+				if (!Does.IsEmpty())
+				{
+					Lines.Add(Does + TEXT("."));
+				}
+			}
+			Lines.Add(TEXT("It is in your bag: Tab, then click it to equip."));
+			Lines.Add(FString::Printf(TEXT("+%d XP for the first clear."), Xp));
+			FDCCSystemWindowPayload Window;
+			Window.Header = FText::FromString(TEXT("PRIZE"));
+			Window.Title = FText::FromString(PrizeName);
+			Window.Body = FText::FromString(FString::Join(Lines, TEXT("|")));
+			Window.Style = EDCCSystemWindowStyle::Reward;
+			Crawler->Onboarding->ShowWindow(Window);
 		}
 		if (Crawler && Crawler->Wallet)
 		{

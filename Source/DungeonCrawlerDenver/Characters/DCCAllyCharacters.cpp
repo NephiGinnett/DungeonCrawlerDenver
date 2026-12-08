@@ -3,6 +3,12 @@
 #include "Characters/DCCCrawlerAnimSet.h"
 #include "Characters/DCCCreatureLook.h"
 #include "Arcade/DCCSummons.h"
+#include "Classes/DCCBasicClasses.h"
+#include "Equipment/DCCEquipmentComponent.h"
+#include "Session/DCCProfile.h"
+#include "Session/DCCStarterKits.h"
+#include "Skills/DCCSkillComponent.h"
+#include "Stats/DCCStatsComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -141,6 +147,53 @@ void ADCCSummonedAlly::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Out
 	DOREPLIFETIME(ADCCSummonedAlly, Tier);
 	DOREPLIFETIME(ADCCSummonedAlly, Variant);
 	DOREPLIFETIME(ADCCSummonedAlly, SummonerName);
+	DOREPLIFETIME(ADCCSummonedAlly, ClassIndex);
+}
+
+FString ADCCSummonedAlly::TakeOnFriendsClass()
+{
+	if (!HasAuthority() || Friend.IsNone())
+	{
+		return FString();
+	}
+	// The class is the starter kit, kept in the friend's profile. The host has a profile for everyone who has played on
+	// it, so a friend who has never joined this host has no class here yet and stays a plain crawler.
+	const int32 Kit = FMath::RoundToInt(DCCProfile::GetForKey(Friend.ToString(), TEXT("Dungeon"), TEXT("StarterKit"), 0.0f)) - 1;
+	if (!DCCStarterKits::All().IsValidIndex(Kit))
+	{
+		return FString();
+	}
+	ClassIndex = Kit;
+	const DCCStarterKits::FKit& Chosen = DCCStarterKits::All()[Kit];
+	if (Equipment)
+	{
+		for (const FName& Id : Chosen.Gear)
+		{
+			Equipment->Equip(Id);
+		}
+	}
+	if (Skills)
+	{
+		for (const FName& Id : Chosen.Skills)
+		{
+			Skills->GrantSkill(Id, 1);
+		}
+	}
+	DCCBasicClasses::ApplyLearned(this, false);
+	if (Stats)
+	{
+		Stats->RecalculateEnhancedScores();
+	}
+	FString Known;
+	if (Skills)
+	{
+		for (const FDCCKnownSkill& Skill : Skills->KnownSkills)
+		{
+			Known += Skill.SkillId.ToString() + TEXT(" ");
+		}
+	}
+	UE_LOG(LogTemp, Log, TEXT("[DCC Summons] %s's copy takes on %s: knows %s"), *Friend.ToString(), Chosen.Name, *Known);
+	return Chosen.Name;
 }
 
 void ADCCSummonedAlly::OnRep_Summon()

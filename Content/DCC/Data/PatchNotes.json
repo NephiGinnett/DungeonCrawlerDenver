@@ -2,6 +2,23 @@
 	"_readme": "Patch notes for the main menu's NOTES button. Newest first. A new entry's id lights the red dot until it is read. Edit with the game closed.",
 	"notes": [
 		{
+			"id": "2026-12-08a",
+			"title": "Helping each other up, and allies with classes",
+			"lines": [
+				"A summoned friend now has their friend's class: the class kit, its skills, its lessons for the ally's level, and its bonuses. The class shows under the ally's name. A friend who has never played on the host's game has no class there yet.",
+				"Less work for the host on the Mountain: the supply chests stop being checked a hundred times a second for every guest.",
+				"Helping a downed crawler up works when you are standing at their body. A body can slide down a slope after it falls, and the game used to measure from the spot where they fell, so E did nothing.",
+				"E finds a downed friend near you even when there is an enemy or a wall in your crosshair.",
+				"While you help someone up, a bar in the middle of your screen says ASSISTING. The person on the floor sees who is helping them, and everyone else sees it over the body.",
+				"Getting ready: after you arrive somewhere, a small line in the bottom-right corner shows what your game is still preparing (shaders, textures, things it loaded late last time). It goes away by itself.",
+				"Your game now remembers the effects it had to prepare mid-fight and prepares them at the next start instead, and loads what a game needed last time before you need it. The first night still hitches a little; later nights should hitch less.",
+				"The Resinator's hum is easier to hear on laptop speakers and headsets: most of it used to be too deep for them to play.",
+				"The Mountain's summit prize is now a fire axe that is actually on fire: it deals fire damage and sets whatever it hits burning for a few seconds. The ordinary fire axe is unchanged.",
+				"Climbing to the Mountain's summit now actually gives the prize the banner promises (it was only handed out in Fourteener), and a gold PRIZE window tells you what you won and how to equip it. Riding the cage up does not count.",
+				"The X (and NO) on the \"allies in range\" box closes it for real: the same click used to cast your spell again and bring the box straight back."
+			]
+		},
+		{
 			"id": "2026-12-07i",
 			"title": "Belt, mana and potions",
 			"lines": [

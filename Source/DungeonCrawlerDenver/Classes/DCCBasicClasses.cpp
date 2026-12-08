@@ -4,6 +4,7 @@
 #include "Arcade/DCCWalletComponent.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Characters/DCCEnemyCharacter.h"
+#include "Characters/DCCAllyCharacters.h"
 #include "Characters/DCCRivalLook.h"
 #include "Session/DCCStarterKits.h"
 #include "Skills/DCCSkillComponent.h"
@@ -121,6 +122,11 @@ namespace DCCBasicClasses
 		}
 		// A rival crawler has no profile; its class rides in its look code (2026-12-04, Zoe: "make sure the other crawlers
 		// also have classes"), so its perks and lessons work the same as ours.
+		// A summoned copy of a friend wears that friend's class (2026-12-08).
+		if (const ADCCSummonedAlly* Copy = Cast<ADCCSummonedAlly>(Crawler))
+		{
+			return All().IsValidIndex(Copy->ClassIndex) ? Copy->ClassIndex : INDEX_NONE;
+		}
 		if (const ADCCEnemyCharacter* Rival = Cast<ADCCEnemyCharacter>(Crawler))
 		{
 			if (Rival->RivalLookCode > 0)
@@ -182,7 +188,8 @@ namespace DCCBasicClasses
 	FString ApplyLearned(ADCCCharacterBase* Crawler, bool bTell)
 	{
 		const FClass* Class = Find(Crawler);
-		if (!Crawler || !Crawler->HasAuthority() || (!Crawler->IsPlayerControlled() && !Crawler->IsRivalCrawler()) || !Class || !Crawler->Skills || !Crawler->Stats)
+		if (!Crawler || !Crawler->HasAuthority() || (!Crawler->IsPlayerControlled() && !Crawler->IsRivalCrawler() && !Crawler->IsA<ADCCSummonedAlly>())
+			|| !Class || !Crawler->Skills || !Crawler->Stats)
 		{
 			return FString();
 		}

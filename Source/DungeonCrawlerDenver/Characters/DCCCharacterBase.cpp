@@ -91,6 +91,7 @@
 #include "Items/DCCLootBoxStation.h"
 #include "Dialogue/DCCVendorNPC.h"
 #include "NiagaraFunctionLibrary.h"
+#include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "Components/TextRenderComponent.h"
 #include "Animation/AnimSequenceBase.h"
@@ -270,6 +271,7 @@ void ADCCCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(ADCCCharacterBase, SlideAt);
 	DOREPLIFETIME(ADCCCharacterBase, bIsSprinting);
 	DOREPLIFETIME(ADCCCharacterBase, bIsBlocking);
+	DOREPLIFETIME(ADCCCharacterBase, bBurning);
 	DOREPLIFETIME(ADCCCharacterBase, bIsMounted);
 	DOREPLIFETIME(ADCCCharacterBase, bIsCasting);
 	DOREPLIFETIME(ADCCCharacterBase, bBefriended);
@@ -281,6 +283,8 @@ void ADCCCharacterBase::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& Ou
 	DOREPLIFETIME(ADCCCharacterBase, bAwaitingOtherCrawlers);
 	DOREPLIFETIME(ADCCCharacterBase, DeathSaveSuccesses);
 	DOREPLIFETIME(ADCCCharacterBase, DeathSaveFailures);
+	DOREPLIFETIME(ADCCCharacterBase, RescuedBy);
+	DOREPLIFETIME(ADCCCharacterBase, RescueEndsAt);
 	DOREPLIFETIME(ADCCCharacterBase, bHasLoot);
 	DOREPLIFETIME(ADCCCharacterBase, PendingLoot);
 	DOREPLIFETIME(ADCCCharacterBase, bHasDied);
@@ -983,7 +987,13 @@ void ADCCCharacterBase::Server_GiveToAlly_Implementation(ADCCCharacterBase* Ally
 	Inventory->Items.RemoveAt(BagIndex);
 	Inventory->OnInventoryChanged.Broadcast(Inventory);
 	MoveFromAllyBag(Ally, this, Was);
-	ShowLocalNotice(FText::Format(NSLOCTEXT("DCC", "GaveAlly", "{0} is wearing {1} now."), Ally->DisplayName, Def.DisplayName));
+	FString AllyName = Ally->DisplayName.ToString();
+	int32 LineEnd = INDEX_NONE;
+	if (AllyName.FindChar(TEXT('\n'), LineEnd))
+	{
+		AllyName.LeftInline(LineEnd); // the name, not the class line under it
+	}
+	ShowLocalNotice(FText::Format(NSLOCTEXT("DCC", "GaveAlly", "{0} is wearing {1} now."), FText::FromString(AllyName), Def.DisplayName));
 }
 
 void ADCCCharacterBase::Server_TakeFromAlly_Implementation(ADCCCharacterBase* Ally, uint8 Slot)
@@ -1348,6 +1358,12 @@ void ADCCCharacterBase::OnPrimaryPressed()
 	{
 		return; // the friendly-fire panel owns the mouse
 	}
+	// The HUD's buttons see a click before this does. Clicking X, NO or YES closed the panel first, then this same press
+	// cast the armed skill again and the panel came straight back (2026-12-08, Zoe: "the X still doesn't close the box").
+	if (FFAnsweredAt >= 0.0 && GetWorld() && GetWorld()->GetRealTimeSeconds() - FFAnsweredAt < 0.25)
+	{
+		return;
+	}
 
 	// Posing for a photo wins too - a stray click should not swing a weapon
 	// while the character is holding still smiling at their own phone.
@@ -1521,6 +1537,95 @@ bool ADCCCharacterBase::CanBlock() const
 	}
 	FDCCEquipmentDef Def;
 	return Equipment->FindItem(OffHand, Def) && Def.EvadeBonus > 0;
+}
+
+// ---- burning (2026-12-08, the summit's Fire Axe) -----------------------------------------------------------------------
+
+void ADCCCharacterBase::SetOnFire(float Seconds, int32 DamagePerTick, ADCCCharacterBase* Source)
+{
+	if (!HasAuthority() || Seconds <= 0.0f || !Stats || !IsAlive() || IsDowned()
+		|| Stats->GetResistanceLevel(EDCCDamageType::Fire) == EDCCResistanceLevel::Immune)
+	{
+		return; // nothing to burn, or nothing that burns (the molten Resinator, a lava skin)
+	}
+	BurnLeft = FMath::Max(BurnLeft, Seconds);
+	BurnDamage = FMath::Max(1, DamagePerTick);
+	BurnSource = Source;
+	if (!bBurning)
+	{
+		bBurning = true;
+		BurnTickIn = 0.5f;
+		UpdateBurnFx();
+		ForceNetUpdate();
+		ADCCGameState::Log(this, EDCCLogCategory::Combat, FText::Format(NSLOCTEXT("DCC", "LogSetOnFire", "{0} sets {1} on fire."),
+			FText::FromString(Source ? Source->GetName() : FString(TEXT("Something"))), FText::FromString(GetName())));
+	}
+}
+
+void ADCCCharacterBase::TickBurning(float DeltaSeconds)
+{
+	if (!bBurning || !HasAuthority())
+	{
+		return;
+	}
+	BurnLeft -= DeltaSeconds;
+	BurnTickIn -= DeltaSeconds;
+	if (BurnTickIn <= 0.0f && Stats && IsAlive() && !IsDowned())
+	{
+		BurnTickIn += 0.5f;
+		Stats->ApplyDamage(BurnDamage, EDCCDamageType::Fire);
+		// Whoever lit it gets the kill, as if the axe had landed it.
+		if (!Stats->IsAlive())
+		{
+			if (ADCCCharacterBase* Source = BurnSource.Get())
+			{
+				Source->AwardKillExperience(this);
+			}
+		}
+	}
+	if (BurnLeft <= 0.0f || !IsAlive() || IsDowned())
+	{
+		bBurning = false;
+		BurnLeft = 0.0f;
+		UpdateBurnFx();
+	}
+}
+
+void ADCCCharacterBase::OnRep_Burning()
+{
+	UpdateBurnFx();
+}
+
+void ADCCCharacterBase::UpdateBurnFx()
+{
+	if (GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+	if (bBurning && !BurnFx)
+	{
+		static TWeakObjectPtr<UNiagaraSystem> FireSystem;
+		if (!FireSystem.IsValid())
+		{
+			FireSystem = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/Legendary_Forge/Fx/Fire/NS_fire.NS_fire"));
+		}
+		if (FireSystem.IsValid() && GetRootComponent())
+		{
+			// The lava's flames, sized to the body: a golem burns bigger than a crawler.
+			const float Half = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f;
+			BurnFx = UNiagaraFunctionLibrary::SpawnSystemAttached(FireSystem.Get(), GetRootComponent(), NAME_None,
+				FVector(0.0f, 0.0f, -Half * 0.45f), FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, false);
+			if (BurnFx)
+			{
+				BurnFx->SetRelativeScale3D(FVector(FMath::Clamp(Half / 90.0f, 0.6f, 4.0f)));
+			}
+		}
+	}
+	else if (!bBurning && BurnFx)
+	{
+		BurnFx->DestroyComponent();
+		BurnFx = nullptr;
+	}
 }
 
 void ADCCCharacterBase::SetBlocking(bool bNew)
@@ -4088,11 +4193,12 @@ ADCCCharacterBase* ADCCCharacterBase::FindInteractionTargetUnderCursor() const
 	// four gates (nothing hit / not a character / hostile / out of range)
 	// refused the attempt, so a repro no longer needs a theory - just a log
 	// filtered on this tag.
-	if (!Target || Target == this)
+	// A friend on the floor needs no aim (2026-12-05). The sweep runs along the camera, so it passes over a body lying
+	// at your feet and hits whatever is behind it: in a two-copy test CJ stood over Zoe pressing E while she bled out.
+	// With nobody to talk to in the sights (nothing, a wall, an enemy, someone already dead), the nearest downed friend in
+	// reach is the target. Reach is to the body where it lies, not to the capsule it slid away from (2026-12-08).
+	auto NearestDownedFriend = [this, Hit]() -> ADCCCharacterBase*
 	{
-		// A friend on the floor needs no aim (2026-12-05). The sweep runs along the camera, so it passes over a body lying
-		// at your feet and hits whatever is behind it: in a two-copy test CJ stood over Zoe pressing E while she bled out.
-		// With nobody in the sights, the nearest downed friend in reach is the target.
 		ADCCCharacterBase* Nearest = nullptr;
 		float NearestDist = InteractionRange;
 		for (TActorIterator<ADCCCharacterBase> It(GetWorld()); It; ++It)
@@ -4100,7 +4206,7 @@ ADCCCharacterBase* ADCCCharacterBase::FindInteractionTargetUnderCursor() const
 			ADCCCharacterBase* Other = *It;
 			if (Other && Other != this && Other->IsDowned() && !Other->IsDead() && !Other->IsHostileTo(this))
 			{
-				const float D = FVector::Dist(GetActorLocation(), Other->GetActorLocation());
+				const float D = DistanceToBody(Other);
 				if (D <= NearestDist)
 				{
 					NearestDist = D;
@@ -4112,6 +4218,14 @@ ADCCCharacterBase* ADCCCharacterBase::FindInteractionTargetUnderCursor() const
 		{
 			UE_LOG(LogTemp, Log, TEXT("[DCC Talk] %s: sweep hit %s, taking the downed friend %s at %.0f instead."),
 				*GetActorNameOrLabel(), Hit ? *Hit->GetActorNameOrLabel() : TEXT("nothing"), *Nearest->GetActorNameOrLabel(), NearestDist);
+		}
+		return Nearest;
+	};
+
+	if (!Target || Target == this)
+	{
+		if (ADCCCharacterBase* Nearest = NearestDownedFriend())
+		{
 			return Nearest;
 		}
 		UE_LOG(LogTemp, Log, TEXT("[DCC Talk] %s: sweep hit %s - not a valid character."),
@@ -4129,6 +4243,10 @@ ADCCCharacterBase* ADCCCharacterBase::FindInteractionTargetUnderCursor() const
 
 	if (!bLivingFriend && !bDownedFriend)
 	{
+		if (ADCCCharacterBase* Nearest = NearestDownedFriend())
+		{
+			return Nearest;
+		}
 		UE_LOG(LogTemp, Log,
 			TEXT("[DCC Talk] %s: hit %s but refused - IsAlive=%d IsDowned=%d IsHostileTo=%d IsCrawler=%d (self IsCrawler=%d)."),
 			*GetActorNameOrLabel(), *Target->GetActorNameOrLabel(),
@@ -4136,7 +4254,7 @@ ADCCCharacterBase* ADCCCharacterBase::FindInteractionTargetUnderCursor() const
 		return nullptr;
 	}
 
-	const float Distance = FVector::Dist(GetActorLocation(), Target->GetActorLocation());
+	const float Distance = bDownedFriend ? DistanceToBody(Target) : FVector::Dist(GetActorLocation(), Target->GetActorLocation());
 	if (Distance > InteractionRange)
 	{
 		UE_LOG(LogTemp, Log, TEXT("[DCC Talk] %s: hit %s but too far - %.0f > InteractionRange %.0f."),
@@ -4524,7 +4642,10 @@ void ADCCCharacterBase::HandleInteractPressed()
 
 		// Walking away mid-sentence ends the conversation rather than silently
 		// firing an option at someone out of earshot.
-		if (FVector::Dist(GetActorLocation(), InteractionTarget->GetActorLocation()) > InteractionRange)
+		// Measured to the body for a downed friend: the ragdoll can lie metres from the capsule (2026-12-08). The extra
+		// metre is for the step or two a rescuer takes between opening the menu and pressing E again.
+		const float TalkDist = InteractionTarget->IsDowned() ? DistanceToBody(InteractionTarget) : FVector::Dist(GetActorLocation(), InteractionTarget->GetActorLocation());
+		if (TalkDist > InteractionRange + (InteractionTarget->IsDowned() ? 100.0f : 0.0f))
 		{
 			CloseInteraction();
 			return;
@@ -7158,8 +7279,14 @@ void ADCCCharacterBase::Server_PerformInteraction_Implementation(
 		return;
 	}
 
-	if (FVector::Dist(GetActorLocation(), Target->GetActorLocation()) > InteractionRange)
+	// A downed body is a ragdoll, simulated on each machine by itself: the guest's lies where the guest saw it slide, the
+	// host's somewhere near. So reach to a downed friend is measured to the nearer of the capsule and the host's body, with
+	// four metres to spare for the two ragdolls disagreeing (2026-12-08; it refused every press at 5-6 m before).
+	const float ServerReach = Target->IsDowned() ? InteractionRange + 400.0f : InteractionRange;
+	const float ServerDist = Target->IsDowned() ? DistanceToBody(Target) : FVector::Dist(GetActorLocation(), Target->GetActorLocation());
+	if (ServerDist > ServerReach)
 	{
+		UE_LOG(LogTemp, Log, TEXT("[DCC Talk] server: %s refused at %.0f > %.0f (%s)."), *GetActorNameOrLabel(), ServerDist, ServerReach, *Target->GetActorNameOrLabel());
 		return;
 	}
 
@@ -8317,6 +8444,15 @@ void ADCCCharacterBase::LandAttack(ADCCCharacterBase* Target, FDCCAttackResult R
 		// legible as well as the fact of it.
 		Target->ReactToHitFrom(GetActorLocation(), AttackDamageType);
 
+		// A burning weapon sets what it hits alight (2026-12-08, the summit's Fire Axe).
+		if (Equipment && TargetStats->IsAlive())
+		{
+			if (const float Ignite = Equipment->GetWeaponIgniteSeconds(); Ignite > 0.0f)
+			{
+				Target->SetOnFire(Ignite, 3, this);
+			}
+		}
+
 		// Local to whoever was hit. Cast rather than assumed, because most things
 		// taking damage in this game are AI and have no camera at all.
 		if (Target->HurtCameraShake)
@@ -9200,6 +9336,7 @@ void ADCCCharacterBase::AnswerFriendlyFire(bool bYes)
 		return;
 	}
 	bFFOpen = false;
+	FFAnsweredAt = GetWorld() ? GetWorld()->GetRealTimeSeconds() : -1.0;
 	TFunction<void()> Go = MoveTemp(FFProceed);
 	FFProceed = nullptr;
 	// "Don't ask again" holds whichever way you answered (2026-12-06, Zoe: ticking it and cancelling did nothing).
@@ -10674,6 +10811,7 @@ void ADCCCharacterBase::Tick(float DeltaSeconds)
 
 	Super::Tick(DeltaSeconds);
 
+	TickBurning(DeltaSeconds);
 	TickCrouchAndSlide();
 	TickSlide(DeltaSeconds);
 
@@ -11542,9 +11680,18 @@ void ADCCCharacterBase::BeginReviveChannel(ADCCCharacterBase* Target)
 	TWeakObjectPtr<ADCCCharacterBase> WeakTarget(Target);
 	TWeakObjectPtr<ADCCCharacterBase> WeakSelf(this);
 
+	// "Assisting..." on every screen (2026-12-08, Zoe): the downed crawler carries who is helping and when they finish.
+	const AGameStateBase* RescueGs = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	Target->RescuedBy = this;
+	Target->RescueEndsAt = (RescueGs ? RescueGs->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds()) + ReviveSeconds;
+
 	FTimerDelegate Finish;
 	Finish.BindLambda([WeakSelf, WeakTarget]()
 	{
+		if (WeakTarget.IsValid() && WeakTarget->RescuedBy == WeakSelf.Get())
+		{
+			WeakTarget->RescuedBy = nullptr;
+		}
 		// Both ends re-checked on completion: the rescuer may have died
 		// during the channel, and the target may have bled out or been
 		// picked up by somebody faster.
@@ -11576,6 +11723,7 @@ void ADCCCharacterBase::Revive(ADCCCharacterBase* Rescuer)
 	GetWorldTimerManager().ClearTimer(DeathSaveTimer);
 	DeathSaveSuccesses = 0;
 	DeathSaveFailures = 0;
+	RescuedBy = nullptr;
 
 	bIsDowned = false;
 	RestoreStandingBody();
@@ -11615,12 +11763,58 @@ void ADCCCharacterBase::ReviveQuietly(float HealthFraction)
 	GetWorldTimerManager().ClearTimer(ReviveTimer);
 	DeathSaveSuccesses = 0;
 	DeathSaveFailures = 0;
+	RescuedBy = nullptr;
 
 	bIsDowned = false;
 	RestoreStandingBody();
 	PlayCharacterSound(ReviveSound);
 
 	Stats->RaiseFromDown(FMath::Max(1, FMath::RoundToInt(Stats->MaxHitPoints * FMath::Clamp(HealthFraction, 0.0f, 1.0f))));
+}
+
+FVector ADCCCharacterBase::GetBodyLocation() const
+{
+	// A ragdoll's bounds follow the pose, wherever physics took it (the knocked marker already draws there).
+	const USkeletalMeshComponent* Body = GetMesh();
+	if (Body && Body->IsSimulatingPhysics())
+	{
+		return Body->Bounds.Origin;
+	}
+	return GetActorLocation();
+}
+
+float ADCCCharacterBase::DistanceToBody(const ADCCCharacterBase* Other) const
+{
+	if (!Other)
+	{
+		return BIG_NUMBER;
+	}
+	return FMath::Min(FVector::Dist(GetActorLocation(), Other->GetActorLocation()), FVector::Dist(GetActorLocation(), Other->GetBodyLocation()));
+}
+
+ADCCCharacterBase* ADCCCharacterBase::GetRescuer() const
+{
+	if (!bIsDowned || !RescuedBy || !IsValid(RescuedBy) || !RescuedBy->IsAlive())
+	{
+		return nullptr;
+	}
+	// A little past the end, then stale (the server clears it, but replication can be a moment behind).
+	const AGameStateBase* Gs = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	const float Now = Gs ? Gs->GetServerWorldTimeSeconds() : (GetWorld() ? GetWorld()->GetTimeSeconds() : 0.0f);
+	return Now <= RescueEndsAt + 0.5f ? RescuedBy.Get() : nullptr;
+}
+
+float ADCCCharacterBase::GetRescueFraction() const
+{
+	const ADCCCharacterBase* Rescuer = GetRescuer();
+	if (!Rescuer)
+	{
+		return 0.0f;
+	}
+	const AGameStateBase* Gs = GetWorld() ? GetWorld()->GetGameState() : nullptr;
+	const float Now = Gs ? Gs->GetServerWorldTimeSeconds() : GetWorld()->GetTimeSeconds();
+	const float Length = FMath::Max(0.1f, Rescuer->ReviveSeconds);
+	return FMath::Clamp(1.0f - (RescueEndsAt - Now) / Length, 0.0f, 1.0f);
 }
 
 float ADCCCharacterBase::GetTimeUntilNextDeathSave() const

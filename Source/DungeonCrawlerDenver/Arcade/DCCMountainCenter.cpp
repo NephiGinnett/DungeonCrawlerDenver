@@ -40,6 +40,7 @@
 #include "Engine/TextRenderActor.h"
 #include "Characters/DCCCharacterBase.h"
 #include "Characters/DCCEnemyCharacter_Resinator.h"
+#include "Components/CapsuleComponent.h"
 #include "Characters/DCCReactions.h"
 #include "Progression/DCCAchievementComponent.h"
 #include "Characters/DCCSynthAudio.h"
@@ -179,24 +180,28 @@ namespace DCCCenter
 		return Pcm;
 	}
 
-	/** The hum: two low tones beating against each other, an octave and a fifth over them, and a shudder. About 9.5 s. */
-	TArray<int16> HumPcm(int32 Rate)
+	/** The hum: two low tones beating against each other, an octave and a fifth over them, and a shudder. About 9.5 s.
+	 *  2026-12-08 (Zoe could not notice it): the beating pair is at 46 Hz, below what laptop speakers and most headsets play,
+	 *  and it set the loudness, so the parts you can hear were quiet. The pair is still there for a subwoofer; the octaves
+	 *  above it now carry the hum, and a growl at 184 Hz keeps it rough. */
+	TArray<int16> HumPcm(int32 Rate, float Warn = WarnSeconds, float Channel = ChannelSeconds)
 	{
-		const float Secs = WarnSeconds + ChannelSeconds;
+		const float Secs = Warn + Channel;
 		const int32 N = int32(Rate * Secs);
 		TArray<int16> Pcm;
 		Pcm.SetNumUninitialized(N);
 		for (int32 i = 0; i < N; ++i)
 		{
 			const float T = float(i) / Rate;
-			const float Swell = T < WarnSeconds ? FMath::Pow(T / WarnSeconds, 1.6f) * 0.7f : 0.78f + 0.22f * FMath::Sin(T * 2.4f);
+			const float Swell = T < Warn ? FMath::Pow(T / Warn, 1.6f) * 0.7f : 0.78f + 0.22f * FMath::Sin(T * 2.4f);
 			const float Fade = FMath::Clamp((Secs - T) / 0.7f, 0.0f, 1.0f);
 			const float Shudder = 0.72f + 0.28f * FMath::Sin(T * 2.0f * PI * 6.5f);
-			float V = 0.5f * FMath::Sin(2.0f * PI * 46.0f * T) + 0.5f * FMath::Sin(2.0f * PI * 48.6f * T);
-			V += 0.35f * FMath::Sin(2.0f * PI * 92.0f * T);
-			V += 0.22f * FMath::Sin(2.0f * PI * 138.0f * T + 1.7f * FMath::Sin(T * 7.0f));
-			V += 0.10f * FMath::Sin(2.0f * PI * 277.0f * T + 3.0f * FMath::Sin(T * 11.0f));
-			Pcm[i] = int16(FMath::Clamp(V * 0.5f * Swell * Fade * Shudder, -1.0f, 1.0f) * 30000.0f);
+			float V = 0.3f * FMath::Sin(2.0f * PI * 46.0f * T) + 0.3f * FMath::Sin(2.0f * PI * 48.6f * T);
+			V += 0.5f * FMath::Sin(2.0f * PI * 92.0f * T) + 0.2f * FMath::Sin(2.0f * PI * 97.2f * T); // the beat, an octave up
+			V += 0.45f * FMath::Sin(2.0f * PI * 138.0f * T + 1.7f * FMath::Sin(T * 7.0f));
+			V += 0.3f * FMath::Sin(2.0f * PI * 184.0f * T + 2.2f * FMath::Sin(T * 5.0f));
+			V += 0.2f * FMath::Sin(2.0f * PI * 277.0f * T + 3.0f * FMath::Sin(T * 11.0f));
+			Pcm[i] = int16(FMath::Clamp(V * 0.42f * Swell * Fade * Shudder, -1.0f, 1.0f) * 30000.0f);
 		}
 		return Pcm;
 	}
@@ -308,6 +313,19 @@ float ADCCArcadeClimb::CenterShimmerFor(const AActor* Viewer) const
 		return 0.3f * FMath::Clamp(Since / WarnSeconds, 0.0f, 1.0f);
 	}
 	return CenterPhase == 2 ? FMath::Clamp(CenterPower, 0.3f, 1.0f) : 0.0f;
+}
+
+float ADCCArcadeClimb::HumShimmerFor(const AActor* Viewer) const
+{
+	float Shimmer = CenterShimmerFor(Viewer);
+	// The hidden boss (2026-12-08): his hum had the damage and the bar and nothing else. His glow is 0..0.3 while it builds
+	// and 1 while it hums (Arcade/DCCMountainGrotto.cpp, TickGrottoHum).
+	const ADCCEnemyCharacter_RedGolem* Pilot = Cast<ADCCEnemyCharacter_RedGolem>(GrottoBoss.Get());
+	if (Pilot && GrottoResult == 1 && Pilot->IsAlive() && Pilot->ChannelGlow > 0.01f && InGrotto(Viewer))
+	{
+		Shimmer = FMath::Max(Shimmer, Pilot->ChannelGlow < 0.99f ? Pilot->ChannelGlow : 0.8f);
+	}
+	return Shimmer;
 }
 
 // ---- building ----------------------------------------------------------------------------------------------------------
@@ -1500,7 +1518,9 @@ void ADCCArcadeClimb::ClientTickCenter(float DeltaSeconds)
 		{
 			ADCCEnemyCharacter_RedGolem* G = *It;
 			TArray<TWeakObjectPtr<AActor>>& Ring = CenterRings.FindOrAdd(TWeakObjectPtr<AActor>(G));
-			const bool bShow = bCenterEngaged && CenterPhase >= 1 && G->IsAlive() && G->ChannelGlow > 0.05f && !G->bClassicBody; // not the grotto's
+			// The grotto's pilot gets one too while he hums (2026-12-08); the Center's fight never drives him.
+			const bool bPilot = G->bClassicBody && G == GrottoBoss.Get() && GrottoResult == 1;
+			const bool bShow = (bPilot || (!G->bClassicBody && bCenterEngaged && CenterPhase >= 1)) && G->IsAlive() && G->ChannelGlow > 0.05f;
 			if (Ring.Num() == 0 && bShow && WallMat && Cyl)
 			{
 				FActorSpawnParameters P;
@@ -1531,13 +1551,15 @@ void ADCCArcadeClimb::ClientTickCenter(float DeltaSeconds)
 				}
 				// 4 m tall, from just under the floor, centred on the golem wherever it is now.
 				const FVector At = G->GetActorLocation();
-				Wall->SetActorLocation(FVector(At.X, At.Y, C.Z + 180.0f));
+				const float FloorZ = bPilot ? At.Z - G->GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : C.Z; // his grotto is up the mountain
+				Wall->SetActorLocation(FVector(At.X, At.Y, FloorZ + 180.0f));
 				Wall->SetActorScale3D(FVector(G->HumRadius * 2.0f / 100.0f, G->HumRadius * 2.0f / 100.0f, 4.0f));
 				if (UMaterialInstanceDynamic* Mid = Cast<UMaterialInstanceDynamic>(Cast<AStaticMeshActor>(Wall)->GetStaticMeshComponent()->GetMaterial(0)))
 				{
 					Mid->SetScalarParameterValue(TEXT("Strength"), FMath::Clamp(G->ChannelGlow, 0.0f, 1.0f));
 					// The cavern's exposure is pinned dark, so any real glow blazes: keep it a faint red shimmer.
-					Mid->SetScalarParameterValue(TEXT("Glow"), 0.22f);
+					// His grotto is dark and not pinned, and at 0.22 his ring barely read (2026-12-08): brighter there.
+					Mid->SetScalarParameterValue(TEXT("Glow"), bPilot ? 0.9f : 0.22f);
 					Mid->SetVectorParameterValue(TEXT("Colour"), FLinearColor(1.0f, 0.07f, 0.04f));
 				}
 			}
@@ -1601,13 +1623,29 @@ void ADCCArcadeClimb::ClientTickCenter(float DeltaSeconds)
 	// The hum and the shake, for the machine whose player is down here.
 	APlayerController* PC = World->GetFirstPlayerController();
 	APawn* Pawn = PC && PC->IsLocalController() ? PC->GetPawn() : nullptr;
-	const float Shimmer = CenterShimmerFor(Pawn);
+	const float Shimmer = HumShimmerFor(Pawn);
 	if (CenterPhaseSerial != CenterSeenSerial)
 	{
 		CenterSeenSerial = CenterPhaseSerial;
 		if (bCenterEngaged && CenterPhase == 1 && Pawn && InArena(Pawn))
 		{
 			DCCSynth::PlayPcm(World, HumPcm(22050), 22050, nullptr, 1.0f, 1.0f);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Center] the hum plays here"));
+		}
+	}
+	// The hidden boss's hum, heard once each time it starts building (his is 2.5 s of warning and 6 s of hum: DCCGrotto).
+	if (const ADCCEnemyCharacter_RedGolem* Pilot = Cast<ADCCEnemyCharacter_RedGolem>(GrottoBoss.Get()))
+	{
+		const bool bBuilding = GrottoResult == 1 && Pilot->IsAlive() && Pilot->ChannelGlow > 0.01f;
+		if (!bBuilding)
+		{
+			bGrottoHumHeard = false;
+		}
+		else if (!bGrottoHumHeard && Pawn && InGrotto(Pawn))
+		{
+			bGrottoHumHeard = true;
+			DCCSynth::PlayPcm(World, HumPcm(22050, 2.5f, 6.0f), 22050, nullptr, 1.0f, 1.0f);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Grotto] the hum plays here"));
 		}
 	}
 	if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(Pawn))

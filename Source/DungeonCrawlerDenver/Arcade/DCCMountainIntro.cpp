@@ -36,8 +36,7 @@
 #include "Misc/Paths.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "ShaderPipelineCache.h"
-#include "ContentStreaming.h"
+#include "Session/DCCKeepLoaded.h"
 #if WITH_EDITOR
 #include "ShaderCompiler.h"
 #endif
@@ -403,11 +402,14 @@ void ADCCArcadeClimb::TickIntroClient(float DeltaSeconds)
 		{
 			IntroLocalLoadSince = Real;
 		}
-		IntroShadersLeft = int32(FShaderPipelineCache::NumPrecompilesRemaining());
+		// The bundled cache (none is shipped yet) and, the part that does the work today, the shaders the engine has started
+		// preparing for what is in the level (2026-12-08: the card used to read only the first, which is always 0).
+		// The learned assets (Session/DCCKeepLoaded) count as shaders here: the card has room for two numbers.
+		IntroShadersLeft = DCCKeepLoaded::ShadersLeft() + DCCKeepLoaded::AssetsLeft();
 #if WITH_EDITOR
 		IntroShadersLeft += GShaderCompilingManager ? GShaderCompilingManager->GetNumRemainingJobs() : 0;
 #endif
-		IntroTexturesLeft = int32(IStreamingManager::Get().GetRenderAssetStreamingManager().GetNumWantingResources());
+		IntroTexturesLeft = DCCKeepLoaded::TexturesLeft();
 		const double Waited = Real - IntroLocalLoadSince;
 		if ((Waited > 2.0 && IntroShadersLeft == 0 && IntroTexturesLeft == 0) || Waited > 22.0)
 		{

@@ -105,7 +105,8 @@ void ADCCHUD::DrawCenterFx()
 	}
 	ADCCArcadeClimb* Climb = FindClimbArena();
 	const APawn* Pawn = PlayerOwner->GetPawn();
-	if (!Climb || !Pawn || !Climb->CenterEngaged() || !Climb->InCenter(Pawn))
+	// The Center's fight, or the hidden boss's grotto (2026-12-08): HumShimmerFor is 0 anywhere else.
+	if (!Climb || !Pawn || !((Climb->CenterEngaged() && Climb->InCenter(Pawn)) || Climb->InGrotto(Pawn)))
 	{
 		return;
 	}
@@ -121,7 +122,7 @@ void ADCCHUD::DrawCenterFx()
 	};
 
 	// The shimmer: thin pale bands drifting down the whole screen and kinking sideways, over a flush of heat at the edges.
-	const float Shimmer = Climb->CenterShimmerFor(Pawn);
+	const float Shimmer = Climb->HumShimmerFor(Pawn);
 	if (Shimmer > 0.01f)
 	{
 		constexpr int32 Bands = 16;

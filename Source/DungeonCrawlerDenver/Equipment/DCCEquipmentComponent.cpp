@@ -554,6 +554,24 @@ EDCCDamageType UDCCEquipmentComponent::GetWeaponDamageType() const
 	return BestType;
 }
 
+float UDCCEquipmentComponent::GetWeaponIgniteSeconds() const
+{
+	// The same "best equipped" weapon GetWeaponDamageType picks, so the burn always comes from the axe doing the hitting.
+	int32 Best = 0;
+	float Seconds = 0.0f;
+	for (const FDCCEquippedItem& Entry : Equipped)
+	{
+		FDCCEquipmentDef Item;
+		const int32 Effective = FindItem(Entry.ItemId, Item) ? GetItemEffectiveDamageDie(Item) : 0;
+		if (Effective > Best)
+		{
+			Best = Effective;
+			Seconds = Item.IgniteSeconds;
+		}
+	}
+	return Seconds;
+}
+
 void UDCCEquipmentComponent::AccumulateDamageResistances(TArray<FDCCResistanceSource>& OutSources) const
 {
 	for (const FDCCEquippedItem& Entry : Equipped)
@@ -964,6 +982,26 @@ void UDCCEquipmentComponent::RebuildVisuals()
 				}
 
 				SlotLights.Add(Entry.Slot, LightComponent);
+			}
+		}
+
+		// A weapon that sets things alight burns itself (2026-12-08, the summit's Fire Axe): a small fire near the top of the
+		// mesh, the head of an axe held the way the bench grips it.
+		if (Item.IgniteSeconds > 0.0f && HeldMesh && HeldMesh->GetStaticMesh() && GetNetMode() != NM_DedicatedServer)
+		{
+			UNiagaraSystem* Fire = LoadObject<UNiagaraSystem>(nullptr, TEXT("/Game/ElderboomVillage/Particles/NS_Fire_Small_Simple.NS_Fire_Small_Simple"));
+			if (UNiagaraComponent* Flame = Fire ? NewObject<UNiagaraComponent>(GetOwner()) : nullptr)
+			{
+				const FBox Box = HeldMesh->GetStaticMesh()->GetBoundingBox();
+				Flame->SetAsset(Fire);
+				Flame->SetUsingAbsoluteRotation(true);
+				Flame->SetUsingAbsoluteScale(true);
+				Flame->RegisterComponent();
+				Flame->AttachToComponent(HeldMesh, FAttachmentTransformRules::KeepRelativeTransform);
+				Flame->SetRelativeLocation(FVector(Box.GetCenter().X, Box.GetCenter().Y, FMath::Lerp(Box.GetCenter().Z, Box.Max.Z, 0.75f)));
+				Flame->SetRelativeScale3D(FVector(0.15f));
+				Flame->Activate(true);
+				SlotExtras.Add(Flame);
 			}
 		}
 

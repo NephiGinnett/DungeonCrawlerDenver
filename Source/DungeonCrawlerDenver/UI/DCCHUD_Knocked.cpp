@@ -87,9 +87,25 @@ void ADCCHUD::DrawKnockedTeammates(ADCCCharacterBase* Crawler)
 			const float Lift = FMath::GetMappedRangeValueClamped(FVector2D(300.0f, 1500.0f), FVector2D(12.0f, 45.0f), FVector::Dist(CamLoc, B.Origin));
 			Mark = B.Origin + FVector(0.0f, 0.0f, B.BoxExtent.Z + Lift);
 		}
-		const float Metres = FVector::Dist(Crawler->GetActorLocation(), Down->GetActorLocation()) / 100.0f;
-		const bool bInReach = FVector::Dist(Crawler->GetActorLocation(), Down->GetActorLocation()) <= Crawler->InteractionRange + 60.0f;
+		// To the body, not the capsule it slid away from (2026-12-08), the same measure E uses.
+		const float Metres = Crawler->DistanceToBody(Down) / 100.0f;
+		const bool bInReach = Crawler->DistanceToBody(Down) <= Crawler->InteractionRange;
 		const FString Name = KnockName(Down);
+		const ADCCCharacterBase* Rescuer = Down->GetRescuer();
+
+		// Helping them up yourself: a bar in the middle of the screen, wherever the body is (2026-12-08, Zoe: "Assisting...").
+		if (Rescuer == Crawler)
+		{
+			const FString Assist = FString::Printf(TEXT("ASSISTING %s..."), *Name.ToUpper());
+			float AW = 0.0f, AH = 0.0f;
+			GetTextSize(Assist, AW, AH, Medium, 1.1f * S);
+			const float AY = H * 0.62f;
+			const float BarW = FMath::Max(280.0f * S, AW + 20.0f * S), BarH = 12.0f * S, BarY = AY + AH + 6.0f * S;
+			DrawRect(FLinearColor(0.02f, 0.03f, 0.03f, 0.75f), W * 0.5f - BarW * 0.5f - 10.0f * S, AY - 6.0f * S, BarW + 20.0f * S, AH + BarH + 22.0f * S);
+			Centered(Assist, KnockGreen, W * 0.5f, AY, Medium, 1.1f * S);
+			DrawRect(KnockDim, W * 0.5f - BarW * 0.5f, BarY, BarW, BarH);
+			DrawRect(KnockGreen, W * 0.5f - BarW * 0.5f, BarY, BarW * Down->GetRescueFraction(), BarH);
+		}
 
 		// In front of the camera and inside the screen with a margin: the full marker over the body.
 		const FVector Local = CamRot.UnrotateVector(Mark - CamLoc);   // X forward, Y right, Z up
@@ -123,7 +139,16 @@ void ADCCHUD::DrawKnockedTeammates(ADCCCharacterBase* Crawler)
 			}
 			Y += Pip + 5.0f * S;
 
-			if (bInReach && !Crawler->IsDowned())
+			if (Rescuer)
+			{
+				// Someone is on it: say who, with the same bar small under the body, instead of offering E.
+				const FString Line = Rescuer == Crawler ? FString(TEXT("ASSISTING...")) : FString::Printf(TEXT("%s IS HELPING"), *KnockName(Rescuer).ToUpper());
+				Y += Centered(Line, KnockGreen, At.X, Y, Medium, 0.85f * S) + 3.0f * S;
+				const float BarW = 90.0f * S, BarH = 6.0f * S;
+				DrawRect(KnockDim, At.X - BarW * 0.5f, Y, BarW, BarH);
+				DrawRect(KnockGreen, At.X - BarW * 0.5f, Y, BarW * Down->GetRescueFraction(), BarH);
+			}
+			else if (bInReach && !Crawler->IsDowned())
 			{
 				Centered(TEXT("E: HELP THEM UP"), KnockGreen, At.X, Y, Medium, 0.9f * S);
 			}

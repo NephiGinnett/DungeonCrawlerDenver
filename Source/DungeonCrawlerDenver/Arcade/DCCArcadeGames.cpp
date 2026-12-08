@@ -4899,6 +4899,27 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 			Best = Feet;
 		}
 
+		// The Mountain's summit pays its first-clear prize too (2026-12-08): the banner promised the fire axe there and
+		// nothing gave it. Climbing counts; riding the cage up does not, so anyone seen in the cage before the top is out.
+		if (bMountain && IsCageRider(Pawn) && !Summited.Contains(PlayerState))
+		{
+			RodeCageUp.Add(PlayerState);
+		}
+		if (bMountain && Height >= TopZ - 60.0f && !Summited.Contains(PlayerState) && !RodeCageUp.Contains(PlayerState))
+		{
+			Summited.Add(PlayerState);
+			DCCProfile::Add(PlayerState, TEXT("Climb"), TEXT("Summits"), 1.0f);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Climb] %s stands on the Mountain's summit"), *PlayerName(PlayerState));
+			if (ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(PlayerState->GetPawn()))
+			{
+				Crawler->ReactTo(DCCReactions::MomentWin, false);
+				if (Crawler->Wallet)
+				{
+					Crawler->Wallet->Tell(TEXT("SUMMIT!"));
+				}
+			}
+			DCCArcade::CompleteSeriesQuest(PlayerState, TEXT("Climb"), DCCArcade::SeriesQuestXp());
+		}
 		if (!bMountain && Height >= TopZ - 60.0f && !Summited.Contains(PlayerState))
 		{
 			Summited.Add(PlayerState);
@@ -5043,6 +5064,27 @@ void ADCCArcadeClimb::ServerTick(float DeltaSeconds)
 	if (!HazardLine.IsEmpty() && ServerTime() < HazardLineUntil)
 	{
 		StatusLines.Add(TEXT("!") + HazardLine); // "!" = an alert: it shows even after the status box steps aside
+	}
+	// Old Gus's quest, once asked (2026-12-08): who is still to talk round. The QUESTS page has the whole of it.
+	if (EvacStage == 1)
+	{
+		const TCHAR* Names[] = { TEXT("Dusty"), TEXT("Ma Ore"), TEXT("Gus"), TEXT("Bea") }; // EvacIndex order
+		TArray<FString> Left;
+		int32 Going = 0;
+		for (int32 i = 0; i < EvacCount; ++i)
+		{
+			if (EvacAgreed & (1 << i))
+			{
+				++Going;
+			}
+			else if (!(EvacLost & (1 << i)))
+			{
+				Left.Add(Names[i]);
+			}
+		}
+		StatusLines.Add(Left.IsEmpty()
+			? FString::Printf(TEXT("GET OUT OF DODGE: %d of %d leaving. Now get out alive."), Going, EvacCount)
+			: FString::Printf(TEXT("GET OUT OF DODGE: %d of %d leaving. Talk round: %s."), Going, EvacCount, *FString::Join(Left, TEXT(", "))));
 	}
 
 	if (!bMountain && (bEveryoneUp || Elapsed >= RoundSeconds))

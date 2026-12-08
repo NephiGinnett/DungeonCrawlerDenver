@@ -45,6 +45,9 @@ ADCCSupplyChest::ADCCSupplyChest()
 	PrimaryActorTick.TickInterval = 0.25f;
 	bReplicates = true;
 	bAlwaysRelevant = true;
+	// A chest changes when someone loots it, and that pushes it at once (ForceNetUpdate). The Mountain has over a hundred;
+	// at the default 100 checks a second each, for every guest, they were two thirds of the host's replication work (2026-12-08).
+	SetNetUpdateFrequency(1.0f);
 
 	Trigger = CreateDefaultSubobject<USphereComponent>(TEXT("Trigger"));
 	Trigger->InitSphereRadius(170.0f);
@@ -123,6 +126,7 @@ void ADCCSupplyChest::HandleOverlap(UPrimitiveComponent*, AActor* OtherActor, UP
 		return;
 	}
 	LootedBy.Add(PlayerState->GetPlayerName());
+	ForceNetUpdate(); // opened for this crawler now, not at the next once-a-second check
 	switch (Kind)
 	{
 	case EDCCChestKind::Outfitter:

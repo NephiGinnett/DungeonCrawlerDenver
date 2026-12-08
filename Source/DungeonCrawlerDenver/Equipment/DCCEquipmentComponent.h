@@ -103,6 +103,8 @@ public:
 	 *  mean nothing. */
 	UFUNCTION(BlueprintPure, Category = "Equipment")
 	EDCCDamageType GetWeaponDamageType() const;
+	/** The same weapon's IgniteSeconds (0 when it sets nothing alight). */
+	float GetWeaponIgniteSeconds() const;
 
 	/** Every equipped item granting a real resistance (Level != Normal), one
 	 *  entry per item - UDCCStatsComponent::RecalculateDamageResistances

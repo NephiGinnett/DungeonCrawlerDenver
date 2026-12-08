@@ -1175,6 +1175,22 @@ public:
 	void Revive(ADCCCharacterBase* Rescuer);
 
 	/**
+	 * Where the body actually lies. A downed crawler is a ragdoll, and on a slope it slides metres away from the capsule
+	 * (the actor's location), which stays where they fell (2026-12-08: E on Vaughn's body was refused twenty times as
+	 * "5-6 m away" while the rescuer stood on him). Standing, it is just the actor's location.
+	 */
+	FVector GetBodyLocation() const;
+
+	/** From here to Other, whichever of their capsule and their body is nearer. Use it for any reach check on a downed body. */
+	float DistanceToBody(const ADCCCharacterBase* Other) const;
+
+	/** Who is helping this downed crawler up right now, or null. Replicated, so every screen can show it. */
+	ADCCCharacterBase* GetRescuer() const;
+
+	/** 0..1 through the current rescue, 0 when nobody is helping. */
+	float GetRescueFraction() const;
+
+	/**
 	 * Server only. Stands a downed crawler back up with no rescuer, no log line and
 	 * no Favor. For the System doing it (the tale floor's narrator rewrite, the
 	 * stairs carrying a downed crawler down): the caller says what happened.
@@ -2681,7 +2697,25 @@ public:
 	/** Share of a normal blow a raised shield lets through, and what each block costs in stamina. */
 	float BlockDamageTaken = 0.25f;
 	float BlockStaminaCost = 12.0f;
+
+	/** On fire (2026-12-08, the Fire Axe): Fire damage every half second until it burns out. The server sets it; every
+	 *  machine draws the flames. */
+	UPROPERTY(ReplicatedUsing = OnRep_Burning)
+	bool bBurning = false;
+	UFUNCTION()
+	void OnRep_Burning();
+	bool IsBurning() const { return bBurning; }
+	/** Server: burn for Seconds (a fresh hit refreshes it, never shortens it). Anything immune to Fire does not catch. */
+	void SetOnFire(float Seconds, int32 DamagePerTick, ADCCCharacterBase* Source);
 protected:
+	float BurnLeft = 0.0f;
+	float BurnTickIn = 0.0f;
+	int32 BurnDamage = 0;
+	TWeakObjectPtr<ADCCCharacterBase> BurnSource;
+	UPROPERTY(Transient)
+	TObjectPtr<class UNiagaraComponent> BurnFx;
+	void TickBurning(float DeltaSeconds);
+	void UpdateBurnFx();
 
 	/**
 	 * The casting equivalent, and the reason it exists: ADCCEnemyCharacter plays
@@ -2917,6 +2951,7 @@ public:
 	bool bFFSkip = false;
 	FString FFNames;
 	double FFMuteUntil = 0.0;
+	double FFAnsweredAt = -1.0; // the click that answered the panel must not also cast (2026-12-08)
 	TFunction<void()> FFProceed;
 	static constexpr float FFMuteSeconds = 180.0f;
 
@@ -3028,6 +3063,13 @@ public:
 	FTimerHandle DeathSaveTimer;
 	FTimerHandle ReviveTimer;
 	FTimerHandle LootBoxRevealTimer;
+
+	/** On the DOWNED crawler: who is helping them up, and the server time they finish. Set in BeginReviveChannel. */
+	UPROPERTY(Replicated)
+	TObjectPtr<ADCCCharacterBase> RescuedBy;
+
+	UPROPERTY(Replicated)
+	float RescueEndsAt = 0.0f;
 
 	/** Sealed-box props standing in the reveal line, cleared away the moment
 	 *  LootBoxRevealTimer resolves - see ClaimAndOpenAllLootBoxes. */

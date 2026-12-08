@@ -6,6 +6,10 @@
 //   DCC.Scrap <amount> [delay]      give the local player scrap
 
 #include "Session/DCCCrashReport.h"
+#include "Engine/NetConnection.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Engine/NetDriver.h"
+#include "GameFramework/PlayerState.h"
 #include "Arcade/DCCBoombox.h"
 #include "Session/DCCOnline.h"
 #include "Session/DCCSession.h"
@@ -1624,6 +1628,159 @@ static FAutoConsoleCommandWithWorldAndArgs GDevAnimReport(TEXT("DCC.AnimReport")
 		}
 	}));
 
+// DCC.NetWatch [seconds] [classes 0/1]: (dev) on the host, log every guest's connection each <seconds> (default 5): bytes out per
+// second, the rate cap, ping, loss, and how often the connection was full (2026-12-08, Vaughn's rubber-banding). A full connection
+// matters most: the engine then drops unreliable RPCs to that guest, and the move acks and position fixes are unreliable RPCs. With
+// classes=1 it also lists what the guest is being sent: open actor channels by class, how many are moving, their update rate.
+namespace DCCNetWatch
+{
+	struct FSample { int32 Frames = 0; int32 Full = 0; };
+	static TMap<FString, FSample> Samples;
+	static FTSTicker::FDelegateHandle Handle;
+	static double NextReport = 0.0;
+	static float Interval = 5.0f;
+	static bool bClasses = false;
+
+	static UNetDriver* HostDriver()
+	{
+		if (!GEngine) { return nullptr; }
+		for (const FWorldContext& Ctx : GEngine->GetWorldContexts())
+		{
+			UWorld* W = Ctx.World();
+			if (W && (Ctx.WorldType == EWorldType::Game || Ctx.WorldType == EWorldType::PIE) && W->GetNetDriver() && W->GetNetDriver()->IsServer())
+			{
+				return W->GetNetDriver();
+			}
+		}
+		return nullptr;
+	}
+
+	static FString Who(UNetConnection* Conn)
+	{
+		if (Conn->PlayerController && Conn->PlayerController->PlayerState)
+		{
+			return Conn->PlayerController->PlayerState->GetPlayerName();
+		}
+		return Conn->LowLevelGetRemoteAddress();
+	}
+
+	static bool Tick(float)
+	{
+		UNetDriver* Driver = HostDriver();
+		if (!Driver) { return true; }
+		for (UNetConnection* Conn : Driver->ClientConnections)
+		{
+			if (!Conn) { continue; }
+			FSample& S = Samples.FindOrAdd(Who(Conn));
+			++S.Frames;
+			S.Full += Conn->IsNetReady() ? 0 : 1;
+		}
+		const double Now = FPlatformTime::Seconds();
+		if (Now < NextReport) { return true; }
+		NextReport = Now + Interval;
+		for (UNetConnection* Conn : Driver->ClientConnections)
+		{
+			if (!Conn) { continue; }
+			const FString Name = Who(Conn);
+			const FSample S = Samples.FindRef(Name);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Net] %s out %d B/s (cap %d) in %d B/s, ping %d ms, lost out %d in %d /s, full %d%% of frames, %d actor channels"),
+				*Name, Conn->OutBytesPerSecond, Conn->CurrentNetSpeed, Conn->InBytesPerSecond, FMath::RoundToInt(Conn->AvgLag * 1000.0f),
+				Conn->OutPacketsLost, Conn->InPacketsLost, S.Frames > 0 ? FMath::RoundToInt(100.0f * S.Full / S.Frames) : 0, Conn->ActorChannelsNum());
+			if (bClasses)
+			{
+				struct FRow { int32 Count = 0; int32 Moving = 0; float Rate = 0.0f; };
+				TMap<FString, FRow> Rows;
+				for (auto It = Conn->ActorChannelConstIterator(); It; ++It)
+				{
+					const AActor* A = It.Key().Get();
+					if (!A) { continue; }
+					FRow& R = Rows.FindOrAdd(A->GetClass()->GetName());
+					++R.Count;
+					const UPrimitiveComponent* Root = Cast<UPrimitiveComponent>(A->GetRootComponent());
+					R.Moving += (A->GetVelocity().SizeSquared() > 1.0f || (Root && Root->IsSimulatingPhysics())) ? 1 : 0;
+					R.Rate = FMath::Max(R.Rate, A->GetNetUpdateFrequency());
+				}
+				Rows.ValueSort([](const FRow& A, const FRow& B) { return A.Count * A.Rate > B.Count * B.Rate; });
+				int32 Shown = 0;
+				for (const TPair<FString, FRow>& R : Rows)
+				{
+					UE_LOG(LogTemp, Log, TEXT("[DCC Net]     %4d x %s (moving %d, %.0f Hz)"), R.Value.Count, *R.Key, R.Value.Moving, R.Value.Rate);
+					if (++Shown >= 25) { break; }
+				}
+			}
+		}
+		Samples.Reset();
+		return true;
+	}
+}
+
+static FAutoConsoleCommandWithWorldAndArgs GDevNetWatch(TEXT("DCC.NetWatch"), TEXT("DCC.NetWatch [seconds] [classes 0/1]: (dev) log each guest's connection on the host. 0 stops."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld*)
+	{
+		DCCNetWatch::Interval = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 5.0f;
+		DCCNetWatch::bClasses = Args.Num() > 1 && FCString::Atoi(*Args[1]) != 0;
+		if (DCCNetWatch::Handle.IsValid())
+		{
+			FTSTicker::RemoveTicker(DCCNetWatch::Handle);
+			DCCNetWatch::Handle.Reset();
+		}
+		if (DCCNetWatch::Interval > 0.0f)
+		{
+			DCCNetWatch::NextReport = FPlatformTime::Seconds() + DCCNetWatch::Interval;
+			DCCNetWatch::Samples.Reset();
+			DCCNetWatch::Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&DCCNetWatch::Tick));
+		}
+	}));
+
+// The hitch log, always on (2026-12-08). The host froze for 10 to 25 seconds at a time on 2026-12-07, each time with the Tab
+// menu open (the mouse free to click another window), and every guest froze with it, then snapped back. Any frame over a
+// second is logged with what the game window was doing just before it, so the next session's log says whether the game
+// stalls whenever it is behind another window or minimized, or for some other reason.
+namespace DCCHitchLog
+{
+	static double LastTick = 0.0;
+	static bool bWasMinimized = false;
+	static bool bWasInFront = true;
+
+	static bool Tick(float)
+	{
+		const double Now = FPlatformTime::Seconds();
+		const double Gap = LastTick > 0.0 ? Now - LastTick : 0.0;
+		LastTick = Now;
+		bool bMinimized = false, bInFront = true;
+		if (FSlateApplication::IsInitialized())
+		{
+			const TSharedPtr<SWindow> Window = GEngine && GEngine->GameViewport ? GEngine->GameViewport->GetWindow() : nullptr;
+			bMinimized = Window.IsValid() && Window->IsWindowMinimized();
+			bInFront = FSlateApplication::Get().GetActiveTopLevelWindow().IsValid();
+		}
+		if (Gap > 1.0)
+		{
+			const UNetDriver* Host = DCCNetWatch::HostDriver();
+			UE_LOG(LogTemp, Warning, TEXT("[DCC Hitch] a frame took %.1f s. Window before it: %s. Now: %s.%s"), Gap,
+				bWasMinimized ? TEXT("minimized") : bWasInFront ? TEXT("in front") : TEXT("behind another window"),
+				bMinimized ? TEXT("minimized") : bInFront ? TEXT("in front") : TEXT("behind another window"),
+				Host ? *FString::Printf(TEXT(" Hosting %d guest(s), who froze too."), Host->ClientConnections.Num()) : TEXT(""));
+		}
+		bWasMinimized = bMinimized;
+		bWasInFront = bInFront;
+		return true;
+	}
+
+	static FDelayedAutoRegisterHelper GStart(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+	{
+		if (!IsRunningCommandlet() && !IsRunningDedicatedServer())
+		{
+			FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&Tick));
+			// And the guests' connections every 30 s while hosting (silent with nobody connected), so a laggy night's log
+			// carries each guest's ping and how often their connection was full. DCC.NetWatch changes the rate.
+			DCCNetWatch::Interval = 30.0f;
+			DCCNetWatch::NextReport = FPlatformTime::Seconds() + DCCNetWatch::Interval;
+			DCCNetWatch::Handle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateStatic(&DCCNetWatch::Tick));
+		}
+	});
+}
+
 // DCC.Later <seconds> <command ...>: (dev, tests) run any console command after a delay, e.g. "DCC.Later 20 DCC.CenterExposure -1".
 static FAutoConsoleCommandWithWorldAndArgs GDevLater(TEXT("DCC.Later"), TEXT("DCC.Later <seconds> <command ...>: run a console command later."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
@@ -1700,6 +1857,45 @@ static FAutoConsoleCommandWithWorldAndArgs GDevEquip(TEXT("DCC.Equip"), TEXT("DC
 		});
 	}));
 
+// DCC.Burn (2026-12-08): the nearest enemy catches fire, as the summit's Fire Axe sets it; logs its health before and after.
+static FAutoConsoleCommandWithWorldAndArgs GDevBurn(TEXT("DCC.Burn"), TEXT("DCC.Burn <seconds> [delay]: (dev) set the nearest enemy on fire."),
+	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
+	{
+		const float Seconds = Args.Num() > 0 ? FCString::Atof(*Args[0]) : 4.0f;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Seconds](UWorld* W)
+		{
+			ADCCCharacterBase* Me = LocalCrawler(W);
+			ADCCEnemyCharacter* Target = nullptr;
+			float Best = 3000.0f;
+			for (TActorIterator<ADCCEnemyCharacter> It(W); Me && It; ++It)
+			{
+				const float D = FVector::Dist(It->GetActorLocation(), Me->GetActorLocation());
+				if (It->IsAlive() && D < Best)
+				{
+					Best = D;
+					Target = *It;
+				}
+			}
+			if (!Target || !Target->Stats)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[DCC Dev] Burn: nothing alive within 30 m"));
+				return;
+			}
+			const int32 Before = Target->Stats->CurrentHitPoints;
+			Target->SetOnFire(Seconds, 3, Me);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Dev] Burn: %s at %d hp, burning=%d"), *Target->GetName(), Before, Target->IsBurning() ? 1 : 0);
+			TWeakObjectPtr<ADCCEnemyCharacter> Weak(Target);
+			After(W, Seconds + 0.6f, [Weak, Before](UWorld*)
+			{
+				if (ADCCEnemyCharacter* T = Weak.Get(); T && T->Stats)
+				{
+					UE_LOG(LogTemp, Log, TEXT("[DCC Dev] Burn: %s now %d hp (took %d), burning=%d"), *T->GetName(), T->Stats->CurrentHitPoints,
+						Before - T->Stats->CurrentHitPoints, T->IsBurning() ? 1 : 0);
+				}
+			});
+		});
+	}));
+
 // DCC.Power / DCC.Block (2026-12-06): a full power attack, and the shield raised for a while, for test runs.
 static FAutoConsoleCommandWithWorldAndArgs GDevPower(TEXT("DCC.Power"), TEXT("DCC.Power [delay]: (dev) a fully charged power attack."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
@@ -1768,15 +1964,22 @@ static FAutoConsoleCommandWithWorldAndArgs GDevMountain(TEXT("DCC.Mountain"), TE
 					Arena->GrottoBoss->Stats->ApplyDamage(Arena->GrottoBoss->Stats->CurrentHitPoints + 1000);
 				}
 			}
+			else if (What == TEXT("grotto") && C)
+			{
+				// The hidden boss's tunnel, at the chamber's door, facing him (2026-12-08, to watch his hum). Just past the 7 m that
+				// wakes him, and outside his 13 m ring. Local to the arena, from DCCGrotto: mouth x -17000, tunnel 1400, y 1800.
+				C->TeleportTo(Arena->GetActorLocation() + FVector(-18250.0f, 1800.0f, 120.0f), FRotator(0.0f, 180.0f, 0.0f), false, true);
+				PC->SetControlRotation(FRotator(-8.0f, 180.0f, 0.0f));
+			}
 			else if (What == TEXT("skip"))
 			{
 				Arena->DebugSkipEruption(Value);
 			}
 			else if (What == TEXT("summit") && C)
 			{
-				// On the elevator car at the shaft's mouth.
+				// On the elevator car at the shaft's mouth; a value moves you that far east, off the car onto the summit rock.
 				C->ForceReleaseClimb();
-				C->TeleportTo(Arena->GetActorLocation() + FVector(0, 0, Arena->DebugTopZ() + 120.0f), C->GetActorRotation(), false, true);
+				C->TeleportTo(Arena->GetActorLocation() + FVector(Value, 0, Arena->DebugTopZ() + 120.0f), C->GetActorRotation(), false, true);
 			}
 			else if (What == TEXT("summitall"))
 			{

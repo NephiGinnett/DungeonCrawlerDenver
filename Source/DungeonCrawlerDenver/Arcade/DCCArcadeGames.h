@@ -413,6 +413,8 @@ public:
 	void DebugCenterBrief(class ADCCCharacterBase* Who);
 	/** How hard the hum shakes this viewer's screen, 0..1. Every machine. */
 	float CenterShimmerFor(const AActor* Viewer) const;
+	/** The same, for any Resinator hum this viewer is near: the Center's, or the hidden boss's in his grotto. */
+	float HumShimmerFor(const AActor* Viewer) const;
 	/** Is this viewer down in the Center. */
 	bool InCenter(const AActor* Who) const;
 	/** In the fight itself: down in the Center and past the threshold, not up the hall (the lobby) behind it. */
@@ -859,6 +861,7 @@ private:
 	TMap<TWeakObjectPtr<AActor>, TArray<TWeakObjectPtr<AActor>>> CenterRings;
 	int32 CenterSeenSerial = -1;
 	bool bCenterPpOn = false;
+	bool bGrottoHumHeard = false; // this machine has played the hidden boss's current hum
 	void BuildCenter();
 	void StartCenter();
 	void TickCenter(float DeltaSeconds);
@@ -1010,6 +1013,7 @@ private:
 	TMap<TWeakObjectPtr<APlayerState>, float> BelayCredit;
 	TMap<TWeakObjectPtr<APlayerState>, FVector> Checkpoints;
 	TSet<TWeakObjectPtr<APlayerState>> Summited;
+	TSet<TWeakObjectPtr<APlayerState>> RodeCageUp; // the Mountain: seen in the cage before the summit, so the summit prize is not theirs
 	TSet<TWeakObjectPtr<APlayerState>> ReachedHighCamp;
 	TSet<uint64> RockHits;
 	TMap<FIntVector, float> CampProgress;

@@ -133,6 +133,15 @@ public:
 	/** Who summoned it (their player name), so each player's HUD can count their own allies. */
 	UPROPERTY(Replicated)
 	FString SummonerName;
+	/** The friend's class (2026-12-08, Zoe: "allies should take on the same class as the players they represent"): their
+	 *  starter kit's index, read from their profile on the host. INDEX_NONE when they have not picked one, or the host has
+	 *  never seen them. DCCBasicClasses::IndexOf reads it, so the class's percent bonuses count for the copy too. */
+	UPROPERTY(Replicated)
+	int32 ClassIndex = INDEX_NONE;
+
+	/** Server: take on the friend's class the way a crawler who picked that kit would: its gear, its skills, and its
+	 *  lessons up to this copy's level. Returns the class's name, or empty if the friend has none yet. */
+	FString TakeOnFriendsClass();
 
 private:
 	UFUNCTION()

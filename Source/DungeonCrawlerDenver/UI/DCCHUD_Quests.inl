@@ -70,6 +70,28 @@ float ADCCHUD::DrawQuests(float X, float Y, ADCCCharacterBase* Crawler)
 		}
 	}
 
+	// ---- Old Gus's quest, once someone has asked him (2026-12-08, Zoe: "I'd like if the quest did actually show up after
+	// talking to ol gus, that way players know they should talk the rest into leaving") ----
+	if (const ADCCArcadeClimb* Mountain = Cast<ADCCArcadeClimb>(Arena); Mountain && Mountain->EvacStage == 1)
+	{
+		Heading(TEXT("OLD GUS'S QUEST: GET OUT OF DODGE"));
+		// In ADCCArcadeClimb::EvacIndex order (Arcade/DCCMountainMeadow.cpp).
+		const TCHAR* Names[] = { TEXT("Sheriff Dusty"), TEXT("Ma Ore"), TEXT("Old Gus"), TEXT("Banjo Bea") };
+		for (int32 i = 0; i < ADCCArcadeClimb::EvacCount; ++i)
+		{
+			const bool bLost = (Mountain->EvacLost & (1 << i)) != 0;
+			const bool bAgreed = (Mountain->EvacAgreed & (1 << i)) != 0;
+			DrawText(FString::Printf(TEXT(" %s"), Names[i]), bLost ? DimColour : bAgreed ? Done : BodyColour, X, Y);
+			const FString Tag = bLost ? FString(TEXT("caught by the lava")) : bAgreed ? FString(TEXT("leaving")) : FString(TEXT("talk them round"));
+			float TW = 0.0f, TH = 0.0f;
+			GetTextSize(Tag, TW, TH);
+			DrawText(Tag, bLost ? FLinearColor(1.0f, 0.4f, 0.3f) : bAgreed ? Done : Gold, X + W - TW, Y);
+			Y += LineHeight;
+		}
+		Y = Wrapped(this, TEXT("Talk to each of them in Fort Tiner (E, then the persuade row; Charisma). Someone who turns you down will still hear a friend out. "
+			"Then get out alive yourselves: 600 gold each, paid when the floor ends, to everyone still standing."), DimColour, X + 14.0f, Y, W - 14.0f, LineHeight);
+	}
+
 	// ---- Hiss's quest: Fame ----
 	if (Wallet)
 	{

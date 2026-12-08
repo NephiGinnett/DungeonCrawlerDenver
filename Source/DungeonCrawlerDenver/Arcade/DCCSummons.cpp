@@ -260,7 +260,10 @@ namespace DCCSummons
 			Ally->Onboarding->CrawlerId = Summon.Friend;
 			Ally->Onboarding->ApplyCrawlerLook();
 		}
-		Ally->DisplayName = FText::FromString(FString::Printf(TEXT("%s%s%s"), VariantName(Summon.Variant), Summon.Variant ? TEXT(" ") : TEXT(""), *Summon.Friend.ToString()));
+		// Their friend's class, kit and all (2026-12-08), before the pull's own weapon and armour, so a rare pull's gear wins.
+		const FString ClassName = Ally->TakeOnFriendsClass();
+		Ally->DisplayName = FText::FromString(FString::Printf(TEXT("%s%s%s%s%s"), VariantName(Summon.Variant), Summon.Variant ? TEXT(" ") : TEXT(""),
+			*Summon.Friend.ToString(), ClassName.IsEmpty() ? TEXT("") : TEXT("\n"), *ClassName.ToUpper()));
 		if (!Summon.Weapon.IsNone() && Ally->Equipment)
 		{
 			Ally->Equipment->Equip(Summon.Weapon);

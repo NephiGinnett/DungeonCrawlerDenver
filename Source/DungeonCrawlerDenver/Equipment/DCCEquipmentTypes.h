@@ -131,6 +131,11 @@ struct FDCCEquipmentDef : public FTableRowBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Combat")
 	EDCCDamageType WeaponDamageType = EDCCDamageType::Physical;
 
+	/** Seconds a hit from this weapon sets the target burning (2026-12-08, the Fire Axe); 0 never. Fire damage every
+	 *  half second while it lasts, through the target's own resistance; anything immune to Fire never catches. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Combat", meta = (ClampMin = "0"))
+	float IgniteSeconds = 0.0f;
+
 	/** Flat addition to Evade, DCC's name for the value an attack must beat. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Equipment|Combat")
 	int32 EvadeBonus = 0;

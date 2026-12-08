@@ -27,6 +27,7 @@ public class DungeonCrawlerDenver : ModuleRules
 			"Slate",
 			"SlateCore",
 			"RenderCore", // GWhiteTexture for the HUD's solid triangles (2026-11-14)
+			"RHI", // PipelineStateCache: the loading card waits for shader precompiles (2026-12-08)
 			"NetCore",
 			// Skill cast and impact effects. Niagara is enabled by default in UE5,
 			// and every VFX in the installed Fab packs is an NS_ Niagara system, so

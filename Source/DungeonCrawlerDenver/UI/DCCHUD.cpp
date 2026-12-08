@@ -3,6 +3,7 @@
 #include "Arcade/DCCFeatureVote.h"
 #include "Arcade/DCCMovie.h"
 #include "Session/DCCSaveSystem.h"
+#include "Session/DCCKeepLoaded.h"
 #include "Arcade/DCCCrafting.h"
 #include "Session/DCCProfile.h"
 #include "Characters/DCCCrawlerDossier.h"
@@ -1166,6 +1167,18 @@ void ADCCHUD::DrawHUDContents()
 	if (DrawMountainIntro())
 	{
 		return; // Hiss has the screen
+	}
+
+	// Getting ready (2026-12-08, Zoe: "just a small line in one of the free corners that shows it's still loading"): what
+	// this machine is still preparing after arriving somewhere. Session/DCCKeepLoaded hides it once caught up.
+	if (const FString Ready = DCCKeepLoaded::ReadyLine(GetWorld()); !Ready.IsEmpty() && GEngine)
+	{
+		FUiScaleScope Scale(this);
+		UFont* Small = GEngine->GetSmallFont();
+		float TW = 0.0f, TH = 0.0f;
+		GetTextSize(Ready + TEXT("..."), TW, TH, Small, 1.0f);
+		const FString Dots = FString::ChrN(1 + int32(GetWorld()->GetRealTimeSeconds() * 2.0) % 3, TEXT('.'));
+		DrawText(Ready + Dots, FLinearColor(0.72f, 0.7f, 0.66f, 0.8f), Canvas->SizeX - TW - 24.0f, Canvas->SizeY - TH - 12.0f, Small, 1.0f);
 	}
 
 	// A true takeover, unlike the death screen - nothing plays on underneath
@@ -4310,6 +4323,26 @@ void ADCCHUD::DrawDownedScreen(ADCCCharacterBase* Crawler)
 	DrawText(Bleed, FLinearColor(1.0f, 0.92f, 0.88f), BleedX + 14.0f, BleedY + 6.0f, GEngine->GetMediumFont(), 1.1f);
 	AddUiHitBox(FVector2D(BleedX, BleedY), FVector2D(BleedW + 28.0f, BleedH + 12.0f),
 		TEXT("Bleed|Go"), true, 3);
+
+	// Somebody is already helping (2026-12-08, Zoe): say who, with a bar filling to the moment you stand.
+	if (const ADCCCharacterBase* Rescuer = Crawler ? Crawler->GetRescuer() : nullptr)
+	{
+		FString Who = Rescuer->DisplayName.IsEmpty() ? Rescuer->GetActorNameOrLabel() : Rescuer->DisplayName.ToString();
+		int32 Cut = INDEX_NONE;
+		if (Who.FindChar(TEXT('\n'), Cut) && Cut > 0)
+		{
+			Who = Who.Left(Cut);
+		}
+		const FString Helping = FString::Printf(TEXT("%s is helping you up..."), *Who);
+		float HelpW = 0.0f, HelpH = 0.0f;
+		GetTextSize(Helping, HelpW, HelpH, GEngine->GetMediumFont(), 1.2f);
+		const float HelpY = BleedY + BleedH + 22.0f;
+		DrawText(Helping, FLinearColor(0.45f, 1.0f, 0.55f), CentreX - HelpW * 0.5f, HelpY, GEngine->GetMediumFont(), 1.2f);
+		const float BarW = FMath::Max(260.0f, HelpW), BarH = 10.0f, BarY = HelpY + HelpH + 8.0f;
+		DrawRect(FLinearColor(0.05f, 0.05f, 0.06f, 0.85f), CentreX - BarW * 0.5f - 2.0f, BarY - 2.0f, BarW + 4.0f, BarH + 4.0f);
+		DrawRect(FLinearColor(0.45f, 1.0f, 0.55f), CentreX - BarW * 0.5f, BarY, BarW * Crawler->GetRescueFraction(), BarH);
+		return;
+	}
 
 	const FString Footer = TEXT("Or wait. Any crawler may reach you and press E.");
 	float FootW = 0.0f, FootH = 0.0f;

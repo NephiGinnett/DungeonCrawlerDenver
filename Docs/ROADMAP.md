@@ -2990,3 +2990,37 @@ Built, tested and pushed in build 2026-12-07.1053 but not logged at the time; th
   - None of this batch has been played yet.
 - **Lesson:** never edit a header while a package build compiles; a .cpp edit lands only if made before that target's
   compiler reads it (check the obj timestamps under `Intermediate/Build/Win64/x64/UnrealGame/Development/`).
+
+### 2026-12-08: guest lag, allies with classes, getting ready, the hums, Gus's quest on the page
+Built (Development Editor, editor closed, no numbered DLLs) and tested in `-game` runs as TestBot; not committed, not packaged.
+- **Revive fix + ASSISTING bar** (`DCCCharacterBase`, `DCCHUD_Knocked`): measures from the body, not where it fell.
+- **Allies take their friend's class** (`ADCCSummonedAlly::TakeOnFriendsClass`, replicated `ClassIndex`): the friend's
+  `Dungeon.StarterKit` on the host's profiles; kit gear, skills and lessons; the class under the name.
+- **Guest lag:** steady play is 1-7 KB/s per guest in every game; the rubber-banding is arrival bursts and host freezes.
+  Every host freeze last night happened with the Tab menu open (mouse free). Now always logged: `[DCC Hitch]` (frames over
+  1 s, with the window state) and a `[DCC Net]` summary per guest every 30 s (`DCC.NetWatch` for more). Supply chests 1 Hz.
+- **Getting ready** (`Session/DCCKeepLoaded`): every asset sync-loaded mid-play is kept for the level and written to
+  `Saved/Preload/<map>_<arena>.txt` (at level end and every minute); the next arrival loads that list in the background.
+  A corner line (bottom right) shows shaders / textures / assets still preparing, hidden once caught up or after 45 s.
+  `r.ShaderPipelineCache.SaveUserCache=1` (Shipping's default) so each machine precompiles last night's PSOs at start;
+  **not checkable in the editor**, look for `Saved/DungeonCrawlerDenver_PCD3D_SM6.upipelinecache` after a packaged run.
+  A bundled cache would need `NeedsShaderStableKeys` in the cook and a recorded run expanded; not done.
+- **The hums:** the Center's was intact (sound, red rings, fringe, damage); its tone was mostly at 46 Hz, below laptop
+  speakers, so the octaves above now carry it. The hidden boss's hum had only damage and the bar: it now has the sound,
+  the screen shimmer and a brighter ripple ring (`HumShimmerFor`). Dev: `DCC.Mountain grotto` stands you at his door.
+- **Gus's quest shows once asked:** a QUESTS page section (who is leaving, who is left, the lava's victims) and an
+  objectives line. It pays at the floor's end (after the stairs, or the eruption running out) to everyone standing.
+- **The summit's Fire Axe is real** (`SummitFireAxe`, its own row, `Tools/patch_summit_axe.py`): Fire damage, and
+  `FDCCEquipmentDef::IgniteSeconds` (4) sets what it hits burning (`ADCCCharacterBase::SetOnFire`, replicated `bBurning`,
+  3 a half-second, refreshes rather than stacks, flames on the body). The blade carries a small flame and an orange light.
+  Given at the summit itself, the first time each profile reaches it. `FireAxe` (Gate Warden starter, rivals) is unchanged.
+  Tested with `DCC.Burn`: 72 damage over 6 s on the fire-weak Redrock Golem, then out. Every class-box item has a model;
+  five head items use the `SM_<ItemId>` placeholders and the six explosives share `SM_Grenade`.
+- **The Mountain never paid the summit prize:** the Fourteener's summit check is `!bMountain`, so the Mountain advertised the
+  axe (the "Climb" banner) and gave nothing. Now a Mountain crawler at the top who was not seen in the cage first
+  (`RodeCageUp`) gets `Summits`, the axe and the XP. Every first-clear prize now opens a gold Reward window ("PRIZE",
+  what it does, "Tab, then click it to equip"); it does not stop movement and closes on E. Dev: `DCC.Mountain summit 700`
+  stands you on the summit rock off the car. Tested: window shown, axe in the bag.
+- **Friendly-fire box X:** it did close. The HUD's hit box sees the press first, then `OnPrimaryPressed` got the same
+  press and cast the armed skill again, reopening the box (YES did the same: a second ask). The press within 0.25 s of an
+  answer is now swallowed (`FFAnsweredAt`). Not clicked in a test run; reasoned from the input order.

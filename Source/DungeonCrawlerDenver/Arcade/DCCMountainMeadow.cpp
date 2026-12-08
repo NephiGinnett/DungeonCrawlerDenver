@@ -536,7 +536,7 @@ void ADCCArcadeClimb::TownTalk(ADCCCharacterBase* Crawler, ADCCFortTinerNPC* Who
 			if (It->IsPlayerControlled() && It->Wallet)
 			{
 				It->Wallet->Tell(FString::Printf(TEXT("HIDDEN QUEST: GET OUT OF DODGE. %s asked Old Gus why he doesn't just leave. "
-					"Talk Sheriff Dusty, Ma Ore and Banjo Bea into going (Charisma), then get out alive yourselves."), *Name));
+					"Talk Sheriff Dusty, Ma Ore and Banjo Bea into going (Charisma), then get out alive yourselves. It is on your QUESTS page (Tab)."), *Name));
 			}
 		}
 		ADCCGameState::Log(this, EDCCLogCategory::Announcement, FText::FromString(
