@@ -169,6 +169,15 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "DCC|AI")
 	ADCCCharacterBase* GetCurrentTarget() const { return CurrentTarget; }
+	/** Server. Turn on By and go for them (a taunt: Hold the Line, Lockdown). Keeps them until the usual reasons to let go. */
+	void Taunt(ADCCCharacterBase* By)
+	{
+		if (By && By != this && !bIsAlly && !IsPeaceful())
+		{
+			CurrentTarget = By;
+			bIsChasing = false;
+		}
+	}
 	/** Let go of whoever it was after; it picks again on its next look round. Server. */
 	void ForgetTarget() { CurrentTarget = nullptr; }
 

@@ -31,6 +31,7 @@
 #include "NiagaraComponent.h"
 #include "NiagaraSystem.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Skills/DCCSpellEffects.h"
 
 UDCCSkillComponent::UDCCSkillComponent()
 {
@@ -1226,7 +1227,16 @@ FDCCSkillResult UDCCSkillComponent::ActivateSkillInternal(const FDCCSkillDef& Sk
 						Magnitude = FMath::Max(1, FMath::RoundToInt(Magnitude * (100 + Bonus) / 100.0f));
 					}
 				}
-				TargetStats->Heal(Magnitude);
+				// Healing past full can spill into a shield (2026-12-08): a Line Coach always, some spells all of it.
+				const float Over = DCCSpellEffects::OverhealShare(GetOwningCharacter(), Skill.SkillId);
+				if (Over > 0.0f)
+				{
+					TargetStats->HealWithOverheal(Magnitude, Over, 12.0f);
+				}
+				else
+				{
+					TargetStats->Heal(Magnitude);
+				}
 				Result.TotalMagnitude += Magnitude;
 				Result.AffectedActors.Add(Affected);
 				break;
@@ -1265,6 +1275,25 @@ FDCCSkillResult UDCCSkillComponent::ActivateSkillInternal(const FDCCSkillDef& Sk
 				Npc->TakeHit(GetOwningCharacter(), Magnitude);
 				Result.TotalMagnitude += Magnitude;
 				Result.AffectedActors.Add(Npc);
+			}
+		}
+
+		// The spell's extras: hooks, blasts, roots, fire, chains, marks, taunts, dashes, shields (Skills/DCCSpellEffects).
+		{
+			const int32 Each = Result.AffectedActors.Num() > 0 ? Result.TotalMagnitude / Result.AffectedActors.Num() : 0;
+			const int32 Before = Result.AffectedActors.Num();
+			DCCSpellEffects::Apply(GetOwningCharacter(), Amped, Targets, Each, Result.AffectedActors);
+			for (int32 i = Before; i < Result.AffectedActors.Num(); ++i)
+			{
+				Result.TotalMagnitude += FMath::Max(1, FMath::RoundToInt(Each * 0.6f)); // a chain's jumps count toward the hit
+			}
+			// A kill with a finisher (Photo Finish) puts it straight back off cooldown.
+			const DCCSpellEffects::FEffect* Fx = DCCSpellEffects::Find(Skill.SkillId);
+			if (Fx && Fx->bRefundOnKill && Targets.ContainsByPredicate([](const ADCCCharacterBase* T) { return T && !T->IsAlive(); }))
+			{
+				CooldownEndTimes.Remove(Skill.SkillId);
+				Client_StartCooldown(Skill.SkillId, 0.0f);
+				UE_LOG(LogTemp, Log, TEXT("[DCC SpellFx] %s: a kill, cooldown refunded"), *Skill.SkillId.ToString());
 			}
 		}
 

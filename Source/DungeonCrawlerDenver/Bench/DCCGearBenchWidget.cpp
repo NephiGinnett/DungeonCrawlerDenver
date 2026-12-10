@@ -1,4 +1,5 @@
 #include "Bench/DCCGearBenchWidget.h"
+#include "Session/DCCDm.h"
 #include "Camera/CameraComponent.h"
 #include "TimerManager.h"
 #include "Arcade/DCCArcade.h"
@@ -345,9 +346,9 @@ void UDCCGearBenchWidget::SelectBody(FName CrawlerId)
 	{
 		return;
 	}
-	if (!Body->HasAuthority())
+	if (!(Body->HasAuthority() && Body->IsLocallyControlled() && DCCDm::AllowDevCommands()))
 	{
-		Status = TEXT("Only the host (or a solo game) can swap bodies.");
+		Status = TEXT("Swapping bodies is Zoe's (it would change whose save this is).");
 		return;
 	}
 
@@ -485,14 +486,14 @@ void UDCCGearBenchWidget::SelectItem(FName ItemId)
 		SelectedSocket = Def.AttachSocket;
 	}
 
-	if (Body->HasAuthority())
+	if (Body->HasAuthority() && Body->IsLocallyControlled() && DCCDm::AllowDevCommands())
 	{
 		Body->Equipment->Equip(ItemId);
 		Status = FString::Printf(TEXT("Equipped %s in %s."), *ItemId.ToString(), *SelectedSocket.ToString());
 	}
 	else
 	{
-		Status = TEXT("Only the host (or a solo game) can equip from the bench. You can still nudge what you hold.");
+		Status = TEXT("Free gear from the bench is Zoe's. You can still nudge what you hold.");
 	}
 
 	if (Target == ETarget::Bone)

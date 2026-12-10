@@ -1,4 +1,5 @@
 #include "UI/DCCCharacterSelectWidget.h"
+#include "Session/DCCDm.h"
 #include "UI/DCCPatchNotes.h"
 #include "Session/DCCCrashReport.h"
 
@@ -736,6 +737,10 @@ bool UDCCCharacterSelectWidget::RequireUnlocked()
 		return false;
 	}
 	DCCSession::SavePasswordHash(Crawler, PasswordHash());
+	if (DCCDm::IsDmKey(Crawler.ToString()))
+	{
+		DCCDm::SetLocalProven(true); // the DM panel and her save open for this run (DCCDm)
+	}
 	return true;
 }
 
@@ -746,6 +751,11 @@ void UDCCCharacterSelectWidget::SaveNewPassword()
 	if (New.Len() < 3)
 	{
 		SetMessage(TEXT("A new password needs at least 3 characters."), true);
+		return;
+	}
+	if (DCCDm::IsDmKey(Crawler.ToString()))
+	{
+		SetMessage(TEXT("Zoe's password is built into the game itself. Changing it needs a new build."), true);
 		return;
 	}
 	if (!RequireUnlocked())
@@ -812,6 +822,11 @@ bool UDCCCharacterSelectWidget::ReadyToJoin()
 	{
 		SetMessage(FString::Printf(TEXT("Type %s's password in the box under the crawlers first."), *DCCSession::GetPreferredCrawler().ToString()), true);
 		return false;
+	}
+	// Zoe's is checked here, against the game itself (DCCDm): a typo must not replace the good one this PC remembers.
+	if (DCCDm::IsDmKey(DCCSession::GetPreferredCrawler().ToString()))
+	{
+		return RequireUnlocked();
 	}
 	DCCSession::SavePasswordHash(DCCSession::GetPreferredCrawler(), PasswordHash());
 	return true;

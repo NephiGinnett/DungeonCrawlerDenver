@@ -131,6 +131,17 @@ public:
 	UFUNCTION(Client, Reliable)
 	void Client_ReceiveProfile(const TArray<uint8>& Merged);
 
+	/**
+	 * Crawler saves travel (2026-12-09, DCCSave): a guest's own copy of their crawler, packed (empty if they have none),
+	 * and, for Zoe only, her password hash, which proves her for this connection (DCCDm). It rides here rather than in
+	 * the join URL because the engine writes the join URL into the log.
+	 */
+	UFUNCTION(Server, Reliable)
+	void Server_SyncCrawler(const FString& DmProof, const TArray<uint8>& Packed);
+	/** The host's copy of this guest's crawler, for their own PC (DCCSave::AdoptFromHost). */
+	UFUNCTION(Client, Reliable)
+	void Client_ReceiveCrawler(const FString& Key, const TArray<uint8>& Packed);
+
 	/** Fourteener: buy a climbing item at Fort Tiner's Trading Post with tickets. It goes in this round's kit. */
 	UFUNCTION(Server, Reliable)
 	void Server_BuySupply(FName ItemId);
@@ -433,6 +444,12 @@ private:
 	bool bProfileSent = false;
 	int32 LoadAttempts = 0;
 	FString LoadedKey;
+	// Crawler save travel (DCCSave): the guest's send, and the host's wait and send-home.
+	FTimerHandle CrawlerTimer;
+	int32 CrawlerTicks = 0;
+	int32 AwaitSeconds = 0;
+	bool bCrawlerSent = false;
+	int32 ProofTries = 0;
 private:
 	FTimerHandle BountyTimer;
 	bool bBountiesRead = false;

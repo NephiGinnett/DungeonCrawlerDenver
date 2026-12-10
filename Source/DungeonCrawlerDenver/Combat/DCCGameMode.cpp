@@ -1,4 +1,5 @@
 #include "Combat/DCCGameMode.h"
+#include "Session/DCCDm.h"
 #include "Session/DCCSaveSystem.h"
 #include "Session/DCCSession.h"
 #include "Session/DCCProfile.h"
@@ -253,6 +254,28 @@ void ADCCGameMode::PreLogin(const FString& Options, const FString& Address, cons
 			TheirBuild.IsEmpty() ? TEXT("older") : *TheirBuild, *DCCBuildStamp::Get());
 		return;
 	}
+	// One player per crawler (2026-12-09): two copies of one crawler would fight over the same save, now that saves travel.
+	const FString Wanted = UGameplayStatics::ParseOption(Options, TEXT("Crawler"));
+	if (!Wanted.IsEmpty() && GameState)
+	{
+		for (const APlayerState* Other : GameState->PlayerArray)
+		{
+			if (Other && Other->GetPlayerName().Equals(Wanted, ESearchCase::IgnoreCase))
+			{
+				// The same PC coming back after a crash, before the host noticed it left: let it in (the old one times out).
+				const APlayerController* OtherPC = Cast<APlayerController>(Other->GetOwner());
+				UNetConnection* OtherConnection = OtherPC ? Cast<UNetConnection>(OtherPC->Player) : nullptr;
+				auto HostPart = [](const FString& In) { FString Left, Right; return In.Split(TEXT(":"), &Left, &Right, ESearchCase::IgnoreCase, ESearchDir::FromEnd) ? Left : In; };
+				if (OtherConnection && HostPart(OtherConnection->LowLevelGetRemoteAddress(false)) == HostPart(Address))
+				{
+					continue;
+				}
+				UE_LOG(LogTemp, Warning, TEXT("[DCC Crawlers] Refused %s: %s is already playing here."), *Address, *Wanted);
+				ErrorMessage = FString::Printf(TEXT("%s is already playing in this game. Pick another crawler on the main menu."), *Wanted);
+				return;
+			}
+		}
+	}
 	// The crawler password is checked here too, but only logged for now (2026-12-05): it has never been enforced (see
 	// InitNewPlayer), and turning it on mid-week could lock a friend out over a stale saved hash. Zoe decides when.
 	const FString Requested = UGameplayStatics::ParseOption(Options, TEXT("Crawler"));
@@ -344,14 +367,47 @@ void ADCCGameMode::Logout(AController* Exiting)
 			DCCHold::NoteLeft(GetWorld(), State->GetPlayerName());
 		}
 	}
+	// Which crawler they were, worked out before anything is forgotten: a guest's pawn is already gone by now (the engine
+	// destroys it before Logout), so not from the pawn.
+	FString LeavingKey;
+	if (const FSavedOnboarding* Saved = OnboardingByController.Find(Exiting); Saved && !Saved->CrawlerId.IsNone())
+	{
+		LeavingKey = Saved->CrawlerId.ToString();
+	}
+	else if (Exiting && Exiting->PlayerState)
+	{
+		LeavingKey = Exiting->PlayerState->GetPlayerName();
+	}
 	OnboardingByController.Remove(Exiting);
 
 	// Their progress is on disk now, so a rejoin picks up where they left off.
 	if (Exiting)
 	{
 		DCCSave::Save(Cast<ADCCCharacterBase>(Exiting->GetPawn()));
+		// Their next visit starts by comparing copies again: they may have played somewhere else in between.
+		if (!Exiting->IsLocalController() && !LeavingKey.IsEmpty())
+		{
+			DCCSave::NoteLeft(LeavingKey);
+		}
 	}
 	Super::Logout(Exiting);
+}
+
+void ADCCGameMode::ChangeName(AController* Controller, const FString& NewName, bool bNameChange)
+{
+	// A player's name is the key to their saves, so only the game sets it (from the crawler they picked). The console's
+	// setname (bNameChange) is refused: it could make anyone "Zoe" (2026-12-09).
+	if (bNameChange)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DCC Crawlers] Refused a rename to %s: names come from the crawler you pick."), *NewName);
+		return;
+	}
+	Super::ChangeName(Controller, NewName, bNameChange);
+}
+
+bool ADCCGameMode::AllowCheats(APlayerController* P)
+{
+	return Super::AllowCheats(P) && P && P->IsLocalController() && DCCDm::AllowDevCommands();
 }
 
 APlayerStart* ADCCGameMode::FindTaggedStart(FName Tag) const

@@ -15,6 +15,9 @@
 #include "Items/DCCLootBoxTypes.h"
 #include "Session/DCCIntegrity.h"
 #include "Session/DCCProfile.h"
+#include "Session/DCCDm.h"
+#include "Session/DCCSaveSystem.h"
+#include "Session/DCCSession.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
@@ -285,14 +288,60 @@ void UDCCWalletComponent::BeginPlay()
 				Client_ReceiveProfile(DCCProfile::Export(Key));
 			}
 		}), 4.0f, true, 4.0f);
+		// A guest's crawler (DCCSave): wait for the copy their PC brings, then send the host's copy home every 15 s.
+		GetWorld()->GetTimerManager().SetTimer(CrawlerTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+			if (!Crawler || Crawler->IsLocallyControlled() || !Crawler->GetController())
+			{
+				return;
+			}
+			if (DCCSave::IsAwaitingGuest(Crawler))
+			{
+				if (++AwaitSeconds > 25)
+				{
+					DCCSave::GuestCopyTimedOut(Crawler);
+				}
+				return;
+			}
+			if (++CrawlerTicks >= 15)
+			{
+				CrawlerTicks = 0;
+				FString Key;
+				TArray<uint8> Packed;
+				if (DCCSave::PackForGuest(Crawler, Key, Packed))
+				{
+					Client_ReceiveCrawler(Key, Packed);
+				}
+			}
+		}), 1.0f, true, 1.0f);
 	}
 	else if (GetNetMode() == NM_Client)
 	{
-		// A visitor: once our crawler has its name, carry our profile to the host (DCCProfile::MergeFromClient).
+		// A visitor: first our own copy of our crawler (DCCSave), as soon as this pawn is ours.
+		GetWorld()->GetTimerManager().SetTimer(CrawlerTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			const APawn* Pawn = Cast<APawn>(GetOwner());
+			if (Pawn && Pawn->IsLocallyControlled())
+			{
+				const FString Key = DCCSession::GetJoinedCrawler().ToString();
+				const FString Proof = DCCDm::IsDmKey(Key) ? DCCSession::GetSavedPasswordHash(FName(*Key)) : FString();
+				const TArray<uint8> Packed = DCCSave::PackLocal(Key);
+				Server_SyncCrawler(Proof, Packed);
+				UE_LOG(LogTemp, Log, TEXT("[DCC Save] sent %s's copy to the host (%d bytes)."), *Key, Packed.Num());
+				bCrawlerSent = true;
+				GetWorld()->GetTimerManager().ClearTimer(CrawlerTimer);
+			}
+			else if (++CrawlerTicks > 60)
+			{
+				GetWorld()->GetTimerManager().ClearTimer(CrawlerTimer);
+			}
+		}), 0.5f, true, 0.3f);
+		// Then, once our crawler has its name, carry our profile to the host (DCCProfile::MergeFromClient).
 		GetWorld()->GetTimerManager().SetTimer(SyncTimer, FTimerDelegate::CreateWeakLambda(this, [this]()
 		{
 			const APawn* Pawn = Cast<APawn>(GetOwner());
-			if (Pawn && Pawn->IsLocallyControlled() && Pawn->GetPlayerState() && !Pawn->GetPlayerState()->GetPlayerName().IsEmpty())
+			if (bCrawlerSent && Pawn && Pawn->IsLocallyControlled() && Pawn->GetPlayerState() && !Pawn->GetPlayerState()->GetPlayerName().IsEmpty())
 			{
 				const FString Key = Pawn->GetPlayerState()->GetPlayerName();
 				Server_SyncProfile(DCCProfile::Export(Key), DCCProfile::ExportBase(Key));
@@ -315,6 +364,12 @@ void UDCCWalletComponent::Server_SyncProfile_Implementation(const TArray<uint8>&
 	{
 		return;
 	}
+	// Zoe's profile is hers alone: only a connection that proved her password may send it (DCCDm).
+	if (DCCDm::IsDmKey(Key) && !DCCDm::IsProven(Pawn->GetController()))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[DCC Dm] Ignored Zoe's profile from a guest without her password."));
+		return;
+	}
 	FString Suspicion;
 	if (DCCProfile::MergeFromClient(Key, Current, Base, &Suspicion))
 	{
@@ -326,6 +381,37 @@ void UDCCWalletComponent::Server_SyncProfile_Implementation(const TArray<uint8>&
 		bProfileSent = true;
 		DCCProfile::TakeDirty(Key);
 		Client_ReceiveProfile(DCCProfile::Export(Key));
+	}
+}
+
+void UDCCWalletComponent::Server_SyncCrawler_Implementation(const FString& DmProof, const TArray<uint8>& Packed)
+{
+	ADCCCharacterBase* Crawler = Cast<ADCCCharacterBase>(GetOwner());
+	if (!Crawler || Crawler->IsLocallyControlled() || Packed.Num() > 1024 * 1024)
+	{
+		return;
+	}
+	if (!DmProof.IsEmpty() && ProofTries++ < 2)
+	{
+		APlayerController* PC = Cast<APlayerController>(Crawler->GetController());
+		if (PC && DCCDm::CheckDmHash(DmProof))
+		{
+			DCCDm::MarkRemoteProven(PC->Player);
+			UE_LOG(LogTemp, Log, TEXT("[DCC Dm] Zoe proved her password from a guest PC."));
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[DCC Dm] A guest sent a wrong password for Zoe."));
+		}
+	}
+	DCCSave::ReceiveGuestCopy(Crawler, Packed);
+}
+
+void UDCCWalletComponent::Client_ReceiveCrawler_Implementation(const FString& Key, const TArray<uint8>& Packed)
+{
+	if (GetNetMode() == NM_Client)
+	{
+		DCCSave::AdoptFromHost(Key, Packed);
 	}
 }
 

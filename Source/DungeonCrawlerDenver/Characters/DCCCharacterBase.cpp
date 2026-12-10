@@ -1,4 +1,5 @@
 #include "Characters/DCCCharacterBase.h"
+#include "Session/DCCDm.h"
 #include "Skills/DCCSkillMilestones.h"
 #include "Characters/DCCAllyCharacters.h"
 #include "Arcade/DCCFortTiner.h"
@@ -1628,6 +1629,46 @@ void ADCCCharacterBase::UpdateBurnFx()
 	}
 }
 
+void ADCCCharacterBase::UpdateStatusFx()
+{
+	if (GetNetMode() == NM_DedicatedServer || !GetRootComponent())
+	{
+		return;
+	}
+	const bool bAlive = Stats && IsAlive();
+	const float Half = GetCapsuleComponent() ? GetCapsuleComponent()->GetScaledCapsuleHalfHeight() : 90.0f;
+	// One aura per status, kept alive while it lasts (re-fired if the system is a one-shot), gone when it ends.
+	auto Keep = [this, Half](TObjectPtr<UNiagaraComponent>& Fx, bool bOn, const TCHAR* Path, float Scale)
+	{
+		if (bOn)
+		{
+			if (!Fx)
+			{
+				if (UNiagaraSystem* System = LoadObject<UNiagaraSystem>(nullptr, Path))
+				{
+					Fx = UNiagaraFunctionLibrary::SpawnSystemAttached(System, GetRootComponent(), NAME_None,
+						FVector(0.0f, 0.0f, -Half * 0.9f), FRotator::ZeroRotator, EAttachLocation::KeepRelativeOffset, false);
+					if (Fx)
+					{
+						Fx->SetRelativeScale3D(FVector(FMath::Clamp(Half / 90.0f, 0.7f, 3.5f) * Scale));
+					}
+				}
+			}
+			else if (!Fx->IsActive())
+			{
+				Fx->Activate(true);
+			}
+		}
+		else if (Fx)
+		{
+			Fx->DestroyComponent();
+			Fx = nullptr;
+		}
+	};
+	Keep(ShieldFx, bAlive && Stats->ShieldPoints > 0, TEXT("/Game/Free_Spells/VFX_Niagara/NS_Free_Spells_Aura_Air.NS_Free_Spells_Aura_Air"), 1.1f);
+	Keep(MarkFx, bAlive && Stats->bExposed, TEXT("/Game/Free_Spells/VFX_Niagara/NS_Free_Spells_Aura_Fire.NS_Free_Spells_Aura_Fire"), 0.9f);
+}
+
 void ADCCCharacterBase::SetBlocking(bool bNew)
 {
 	if (bNew && !CanBlock())
@@ -2998,7 +3039,12 @@ void ADCCCharacterBase::ApplySkillDebuff(int32 AttackPenalty, float SlowScale, f
 		{
 			SkillSlowRestore = Move->MaxWalkSpeed;
 		}
-		Move->MaxWalkSpeed = SkillSlowRestore * FMath::Clamp(SlowScale, 0.2f, 1.0f);
+		// 0 roots them where they stand (Lockdown, Whiteout); everything else keeps at least a crawl.
+		Move->MaxWalkSpeed = SkillSlowRestore * (SlowScale <= 0.0f ? 0.0f : FMath::Clamp(SlowScale, 0.2f, 1.0f));
+		if (SlowScale <= 0.0f)
+		{
+			Move->StopMovementImmediately();
+		}
 		TWeakObjectPtr<ADCCCharacterBase> Weak(this);
 		World->GetTimerManager().SetTimer(SkillSlowTimer, [Weak]()
 		{
@@ -7832,12 +7878,19 @@ void ADCCCharacterBase::Server_Refill_Implementation()
 		NSLOCTEXT("DCC", "CheatRefill", "Complimentary top-up applied. This is not a sponsorship."));
 }
 
+bool ADCCCharacterBase::IsHostsOwnCrawler() const
+{
+	return DCCDm::IsDmCrawler(this);
+}
+
 void ADCCCharacterBase::ToggleAdminPanel()
 {
-	// The DM panel is the host's (2026-11-22). A guest gets told so, and the buttons would refuse them anyway.
-	if (GetNetMode() == NM_Client)
+	// The DM panel is Zoe's (2026-12-09; the host's before that). Anyone else gets told so, and the buttons would refuse.
+	if (!DCCDm::IsDmCrawler(this))
 	{
-		ShowLocalNotice(NSLOCTEXT("DCC", "AdminHostOnly", "The DM panel belongs to the host."));
+		ShowLocalNotice(DCCDm::IsDmKey(DCCSave::SaveKeyFor(this))
+			? NSLOCTEXT("DCC", "AdminZoeHosts", "The DM panel opens in games Zoe hosts.")
+			: NSLOCTEXT("DCC", "AdminZoeOnly", "The DM panel is Zoe's."));
 		return;
 	}
 	const APlayerController* PC = Cast<APlayerController>(GetController());
@@ -8012,9 +8065,9 @@ void ADCCCharacterBase::Server_AdminLevelUp_Implementation()
 		DCCIntegrity::Flag(this, TEXT("pressing the DM's buttons"));
 		return;
 	}
-	if (!Stats)
+	if (!Stats || Stats->Level >= Stats->MaxLevel)
 	{
-		return;
+		return; // never past the cap: the cheat check reads a level above it as impossible
 	}
 
 	++Stats->Level;
@@ -10812,6 +10865,11 @@ void ADCCCharacterBase::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	TickBurning(DeltaSeconds);
+	if (Stats && HasAuthority())
+	{
+		Stats->TickStatus();
+	}
+	UpdateStatusFx();
 	TickCrouchAndSlide();
 	TickSlide(DeltaSeconds);
 

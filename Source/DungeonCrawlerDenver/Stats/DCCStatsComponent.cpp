@@ -34,6 +34,9 @@ void UDCCStatsComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& O
 	DOREPLIFETIME(UDCCStatsComponent, bIsPlayerCharacter);
 	DOREPLIFETIME(UDCCStatsComponent, bIsAllyCharacter);
 	DOREPLIFETIME(UDCCStatsComponent, bInvulnerable);
+	DOREPLIFETIME(UDCCStatsComponent, ShieldPoints);
+	DOREPLIFETIME(UDCCStatsComponent, ShieldMax);
+	DOREPLIFETIME(UDCCStatsComponent, bExposed);
 	DOREPLIFETIME(UDCCStatsComponent, ExperiencePoints);
 	DOREPLIFETIME(UDCCStatsComponent, ExperienceToNextLevel);
 	DOREPLIFETIME(UDCCStatsComponent, Level); // was never replicated: a client's HUD and sheet showed level 1 (found 2026-12-04)
@@ -568,6 +571,29 @@ void UDCCStatsComponent::ApplyDamage(int32 Amount, EDCCDamageType DamageType)
 		return;
 	}
 
+	// Marked: every hit lands harder. Then a shield soaks what it can before hit points see any of it (2026-12-08).
+	TickStatus();
+	if (bExposed && ExposedScale > 1.0f)
+	{
+		Amount = FMath::CeilToInt32(Amount * ExposedScale);
+	}
+	if (ShieldPoints > 0)
+	{
+		const int32 Soaked = FMath::Min(ShieldPoints, Amount);
+		ShieldPoints -= Soaked;
+		Amount -= Soaked;
+		if (ShieldPoints <= 0)
+		{
+			ShieldPoints = 0;
+			ShieldMax = 0;
+		}
+		if (Amount <= 0)
+		{
+			TimeSinceDamage = 0.0f;
+			return;
+		}
+	}
+
 	const int32 PreviousHitPoints = CurrentHitPoints;
 	CurrentHitPoints = FMath::Max(FMath::Clamp(HitPointFloor, 0, PreviousHitPoints), CurrentHitPoints - Amount);
 
@@ -619,6 +645,74 @@ void UDCCStatsComponent::Heal(int32 Amount)
 	if (CurrentHitPoints != PreviousHitPoints)
 	{
 		OnHealthChanged.Broadcast(this, CurrentHitPoints, CurrentHitPoints - PreviousHitPoints);
+	}
+}
+
+void UDCCStatsComponent::AddShield(int32 Amount, float Seconds, int32 Cap)
+{
+	const UWorld* World = GetWorld();
+	if (GetOwnerRole() != ROLE_Authority || !World || Amount <= 0 || !IsAlive())
+	{
+		return;
+	}
+	TickStatus();
+	const int32 Limit = Cap > 0 ? Cap : FMath::Max(1, MaxHitPoints);
+	// Never trims a bigger shield already up: a small one on top only tops it toward the cap.
+	ShieldPoints = FMath::Max(ShieldPoints, FMath::Min(Limit, ShieldPoints + Amount));
+	ShieldMax = FMath::Max(ShieldPoints, FMath::Min(FMath::Max(Limit, ShieldMax), ShieldMax + Amount));
+	ShieldUntil = FMath::Max(ShieldUntil, World->GetTimeSeconds() + FMath::Max(1.0f, Seconds));
+}
+
+int32 UDCCStatsComponent::HealWithOverheal(int32 Amount, float Share, float Seconds)
+{
+	if (GetOwnerRole() != ROLE_Authority || Amount <= 0 || !IsAlive())
+	{
+		return 0;
+	}
+	const int32 Room = FMath::Max(0, MaxHitPoints - CurrentHitPoints);
+	const int32 Healed = FMath::Min(Room, Amount);
+	if (Healed > 0)
+	{
+		Heal(Healed);
+	}
+	const int32 Over = FMath::RoundToInt((Amount - Healed) * Share);
+	if (Over > 0)
+	{
+		// Overheal never stacks past half the body's health, or a coach could build a wall nobody can hurt.
+		AddShield(Over, Seconds, FMath::Max(1, MaxHitPoints / 2));
+	}
+	return Healed;
+}
+
+void UDCCStatsComponent::Expose(float Scale, float Seconds)
+{
+	const UWorld* World = GetWorld();
+	if (GetOwnerRole() != ROLE_Authority || !World || Seconds <= 0.0f || !IsAlive())
+	{
+		return;
+	}
+	ExposedScale = FMath::Max(bExposed ? ExposedScale : 1.0f, Scale);
+	ExposedUntil = FMath::Max(ExposedUntil, World->GetTimeSeconds() + Seconds);
+	bExposed = true;
+}
+
+void UDCCStatsComponent::TickStatus()
+{
+	const UWorld* World = GetWorld();
+	if (GetOwnerRole() != ROLE_Authority || !World)
+	{
+		return;
+	}
+	const double Now = World->GetTimeSeconds();
+	if (ShieldPoints > 0 && Now >= ShieldUntil)
+	{
+		ShieldPoints = 0;
+		ShieldMax = 0;
+	}
+	if (bExposed && (Now >= ExposedUntil || !IsAlive()))
+	{
+		bExposed = false;
+		ExposedScale = 1.0f;
 	}
 }
 

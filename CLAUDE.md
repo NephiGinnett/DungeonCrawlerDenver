@@ -1353,3 +1353,19 @@ but test a packaged build from a COPY of the bundle. Guests recover from `Profil
 - Skins are earned, never sold: a new one is a row in `DCCCosmetics::Skins()` (and `GrantSkin` where it is earned). The SKINS and QUESTS Tab pages are canvas `.inl`s at the end of `DCCHUD.cpp`; a new goal is a section in `DCCHUD_Quests.inl`, not a save field.
 - Belt pins are `Key|Slot` strings (`ADCCCharacterBase::BeltPinKey`); a new belt kind needs its name in `BeltPinKey`'s table.
 - **Molten Resinator poses:** his face sits in his chest, so never bend his spine or throw his head back far; rear and twist from `Hips` and turn the `UpLeg`s back (see `PoseBeast`). Film poses with `DCC.Film`, `r.BloomQuality 0`, `DCC.Slomo`, `DCC.LookAt`.
+
+### Spell extras: `Skills/DCCSpellEffects` (2026-12-08)
+What a spell does besides damage or healing (hook/drag, blast, root, fire, chain, mark, taunt, dash, shield, overheal) is one row per
+spell id there; say it in the spell's description too. Shields are generic temporary hit points on the stats component, soaked first in
+`ApplyDamage`. Test on Fourteener (`DCC_TEST_URL="?Crawler=TestBot"`, DCCClimbGameMode; the bench is a no-damage stage) with
+`DCC.LineUp <Class;Class;Class> 6 300` (semicolons: ExecCmds splits on commas) and `DCC.Cast <SkillId> <delay>`; the log's
+`[DCC SpellFx]` lines say where each foe ended up and what stuck.
+
+### Saves travel; the DM is Zoe; the cheat check (2026-12-09)
+A guest's crawler save comes from their own PC and goes back every 15 s (`DCCSave::ReceiveGuestCopy`/`PackForGuest`); the host
+keeps the further-along copy and never deletes the other (`DCCPrev_`/`DCCGuest_`). Anything new that should travel still only
+needs its property in `Parts()`. Zoe-only things check `DCCDm::IsDmCrawler` (or `AllowDevCommands` for console words); never
+`HasAuthority` alone, since any friend can host. Impossible or too-fast progress marks and resets a crawler
+(`Session/DCCCheatCheck`, limits at the top); a new source of gold should call `DCCSave::NoteGoldReceived` if it is a transfer
+between players. Test with two copies: `-saveddirsuffix=Guest` (folder `Saved_Guest/`, delete it afterwards) and
+`dcc.Dm.Strict 1` to act like the friend build. Details: ROADMAP 2026-12-09.

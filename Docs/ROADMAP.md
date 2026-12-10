@@ -3024,3 +3024,43 @@ Built (Development Editor, editor closed, no numbered DLLs) and tested in `-game
 - **Friendly-fire box X:** it did close. The HUD's hit box sees the press first, then `OnPrimaryPressed` got the same
   press and cast the armed skill again, reopening the box (YES did the same: a second ask). The press within 0.25 s of an
   answer is now swallowed (`FFAnsweredAt`). Not clicked in a test run; reasoned from the input order.
+- **Spell effects (Zoe: "spells that hook enemies and drag them, or blast them away, spells that act as a giant shield or provide
+  overheal").** `Skills/DCCSpellEffects` is a table of extras per spell id: Pull (a steady drag along a low arc to N cm in front of
+  the caster; a launch landed short on heavy-footed monsters), Knock (the same drag, outward, Knock x0.6 cm), Root, Ignite,
+  Chain, Mark (`UDCCStatsComponent::Expose`, +33% taken), Taunt (`ADCCEnemyCharacter::Taunt`), Dash, Shield (caster, party,
+  target), Overheal. Shields are generic temporary hit points on the stats component (`ShieldPoints`, soaked first in
+  `ApplyDamage`, timed out by `TickStatus`). Line Coaches overheal half of every heal. New spell: Snow Fort (Ridge Hand, level 7,
+  replacing Second Wind there). Bosses and anything taller than a 160 cm half-height capsule are never dragged or thrown.
+  Tested on the Mountain/Fourteener with `DCC.LineUp <Class;Class> [delay] [hp]` (new hp option) and `DCC.Cast`: hook 650 -> 170,
+  blast 170 -> 752, chain hit 3 more, fire and marks stuck, Slipstream carried 5.8 m, shields 30/40, Timeout overheal 54.
+  Not tested: taunt and root (LineUp's dummies stand still anyway), the shield bar and auras on a guest's screen.
+  Same day, Zoe's notes: Hostile Takeover and Final Notice went back to plain hits ("too many skills for now"). Photo Finish is
+  now the Mile Runner's finisher: marks, hits a foe left at or under 35% a second time, and a kill refunds its cooldown
+  (`FEffect::FinishBelow`, `bRefundOnKill`); tested, three kills in a row on 16 hp dummies. Total Repossession has no target cap.
+  Open: Zoe worries stacked hooks and room-wide freezes leave enemies no chance; see the balance proposal in that day's chat.
+
+### 2026-12-09: saves travel, the DM is Zoe's, the cheat check
+Zoe: "It's very important that progress carry over", the DM panel "to zoe only", her account locked by her current password,
+and "a permanent cheater mark and set back to level 1" for impossible progress, with "a safeguard screenshot of their account".
+- **Saves travel** (`Session/DCCSaveSystem`, `Arcade/DCCWalletComponent`). A guest's PC sends its `DCC_<key>` copy on join
+  (`Server_SyncCrawler`, zlib); the host holds the first load (`GAwaiting`, 25 s timeout) and keeps the copy that is further
+  along (`GuestWins`: reset epoch, then play time, or level then XP for pre-2026-12-09 saves; a tie keeps the host's). The loser
+  is kept as `DCCPrev_`/`DCCGuest_<key>`. The host sends its copy home every 15 s (`Client_ReceiveCrawler`, `AdoptFromHost`).
+  Play time counts only in real games (not the front door or the bench). The key the guest sends is the crawler it joined as
+  (`DCCSession::GetJoinedCrawler`), not the menu's preferred one.
+- **The DM is Zoe** (`Session/DCCDm`). Her password is checked against a slow hash baked into the exe (the password itself is in
+  no file); proof comes from the main menu or her saved hash. The DM panel, the bench body swap, `DCC.*` commands and the engine's
+  cheat commands (EnableCheats, ke, ce, setname, god, ...) all need it; `dcc.Dm.Strict 1` makes an editor build act like the
+  friend build. A guest playing Zoe without her password is kicked; her hash never travels in profiles or join URLs any more.
+  `ChangeName` refuses client renames; `PreLogin` refuses a second copy of a crawler already in the game (same IP is let back).
+  **Changing her password needs a new build** (`ZoeCheck` in `DCCDm.cpp`).
+- **Cheat check** (`Session/DCCCheatCheck`): impossible values (level, gold over 100000, scores past what the level earns, ranks
+  over 15) or too fast (XP, net gold, ranks per hour, against 10-minute snapshots in the save's `FDCCCrawlerMeta`). A trip backs
+  the crawler up into the save and `Saved/CheatBackups/<key>_<stamp>.sav/.txt`, resets it to level 1, adds a permanent mark
+  (CHEATER plate), and bumps the epoch so the reset wins everywhere. Zoe's DM panel, Saves tab, lists marks with REINSTATE
+  (`DCCSave::Reinstate`). Exempt: Zoe, reinstated crawlers, editor builds (logged only).
+- Tested with two game copies on one PC (`-saveddirsuffix=Guest`): a guest brings progress, plays elsewhere and comes back ahead,
+  joins with an old copy and gets the host's; a pumped guest is marked, reset to 1 and the reset reaches its PC; reinstate restores
+  level 17; a Zoe without the password is turned away with her host save untouched; the console refuses DM and cheat commands; and
+  copies of Kyle's, Vaughn's and Scott's real saves load and save under the strict rules with no mark.
+- Not tested: a join across two real PCs over EOS (the same code path as the IP join), a cheat on the gold or rank limits.

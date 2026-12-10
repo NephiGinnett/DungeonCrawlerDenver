@@ -8,6 +8,7 @@
 #include "Rooms/DCCGauntletEncounter.h"
 #include "Onboarding/DCCOnboardingTypes.h"
 #include "Items/DCCLootBoxTypes.h"
+#include "Session/DCCSaveSystem.h"
 #include "DCCHUD.generated.h"
 
 class ADCCCharacterBase;
@@ -707,6 +708,9 @@ protected:
 	/** The DM panel's audit button: armed by the first click, fired by the second within five seconds. */
 	FString AuditArmed;
 	double AuditArmedUntil = 0.0;
+	/** The Saves tab's cheater marks, re-read every few seconds (DCCSave::ListMarked). */
+	TArray<DCCSave::FMarkedCrawler> AdminMarks;
+	double AdminMarksAt = -100.0;
 	/** The DM panel's Saves tab: who has a save on this machine, read from disk every few seconds. */
 	TArray<FString> AdminSaveKeys;
 	double AdminSaveKeysAt = -100.0;

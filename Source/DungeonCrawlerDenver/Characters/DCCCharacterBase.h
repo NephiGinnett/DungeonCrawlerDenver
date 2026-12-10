@@ -127,7 +127,7 @@ public:
 	UFUNCTION(Server, Unreliable)
 	void Server_IntegrityReport(const TArray<int32>& Seen);
 	/** The host's own crawler (or a solo game): the only one the DM's buttons answer to. */
-	bool IsHostsOwnCrawler() const { return HasAuthority() && IsLocallyControlled(); }
+	bool IsHostsOwnCrawler() const; // since 2026-12-09: the DM's own crawler, i.e. Zoe with her password (DCCDm::IsDmCrawler)
 	float IntegrityReportIn = 5.0f;
 
 	/** A hit with its dealer, for everyone's damage numbers (colour and damage skin, UI/DCCDamageSkins). Cosmetic. */
@@ -2716,6 +2716,13 @@ protected:
 	TObjectPtr<class UNiagaraComponent> BurnFx;
 	void TickBurning(float DeltaSeconds);
 	void UpdateBurnFx();
+
+	/** A shield's shimmer and a mark's glow (2026-12-08, the spell effects), drawn on every machine from the stats. */
+	UPROPERTY(Transient)
+	TObjectPtr<class UNiagaraComponent> ShieldFx;
+	UPROPERTY(Transient)
+	TObjectPtr<class UNiagaraComponent> MarkFx;
+	void UpdateStatusFx();
 
 	/**
 	 * The casting equivalent, and the reason it exists: ADCCEnemyCharacter plays

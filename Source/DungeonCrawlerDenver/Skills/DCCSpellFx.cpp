@@ -41,6 +41,7 @@ namespace
 			{ TEXT("HoldTheLine"), EStyle::Ring, Dust, Gold, TEXT("HOLD!"), TEXT("A_DCC_AO_AirSquat") },
 			{ TEXT("AvalancheWarning"), EStyle::Rain, Snow, Ice, TEXT("LOOK UP"), TEXT("A_DCC_OA_Alert") },
 			{ TEXT("Whiteout"), EStyle::Dome, Snow, Ice, TEXT("WHITEOUT"), TEXT("A_DCC_AO_SpinJump") },
+			{ TEXT("SnowFort"), EStyle::Dome, White, Snow, TEXT("SNOW FORT"), TEXT("A_DCC_AO_AirSquat") },
 			{ TEXT("FeedbackLoop"), EStyle::JitterBeam, Violet, Pink, TEXT("SKREEEE"), TEXT("A_DCC_DW_CallGesture") },
 			{ TEXT("RadioSilence"), EStyle::Ring, Violet, Static, TEXT("..."), TEXT("A_DCC_HW_AgreeGesture") },
 			{ TEXT("Interference"), EStyle::Fan, Static, Violet, TEXT("KSSHHH"), TEXT("A_DCC_DW_CallGesture") },
@@ -61,7 +62,7 @@ namespace
 			{ TEXT("StaticBurst"), EStyle::Ring, Sky, White, TEXT("ZAP"), TEXT("A_DCC_DW_CallGesture") },
 			{ TEXT("BallLightning"), EStyle::Bolt, Sky, White, TEXT("KRAKOOM"), TEXT("A_DCC_DW_CallGesture") },
 			{ TEXT("FireFingers"), EStyle::Fan, Fire, Yellow, TEXT("FWOOSH"), TEXT("A_DCC_DW_CallGesture") },
-			{ TEXT("LienEnforcement"), EStyle::Stamp, Dust, Ink, TEXT("LIEN"), TEXT("A_DCC_Overhead") },
+			{ TEXT("LienEnforcement"), EStyle::Bolt, Gold, Dust, TEXT("HOOKED"), TEXT("A_DCC_AO_ArcheryShot") },
 			{ TEXT("MarkAndCollect"), EStyle::Bolt, Gold, Red, TEXT("MARKED"), TEXT("A_DCC_AO_ArcheryShot") },
 			{ TEXT("FirstAid"), EStyle::Pillar, Green, White, TEXT("+"), TEXT("A_DCC_HW_AgreeGesture") },
 		};
@@ -132,7 +133,12 @@ bool ADCCSpellFx::Play(UWorld* World, ADCCCharacterBase* Caster, const FDCCSkill
 		Fx->AddFlash(From, A, 0.0f, 0.25f, 60000.0f, 900.0f); // the camera flash, for the photo finish
 		break;
 	case EStyle::Bolt:
-		Fx->Bolt(From, Aim, A, B, 0.0f, Skill.SkillId == TEXT("BallLightning") ? 90.0f : 50.0f);
+		Fx->Bolt(From, Aim, A, B, 0.0f, Skill.SkillId == TEXT("BallLightning") ? 90.0f : Skill.SkillId == TEXT("LienEnforcement") ? 28.0f : 50.0f);
+		// A chain's jumps (Skills/DCCSpellEffects): crackling lines from each one hit to the next.
+		for (int32 i = 1; i < Spots.Num() && Skill.SkillId == TEXT("BallLightning"); ++i)
+		{
+			Fx->Beam(Spots[i - 1], Spots[i], A, B, 0.15f + 0.08f * i, true);
+		}
 		break;
 	case EStyle::Stamp:
 		Fx->Stamp(Spots.Num() > 0 ? Spots[0] - FVector(0, 0, 125) : Ground + Dir * 400.0f, A, B, 0.05f);

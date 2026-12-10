@@ -2,6 +2,36 @@
 	"_readme": "Patch notes for the main menu's NOTES button. Newest first. A new entry's id lights the red dot until it is read. Edit with the game closed.",
 	"notes": [
 		{
+			"id": "2026-12-09a",
+			"title": "Your progress travels with you",
+			"lines": [
+				"Your crawler now lives on YOUR computer and comes with you to any game you join. Play at Zoe's, play at Scott's, play alone: it is the same crawler everywhere, and nobody starts over because someone else is hosting.",
+				"What your PC keeps for you (your crawler save): level, XP and gold; your stat points; every skill and its rank, and your belt setup; your class and its perks; everything you carry, stash and wear; your achievement progress; your AI Favor; who you have met and where you have been.",
+				"What your PC also keeps (your arcade profile, as before): skins and what you are wearing, trophies, your records and game stats, pets, and your clips.",
+				"What stays with whoever hosts: the game itself. That means a Mountain run in progress (and its Continue), the Den's setup and the suggestion box votes. These belong to the host's game, not to a crawler.",
+				"How it works: when you join, your PC sends its copy of your crawler. The host compares it with its own copy and keeps whichever has been played further (more play time, or a higher level for saves from before this update), then sends the result back to your PC every 15 seconds while you play, so your copy is always up to date when you leave. Nothing is thrown away: an older copy that lost is kept beside the new one.",
+				"Your save files are in the game's folder under Saved/SaveGames: DCC_<your name>.sav is your crawler, Profile_<your name>.sav your arcade profile. Back them up if you like. Please do not edit them by hand: see the next line.",
+				"Fair play: the host now checks for progress that is impossible or far too fast (huge jumps in XP, gold or skill ranks in a few minutes of play, or stats past what your level allows). A crawler that trips it gets a permanent CHEATER mark and goes back to level 1. A full copy of the crawler is kept first, so if it was a mistake, Zoe can put everything back with one button. Normal play, even a very lucky night, is nowhere near the limits.",
+				"Zoe's DM panel (F1) and the DM console commands are Zoe's alone now, and her crawler is locked with her password. Nobody else can play as Zoe or open her tools, on anyone's game.",
+				"Two crawlers with the same name can no longer be in one game at once (reconnecting after a crash still works)."
+			]
+		},
+		{
+			"id": "2026-12-08b",
+			"title": "Spells that hook, blast, freeze and shield",
+			"lines": [
+				"Class spells do more than hit and heal now. Each spell's description in SKILLS says what it does.",
+				"Repo Driver: Lien Enforcement is a hook that reaches 11 m and drags the target to your feet. Mark and Collect and Writ of Seizure mark a target (it takes a third more from everyone; Writ also holds it in place). Total Repossession drags the whole room to you.",
+				"Ridge Hand: Avalanche Warning blasts everything near you away, Whiteout freezes everything it catches, and Reserved Seating puts a big shield on one friend. New at level 7: Snow Fort, a shield for everyone near you (it replaces that level's Second Wind).",
+				"Call Sign: Ball Lightning jumps to three more enemies, Interference shoves them away, Radio Silence freezes them.",
+				"Line Coach: any heal of yours past full health stays on as a shield. Timeout and Halftime Speech also shield the whole team.",
+				"Mile Runner: Hot Lap sets enemies on fire, Slipstream launches you forward through them, Photo Finish marks the target for the whole party, hits a badly hurt target twice, and reloads instantly on a kill.",
+				"Gate Warden: Hold the Line throws back everything near you, makes them come for you, and shields you. Lockdown freezes everything in the ring and turns it on you.",
+				"Floor Walker: Clean-Up on Aisle Five sweeps them back, Customer Service overheals into shields, Grand Reopening sets them alight.",
+				"Shields show as a pale blue frame and strip on your health bar (and \"+N shield\" under it), and a shimmer around you. They soak damage first and fade after about 12 seconds. Marked enemies glow."
+			]
+		},
+		{
 			"id": "2026-12-08a",
 			"title": "Helping each other up, and allies with classes",
 			"lines": [

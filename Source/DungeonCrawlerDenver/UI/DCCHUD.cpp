@@ -1,4 +1,5 @@
 #include "UI/DCCHUD.h"
+#include "Session/DCCDm.h"
 #include "UI/DCCFloatingText.h"
 #include "Arcade/DCCFeatureVote.h"
 #include "Arcade/DCCMovie.h"
@@ -2032,7 +2033,7 @@ void ADCCHUD::AdminText(const FString& Text, const FLinearColor& Colour, float X
 
 void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 {
-	if (!bShowAdminPanel || !Crawler || !Canvas)
+	if (!bShowAdminPanel || !Crawler || !Canvas || !DCCDm::IsDmCrawler(Crawler))
 	{
 		return;
 	}
@@ -2243,6 +2244,38 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 		AdminText(TEXT("Level, gear, skills, achievements, gold,"), DimColour, X, Y);
 		Y += LineHeight;
 		AdminText(TEXT("cosmetics, trophies and records. Not passwords."), DimColour, X, Y);
+
+		// The cheat check's marks (2026-12-09): who, why, and the account it kept for REINSTATE.
+		if (Now - AdminMarksAt > 3.0)
+		{
+			AdminMarksAt = Now;
+			AdminMarks = DCCSave::ListMarked();
+		}
+		Y += LineHeight + 4.0f;
+		AdminText(TEXT("Cheater marks"), HeadingColour, X, Y);
+		Y += LineHeight;
+		if (AdminMarks.IsEmpty())
+		{
+			AdminText(TEXT("Nobody. Backups go to Saved/CheatBackups."), DimColour, X, Y);
+			Y += LineHeight;
+		}
+		for (const DCCSave::FMarkedCrawler& Mark : AdminMarks)
+		{
+			AdminText(FString::Printf(TEXT("%s%s, %s"), *Mark.Key, Mark.bPardoned ? TEXT(" (reinstated)") : TEXT(""), *Mark.When),
+				Mark.bPardoned ? DimColour : HeadingColour, X, Y);
+			Y += LineHeight;
+			AdminText(Mark.Reason.Left(44), DimColour, X, Y);
+			Y += LineHeight;
+			if (!Mark.bPardoned && !Mark.Backup.IsEmpty())
+			{
+				AdminText(FString::Printf(TEXT("Kept: %s"), *Mark.Backup.Left(40)), DimColour, X, Y);
+				Y += LineHeight;
+				const bool bArmed = AuditArmed == TEXT("|re") + Mark.Key && Now < AuditArmedUntil;
+				Y = DrawAdminButton(X, Y, ButtonW,
+					bArmed ? FString::Printf(TEXT("Click again: give %s it all back"), *Mark.Key) : FString::Printf(TEXT("REINSTATE %s"), *Mark.Key),
+					FString(TEXT("reinstate:")) + Mark.Key, bArmed);
+			}
+		}
 		break;
 	}
 
@@ -2332,9 +2365,9 @@ void ADCCHUD::DrawAdminPanel(ADCCCharacterBase* Crawler)
 
 void ADCCHUD::HandleAdminAction(const FString& Action, ADCCCharacterBase* Crawler)
 {
-	if (!Crawler)
+	if (!Crawler || !DCCDm::IsDmCrawler(Crawler))
 	{
-		return;
+		return; // the DM panel is Zoe's (DCCDm)
 	}
 
 	if (Action.StartsWith(TEXT("tab")))
@@ -2403,6 +2436,29 @@ void ADCCHUD::HandleAdminAction(const FString& Action, ADCCCharacterBase* Crawle
 		{
 			DCCArcade::Travel(World, FName(*Action.RightChop(7)));
 		}
+		return;
+	}
+
+	if (Action.StartsWith(TEXT("reinstate:")))
+	{
+		UWorld* World = GetWorld();
+		const FString Key = Action.RightChop(10);
+		if (!World || World->GetNetMode() == NM_Client)
+		{
+			return;
+		}
+		if (AuditArmed != TEXT("|re") + Key || World->GetRealTimeSeconds() >= AuditArmedUntil)
+		{
+			AuditArmed = TEXT("|re") + Key;
+			AuditArmedUntil = World->GetRealTimeSeconds() + 5.0;
+			return;
+		}
+		AuditArmed.Reset();
+		AdminMarksAt = -100.0;
+		FString Why;
+		ShowNotice(FText::FromString(DCCSave::Reinstate(World, Key, Why)
+			? FString::Printf(TEXT("%s's account is back as it was, and the mark is gone."), *Key)
+			: FString::Printf(TEXT("Could not reinstate %s: %s."), *Key, *Why)));
 		return;
 	}
 
@@ -3364,6 +3420,10 @@ void ADCCHUD::DrawVitals(ADCCCharacterBase* Crawler)
 		// Mana: a thin blue bar right under the blocks, the same width.
 		float LabelTop = TopY + SegH + 6.0f;
 		FString HealthLabel = FString::Printf(TEXT("%d / %d"), FMath::Max(0, Stats->CurrentHitPoints), Stats->MaxHitPoints);
+		if (Stats->ShieldPoints > 0)
+		{
+			HealthLabel += FString::Printf(TEXT("  +%d shield"), Stats->ShieldPoints);
+		}
 		if (Stats->MaxManaPoints > 0)
 		{
 			const float ManaY = TopY + SegH + 4.0f;
@@ -3468,6 +3528,20 @@ void ADCCHUD::DrawSegmentedBar(UDCCStatsComponent* Stats, float CenterX, float T
 
 			DrawRect(FLinearColor(0.85f, 0.70f, 0.20f), SegX, TopY, SegW * PartialFraction, SegmentHeight);
 		}
+	}
+
+	// A shield (2026-12-08): a pale blue frame round the whole bar, and a strip along its top as long as the shield is
+	// against full health, so it reads as "on top of" the blocks, not part of them.
+	if (Stats->ShieldPoints > 0 && Stats->MaxHitPoints > 0)
+	{
+		const FLinearColor Shield(0.55f, 0.85f, 1.0f, 0.95f);
+		const float Frame = SegmentHeight >= 12.0f ? 3.0f : 1.5f;
+		DrawRect(Shield, StartX - 8.0f, TopY - 8.0f, TotalWidth + 16.0f, Frame);
+		DrawRect(Shield, StartX - 8.0f, TopY + SegmentHeight + 8.0f - Frame, TotalWidth + 16.0f, Frame);
+		DrawRect(Shield, StartX - 8.0f, TopY - 8.0f, Frame, SegmentHeight + 16.0f);
+		DrawRect(Shield, StartX + TotalWidth + 8.0f - Frame, TopY - 8.0f, Frame, SegmentHeight + 16.0f);
+		const float Share = FMath::Clamp(float(Stats->ShieldPoints) / Stats->MaxHitPoints, 0.0f, 1.0f);
+		DrawRect(Shield, StartX, TopY, TotalWidth * Share, FMath::Max(2.0f, SegmentHeight * 0.3f));
 	}
 }
 

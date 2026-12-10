@@ -64,6 +64,11 @@ namespace DCCSession
 
 	/** Remembered between launches, in GameUserSettings.ini. */
 	FName GetPreferredCrawler();
+	/**
+	 * The crawler this PC asked to be in the game it joined (2026-12-09): the one Join put in the URL, else a ?Crawler= on
+	 * the command line, else the preferred one. A guest's save travels for this crawler (DCCSave).
+	 */
+	FName GetJoinedCrawler();
 	void SetPreferredCrawler(FName CrawlerId);
 	FString GetLastJoinTarget();
 

@@ -1,4 +1,5 @@
 #include "Session/DCCSession.h"
+#include "Session/DCCDm.h"
 #include "Session/DCCUPnP.h"
 #include "Session/DCCBuildStamp.h"
 
@@ -24,6 +25,8 @@
 namespace
 {
 	const TCHAR* ConfigSection = TEXT("/Script/DungeonCrawlerDenver.Party");
+	/** The crawler Join put in the URL (GetJoinedCrawler). */
+	FName GJoinedCrawler;
 
 	// Crockford base32: no I, L, O or U, so a code read aloud cannot be misheard as a digit.
 	const TCHAR* Alphabet = TEXT("0123456789ABCDEFGHJKMNPQRSTVWXYZ");
@@ -387,9 +390,13 @@ namespace DCCSession
 
 		// The host checks the password hash before it lets us be this crawler (ADCCGameMode::InitNewPlayer).
 		// ?Build= lets the host refuse a different build of the game with a clear message (Session/DCCBuildStamp).
+		// Zoe's never goes in the URL (2026-12-09): the engine logs join URLs, and crash reports carry the log. Hers rides in
+		// the crawler sync instead (UDCCWalletComponent::Server_SyncCrawler, DCCDm).
+		const bool bDm = DCCDm::IsDmKey(GetPreferredCrawler().ToString());
 		const FString Url = FString::Printf(TEXT("%s?Crawler=%s?Pw=%s?Build=%s"), *Target, *GetPreferredCrawler().ToString(),
-			*GetSavedPasswordHash(GetPreferredCrawler()), *DCCBuildStamp::Get());
+			bDm ? TEXT("") : *GetSavedPasswordHash(GetPreferredCrawler()), *DCCBuildStamp::Get());
 		UE_LOG(LogTemp, Warning, TEXT("[DCC Session] Joining %s as %s"), *Target, *GetPreferredCrawler().ToString());
+		GJoinedCrawler = GetPreferredCrawler();
 		LocalPlayer->ClientTravel(Url, TRAVEL_Absolute);
 	}
 
@@ -445,6 +452,31 @@ namespace DCCSession
 		GConfig->Flush(false, GGameUserSettingsIni);
 	}
 
+	FName GetJoinedCrawler()
+	{
+		if (!GJoinedCrawler.IsNone())
+		{
+			return GJoinedCrawler;
+		}
+		// A plain search: FParse::Value will not match "?Crawler=" right after a port number ("...:7777?Crawler=").
+		const FString CommandLine = FCommandLine::Get();
+		const int32 At = CommandLine.Find(TEXT("?Crawler="), ESearchCase::IgnoreCase);
+		if (At != INDEX_NONE)
+		{
+			FString FromCommandLine = CommandLine.Mid(At + 9);
+			int32 End = 0;
+			while (End < FromCommandLine.Len() && (FChar::IsAlnum(FromCommandLine[End]) || FromCommandLine[End] == TEXT('_') || FromCommandLine[End] == TEXT('-')))
+			{
+				++End;
+			}
+			if (End > 0)
+			{
+				return FName(*FromCommandLine.Left(End));
+			}
+		}
+		return GetPreferredCrawler();
+	}
+
 	FName GetPreferredCrawler()
 	{
 		FString Value;
@@ -484,6 +516,7 @@ namespace DCCSession
 		// that loaded a crawler write it, so the new name can never overwrite the
 		// new crawler's save with the old one's gear.
 		DCCSave::Save(Crawler);
+		DCCSave::Release(Crawler); // and lets go of it, so this pawn owns only the crawler it becomes
 
 		Crawler->Onboarding->CrawlerId = CrawlerId;
 		Crawler->Onboarding->ApplyCrawlerLook();

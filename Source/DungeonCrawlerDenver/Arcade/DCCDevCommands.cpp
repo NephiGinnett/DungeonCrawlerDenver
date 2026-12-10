@@ -1212,7 +1212,7 @@ static FAutoConsoleCommandWithWorldAndArgs GDevTurn(TEXT("DCC.Turn"), TEXT("DCC.
 	}));
 
 // DCC.LineUp <Class,Class,...> [delay]: (dev) enemies standing still in a row 6.5 m ahead of you, facing you, to look at.
-static FAutoConsoleCommandWithWorldAndArgs GDevLineUp(TEXT("DCC.LineUp"), TEXT("DCC.LineUp <Class,Class,...> [delay]: (dev) a row of still enemies ahead of you, facing you."),
+static FAutoConsoleCommandWithWorldAndArgs GDevLineUp(TEXT("DCC.LineUp"), TEXT("DCC.LineUp <Class;Class;...> [delay] [hp]: (dev) a row of still enemies ahead of you, facing you (with hp, that many hit points each)."),
 	FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World)
 	{
 		if (Args.Num() < 1)
@@ -1221,7 +1221,8 @@ static FAutoConsoleCommandWithWorldAndArgs GDevLineUp(TEXT("DCC.LineUp"), TEXT("
 		}
 		TArray<FString> Names;
 		Args[0].ParseIntoArray(Names, TEXT(";"));
-		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Names](UWorld* W)
+		const int32 Hp = Args.Num() > 2 ? FCString::Atoi(*Args[2]) : 0;
+		After(World, Args.Num() > 1 ? FCString::Atof(*Args[1]) : 0.0f, [Names, Hp](UWorld* W)
 		{
 			ADCCCharacterBase* Me = LocalCrawler(W);
 			if (!Me)
@@ -1245,6 +1246,11 @@ static FAutoConsoleCommandWithWorldAndArgs GDevLineUp(TEXT("DCC.LineUp"), TEXT("
 				{
 					Foe->AggroRadius = 1.0f;
 					Foe->bSiegeMarch = true; // nothing to march to: it stands
+					if (Hp > 0 && Foe->Stats)
+					{
+						Foe->Stats->MaxHitPoints = Hp; // tough enough to watch a spell's extras land (the spell gauntlet)
+						Foe->Stats->CurrentHitPoints = Hp;
+					}
 				}
 			}
 		});

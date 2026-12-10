@@ -1,4 +1,6 @@
 #include "Session/DCCProfile.h"
+#include "Session/DCCDm.h"
+#include "Session/DCCSaveSystem.h"
 
 #include "Session/DCCIntegrity.h"
 #include "Characters/DCCCharacterBase.h"
@@ -222,6 +224,12 @@ namespace DCCProfile
 
 	bool CheckPassword(const FString& Key, const FString& Hash)
 	{
+		// Zoe's is checked against the game itself, never a profile file (2026-12-09): profiles travel, and one on a PC she
+		// never used holds the base password.
+		if (DCCDm::IsDmKey(Key))
+		{
+			return DCCDm::CheckDmHash(Hash);
+		}
 		const UDCCProfileSave* Profile = Open(Key);
 		if (!Profile || Hash.IsEmpty())
 		{
@@ -234,7 +242,7 @@ namespace DCCProfile
 	bool ChangePassword(const FString& Key, const FString& OldHash, const FString& NewHash)
 	{
 		UDCCProfileSave* Profile = Open(Key);
-		if (!Profile || NewHash.IsEmpty() || !CheckPassword(Key, OldHash))
+		if (!Profile || NewHash.IsEmpty() || DCCDm::IsDmKey(Key) || !CheckPassword(Key, OldHash))
 		{
 			return false;
 		}
@@ -303,6 +311,7 @@ namespace DCCProfile
 			}
 			SetForKey(Key, PotGame, PotStat, 0.0f);
 			Crawler->Stats->AddGold(Pot);
+			DCCSave::NoteGoldReceived(Crawler, Pot); // old savings, not this session's earnings (DCCCheatCheck)
 			UE_LOG(LogTemp, Log, TEXT("[DCC Gold] %s: %d old tickets poured into gold"), *Key, Pot);
 			return Pot;
 		}
@@ -474,7 +483,14 @@ namespace DCCProfile
 		TArray<uint8> Bytes;
 		if (UDCCProfileSave* Profile = Open(Key))
 		{
+			// Zoe's password hash never leaves her PC in a profile (2026-12-09): hers is checked against the game itself.
+			const FString Hash = Profile->PasswordHash;
+			if (DCCDm::IsDmKey(Key))
+			{
+				Profile->PasswordHash.Reset();
+			}
 			UGameplayStatics::SaveGameToMemory(Profile, Bytes);
+			Profile->PasswordHash = Hash;
 		}
 		return Bytes;
 	}
@@ -486,6 +502,10 @@ namespace DCCProfile
 		{
 			if (USaveGame* Base = UGameplayStatics::LoadGameFromSlot(BaseSlotFor(Key), 0))
 			{
+				if (UDCCProfileSave* BaseProfile = Cast<UDCCProfileSave>(Base); BaseProfile && DCCDm::IsDmKey(Key))
+				{
+					BaseProfile->PasswordHash.Reset();
+				}
 				UGameplayStatics::SaveGameToMemory(Base, Bytes);
 			}
 		}
@@ -541,7 +561,7 @@ namespace DCCProfile
 			Host->Cosmetics = Visitor->Cosmetics;
 			Host->Wearing = Visitor->Wearing;
 			Host->Trophies = Visitor->Trophies;
-			if (Host->PasswordHash.IsEmpty())
+			if (Host->PasswordHash.IsEmpty() && !DCCDm::IsDmKey(Key))
 			{
 				Host->PasswordHash = Visitor->PasswordHash;
 			}
@@ -620,9 +640,13 @@ namespace DCCProfile
 		Local->Trophies = Incoming->Trophies;
 		Local->Uploads = Incoming->Uploads;
 		Local->Revision = Incoming->Revision;
-		if (!Incoming->PasswordHash.IsEmpty())
+		if (!Incoming->PasswordHash.IsEmpty() && !DCCDm::IsDmKey(Local->PlayerKey))
 		{
 			Local->PasswordHash = Incoming->PasswordHash;
+		}
+		if (DCCDm::IsDmKey(Local->PlayerKey))
+		{
+			Incoming->PasswordHash.Reset();
 		}
 		UGameplayStatics::SaveGameToSlot(Local, SlotFor(Local->PlayerKey), 0);
 		UGameplayStatics::SaveGameToSlot(Incoming, BaseSlotFor(Local->PlayerKey), 0);

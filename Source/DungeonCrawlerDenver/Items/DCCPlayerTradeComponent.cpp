@@ -528,8 +528,9 @@ void UDCCPlayerTradeComponent::Complete()
 	B->Inventory->Items = MoveTemp(NewB);
 	A->Inventory->OnInventoryChanged.Broadcast(A->Inventory);
 	B->Inventory->OnInventoryChanged.Broadcast(B->Inventory);
-	if (GoldA > 0) { A->Stats->SpendGold(GoldA); B->Stats->AddGold(GoldA); }
-	if (GoldB > 0) { B->Stats->SpendGold(GoldB); A->Stats->AddGold(GoldB); }
+	// Gold from another player is a gift, not earnings: the cheat check leaves it out (DCCSave::NoteGoldReceived).
+	if (GoldA > 0) { A->Stats->SpendGold(GoldA); B->Stats->AddGold(GoldA); DCCSave::NoteGoldReceived(B, GoldA); }
+	if (GoldB > 0) { B->Stats->SpendGold(GoldB); A->Stats->AddGold(GoldB); DCCSave::NoteGoldReceived(A, GoldB); }
 
 	const FString NameA = PTradeName(A), NameB = PTradeName(B);
 	ClearLocal();

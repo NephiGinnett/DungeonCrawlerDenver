@@ -235,6 +235,29 @@ public:
 	/** Server only. Places where damage is switched off (DCCNoDamage) do not protect this one while set. */
 	bool bIgnoreNoDamageZones = false;
 
+	/**
+	 * A shield (2026-12-08, Zoe: "spells that act as a giant shield or provide overheal"): temporary points that soak damage
+	 * before hit points do, and run out on a timer. Generic temporary hit points, not a class rule; spells and overheal
+	 * fill it (Skills/DCCSpellEffects). ShieldMax is the size it was given, so a bar can show how much is left.
+	 */
+	UPROPERTY(BlueprintReadOnly, Replicated, Category = "Stats")
+	int32 ShieldPoints = 0;
+	UPROPERTY(BlueprintReadOnly, Replicated, Category = "Stats")
+	int32 ShieldMax = 0;
+
+	/** Exposed (marked): every hit lands harder by ExposedScale until it runs out. Replicated so every machine can show it. */
+	UPROPERTY(BlueprintReadOnly, Replicated, Category = "Stats")
+	bool bExposed = false;
+
+	/** Server. Adds a shield of Amount for Seconds; a bigger or later shield replaces the timer, and the pool caps at Cap. */
+	void AddShield(int32 Amount, float Seconds, int32 Cap = 0);
+	/** Server. Heals, and whatever would go past full becomes shield (Share of it, for Seconds). Returns hit points healed. */
+	int32 HealWithOverheal(int32 Amount, float Share = 1.0f, float Seconds = 10.0f);
+	/** Server. Hits land Scale times harder for Seconds. */
+	void Expose(float Scale, float Seconds);
+	/** Server. Lets shields and exposure run out. Called by the owner's tick. */
+	void TickStatus();
+
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	void SetInvulnerable(bool bNewInvulnerable);
 
@@ -482,6 +505,11 @@ protected:
 
 	UFUNCTION()
 	void OnRep_Gold(int32 PreviousGold);
+
+	// Server: when the shield and exposure run out (world seconds), and how hard exposure makes hits land.
+	double ShieldUntil = 0.0;
+	double ExposedUntil = 0.0;
+	float ExposedScale = 1.0f;
 
 private:
 	/** Recalculates MaxHitPoints from the ruleset, clamping current HP to fit. */

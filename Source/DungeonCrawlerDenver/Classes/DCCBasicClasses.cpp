@@ -38,7 +38,7 @@ namespace DCCBasicClasses
 				  { 3, TEXT("Vault"), TEXT("Vault"), TEXT("Over the thing in the way.") },
 				  { 4, TEXT("Perception"), TEXT("Perception"), TEXT("See the weather before it arrives.") },
 				  { 5, TEXT("Navigation"), TEXT("Navigation"), TEXT("Know which way is down.") },
-				  { 7, TEXT("Second Wind"), TEXT("SecondWind"), TEXT("The ridge does not wait.") },
+				  { 7, TEXT("Snow Fort"), TEXT("SnowFort"), TEXT("Everyone behind the wall.") },
 				  { 8, TEXT("Reserved Seating"), TEXT("ReservedSeating"), TEXT("Somebody up here is protected.") },
 				  { 10, TEXT("Avalanche Warning"), TEXT("AvalancheWarning"), TEXT("The warning was the courtesy.") },
 				  { 13, TEXT("Hold the Line"), TEXT("HoldTheLine"), TEXT("Nothing gets past the ridge.") },
